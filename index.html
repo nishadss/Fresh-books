@@ -1986,25 +1986,44 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         }));
       }
 
-      // ================= 2. SALES / NEW BILL =================
-      function renderSales(el, biz) {
-        const filteredProducts = biz.products.filter(p => {
-          const q = posForm.search.trim().toLowerCase();
-          return !q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q);
-        });
+      // ================= 2. SALES / NEW BILL (FAST EXCEL-STYLE ROW ENTRY) =================
+      function createBlankPosRow() {
+        return { productId: '', name: '', hsn: '0000', qty: 1, rate: 0, discountPct: 0, gst: 0, isDraft: true };
+      }
+
+      // Multi-keyword matcher: "comfort 40" matches items whose name+mrp+rate+barcode contains BOTH "comfort" AND "40"
+      function matchProductsMultiWord(products, query) {
+        const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+        if (!tokens.length) return products.slice(0, 12);
+        return products.filter(p => {
+          const hay = `${p.name || ''} ${p.mrp || ''} ${p.saleRate || ''} ${p.barcode || ''} ${p.sku || ''} ${p.category || ''}`.toLowerCase();
+          return tokens.every(tok => hay.includes(tok));
+        }).slice(0, 12);
+      }
+
+      function renderSales(el, biz, focusTarget = null) {
+        if (posForm.subTab === 'pos' && posCart.length === 0) {
+          posCart.push(createBlankPosRow());
+        }
+
         let taxableTotal = 0, cgstTotal = 0, sgstTotal = 0, igstTotal = 0, grandTotal = 0;
         const computedCart = posCart.map(item => {
-          const calc = computeLineGST(item.qty, item.rate, item.discountPct, item.gst, posForm.taxMode, posForm.taxType);
+          const hasValid = item.name && item.name.trim() && Number(item.rate) > 0;
+          const calc = hasValid
+            ? computeLineGST(item.qty, item.rate, item.discountPct, item.gst, posForm.taxMode, posForm.taxType)
+            : { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 };
           taxableTotal += calc.taxable; cgstTotal += calc.cgst; sgstTotal += calc.sgst; igstTotal += calc.igst; grandTotal += calc.total;
           return { ...item, ...calc };
         });
+
+        const netGrandTotal = Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0));
 
         el.innerHTML = `
           <div class="space-y-4">
             <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-200 pb-3">
               <div class="flex items-center gap-2">
-                <button data-sales-tab="pos" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold ${posForm.subTab === 'pos' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">New Sales Bill</button>
-                <button data-sales-tab="history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold ${posForm.subTab === 'history' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">Saved Bills (${biz.sales.length})</button>
+                <button data-sales-tab="pos" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${posForm.subTab === 'pos' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}">New Sales Bill</button>
+                <button data-sales-tab="history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${posForm.subTab === 'history' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}">Saved Bills (${biz.sales.length})</button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <select id="pos-import-order-sel" class="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
@@ -2012,75 +2031,183 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                   ${(biz.salesOrders || []).map(o => `<option value="so:${o.id}">SO: ${escapeHtml(o.refNo)} — ${escapeHtml(o.partyName)} (${fmtINR(o.total)})</option>`).join('')}
                   ${(biz.quotations || []).map(q => `<option value="qt:${q.id}">Quote: ${escapeHtml(q.refNo)} — ${escapeHtml(q.partyName)} (${fmtINR(q.total)})</option>`).join('')}
                 </select>
-                <button id="pos-quick-custom-item" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700"><i data-lucide="plus-circle" class="w-4 h-4 text-emerald-600"></i> Quick Add Item</button>
               </div>
             </div>
+
             ${posForm.subTab === 'pos' ? `
               ${posForm.editingId ? `
                 <div class="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
-                  <span><strong>Editing Saved Bill ${escapeHtml(posForm.editingInvoiceNo)}:</strong> Make your changes below and click <strong>Update Saved Bill</strong> (stock &amp; ledger will auto-adjust).</span>
+                  <span><strong>Editing Saved Bill ${escapeHtml(posForm.editingInvoiceNo)}:</strong> Make changes below and click <strong>Update Saved Bill</strong>.</span>
                   <button id="cancel-edit-sale-btn" class="px-3 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-800 hover:bg-amber-100">Cancel Edit</button>
                 </div>
               ` : ''}
-              <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
-                <div class="xl:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
-                  <input id="pos-search" type="text" value="${escapeHtml(posForm.search)}" placeholder="Search stock by name or SKU..." class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl mb-3" />
-                  ${filteredProducts.length ? `
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 overflow-y-auto max-h-[500px] scrollbar-thin">
-                      ${filteredProducts.map(p => `
-                        <button data-add-pos="${p.id}" class="text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition flex flex-col justify-between">
-                          <div><div class="flex justify-between gap-1"><span class="text-xs font-semibold text-slate-900">${escapeHtml(p.name)}</span><span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100">${p.gst}%</span></div><div class="text-[11px] text-slate-500 mt-1">Stock: ${p.stock} · HSN ${escapeHtml(p.hsn)}</div></div>
-                          <div class="mt-2 pt-2 border-t border-slate-100 flex justify-between"><span class="text-sm font-bold text-emerald-700">${fmtINR(p.saleRate)}</span></div>
-                        </button>
-                      `).join('')}
+
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+                <!-- Compact Customer & Billing Header -->
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pb-4 border-b border-slate-200">
+                  <div class="col-span-2 sm:col-span-1 lg:col-span-2">
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Customer</label>
+                    <input id="pos-cust-name" list="pos-cust-datalist" type="text" value="${escapeHtml(posForm.customerName)}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg font-medium" />
+                    <datalist id="pos-cust-datalist">${Array.from(new Set([...(biz.parties || []).filter(p => p.group === 'Sundry Debtor').map(p => p.name), ...(biz.sales || []).map(x => x.customerName).filter(Boolean)])).map(n => `<option value="${escapeHtml(n)}"></option>`).join('')}</datalist>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Phone / GSTIN</label>
+                    <input id="pos-cust-phone" type="text" value="${escapeHtml(posForm.customerPhone)}" placeholder="Optional" class="w-full px-2.5 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Bill Date</label>
+                    <input id="pos-date" type="date" value="${posForm.date}" class="w-full px-2.5 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">GST &amp; Rate</label>
+                    <div class="flex gap-1">
+                      <select id="pos-tax-type" class="w-1/2 px-1.5 py-2 text-[11px] font-semibold border border-slate-300 rounded-lg bg-white"><option value="INTRA" ${posForm.taxType === 'INTRA' ? 'selected' : ''}>CGST+SGST</option><option value="INTER" ${posForm.taxType === 'INTER' ? 'selected' : ''}>IGST</option></select>
+                      <select id="pos-tax-mode" class="w-1/2 px-1.5 py-2 text-[11px] font-semibold border border-slate-300 rounded-lg bg-white"><option value="INCLUSIVE" ${posForm.taxMode === 'INCLUSIVE' ? 'selected' : ''}>Incl.</option><option value="EXCLUSIVE" ${posForm.taxMode === 'EXCLUSIVE' ? 'selected' : ''}>Excl.</option></select>
                     </div>
-                  ` : `<div class="flex-1 min-h-[220px] flex flex-col items-center justify-center text-center p-6 border-2 border-dashed border-slate-200 rounded-xl"><p class="text-sm font-semibold text-slate-700">No items in stock yet</p><p class="text-xs text-slate-500 mt-1">Add items via Stock Entry or Purchase Entry, or use Quick Add Item.</p></div>`}
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Payment Mode</label>
+                    <select id="pos-payment" class="w-full px-2.5 py-2 text-xs font-bold border border-slate-300 rounded-lg bg-white">
+                      <option value="Cash" ${posForm.paymentMode === 'Cash' ? 'selected' : ''}>Cash Counter</option>
+                      <option value="UPI" ${posForm.paymentMode === 'UPI' ? 'selected' : ''}>UPI / GPay</option>
+                      <option value="Card" ${posForm.paymentMode === 'Card' ? 'selected' : ''}>Card</option>
+                      <option value="Cheque" ${posForm.paymentMode === 'Cheque' ? 'selected' : ''}>Cheque / Bank</option>
+                      <option value="Credit" ${posForm.paymentMode === 'Credit' ? 'selected' : ''}>Credit Bill</option>
+                      <option value="Partial" ${posForm.paymentMode === 'Partial' ? 'selected' : ''}>Partial / Split</option>
+                    </select>
+                  </div>
                 </div>
-                <div class="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col">
-                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-3 border-b border-slate-200">
-                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Customer</label><input id="pos-cust-name" list="pos-cust-datalist" type="text" value="${escapeHtml(posForm.customerName)}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /><datalist id="pos-cust-datalist">${Array.from(new Set([...(biz.parties || []).filter(p => p.group === 'Sundry Debtor').map(p => p.name), ...(biz.sales || []).map(x => x.customerName).filter(Boolean)])).map(n => `<option value="${escapeHtml(n)}"></option>`).join('')}</datalist></div>
-                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Phone / GSTIN</label><input id="pos-cust-phone" type="text" value="${escapeHtml(posForm.customerPhone)}" placeholder="Optional" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /></div>
-                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Date</label><input id="pos-date" type="date" value="${posForm.date}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /></div>
-                  </div>
-                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 py-3 border-b border-slate-200">
-                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">GST Type</label><select id="pos-tax-type" class="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"><option value="INTRA" ${posForm.taxType === 'INTRA' ? 'selected' : ''}>CGST + SGST</option><option value="INTER" ${posForm.taxType === 'INTER' ? 'selected' : ''}>IGST</option></select></div>
-                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Rate Mode</label><select id="pos-tax-mode" class="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"><option value="INCLUSIVE" ${posForm.taxMode === 'INCLUSIVE' ? 'selected' : ''}>GST Inclusive</option><option value="EXCLUSIVE" ${posForm.taxMode === 'EXCLUSIVE' ? 'selected' : ''}>GST Exclusive</option></select></div>
-                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Payment</label><select id="pos-payment" class="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"><option value="Cash" ${posForm.paymentMode === 'Cash' ? 'selected' : ''}>Cash Counter</option><option value="UPI" ${posForm.paymentMode === 'UPI' ? 'selected' : ''}>UPI / GPay</option><option value="Card" ${posForm.paymentMode === 'Card' ? 'selected' : ''}>Card</option><option value="Cheque" ${posForm.paymentMode === 'Cheque' ? 'selected' : ''}>Cheque / Bank</option><option value="Credit" ${posForm.paymentMode === 'Credit' ? 'selected' : ''}>Credit Bill</option><option value="Partial" ${posForm.paymentMode === 'Partial' ? 'selected' : ''}>Partial / Split Payment</option></select></div>
-                  </div>
-                  <div class="flex-1 overflow-x-auto my-3 min-h-[160px]">
-                    ${computedCart.length ? `
-                      <table class="w-full text-left text-xs">
-                        <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-2 py-2">Item</th><th class="px-2 py-2 w-16">Qty</th><th class="px-2 py-2 w-20">Rate</th><th class="px-2 py-2 w-14">Disc%</th><th class="px-2 py-2 w-16">GST%</th><th class="px-2 py-2 text-right">Total</th><th class="px-2 py-2 w-8"></th></tr></thead>
-                        <tbody class="divide-y divide-slate-100">
-                          ${computedCart.map((c, idx) => `<tr><td class="px-2 py-2 font-semibold">${escapeHtml(c.name)}</td><td class="px-2 py-2"><input data-pos-idx="${idx}" data-field="qty" type="number" step="any" min="0.001" value="${c.qty}" class="w-14 px-1 py-1 border rounded text-center" /></td><td class="px-2 py-2"><input data-pos-idx="${idx}" data-field="rate" type="number" step="0.01" value="${c.rate}" class="w-16 px-1 py-1 border rounded text-right" /></td><td class="px-2 py-2"><input data-pos-idx="${idx}" data-field="discountPct" type="number" step="0.5" min="0" max="100" value="${c.discountPct || 0}" class="w-12 px-1 py-1 border rounded text-center" /></td><td class="px-2 py-2"><select data-pos-idx="${idx}" data-field="gst" class="px-1 py-1 border rounded bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${c.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td><td class="px-2 py-2 text-right font-bold">${fmtINR(c.total)}</td><td class="px-2 py-2"><button data-pos-del="${idx}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button></td></tr>`).join('')}
-                        </tbody>
-                      </table>
-                    ` : `<div class="h-40 flex items-center justify-center text-xs text-slate-400 border-2 border-dashed border-slate-200 rounded-xl">Tap an item on the left or click Quick Add Item</div>`}
-                  </div>
-                  <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-1.5 text-xs">
-                    <div class="flex justify-between"><span>Taxable</span><span>${fmtINR(taxableTotal)}</span></div>
-                    ${posForm.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(igstTotal)}</span></div>`}
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-slate-600">Extra Bill Discount (₹)</span>
-                      <input id="pos-bill-disc" type="number" step="0.5" min="0" value="${posForm.billDiscount || 0}" class="w-24 px-2 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" />
-                    </div>
-                    <div class="pt-2 border-t border-slate-200 flex justify-between text-base font-bold"><span>Grand Total</span><span class="text-emerald-700">${fmtINR(Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0)))}</span></div>
+
+                <!-- Fast Hint Strip -->
+                <div class="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 bg-emerald-50/60 border border-emerald-100 rounded-xl px-3 py-2">
+                  <span><strong>Fast Billing:</strong> Type item name or barcode (e.g. <code>comfort 40</code>) → Pick item → Cursor jumps to <strong>Qty</strong> → Press <strong>Enter</strong> (or tap <strong>+ Add Next Item</strong>) for the next row!</span>
+                </div>
+
+                <!-- Excel-Style Single-Row Billing Table -->
+                <div class="overflow-x-auto pb-36 -mb-32">
+                  <table class="w-full text-left text-xs sm:text-sm border-collapse">
+                    <thead class="bg-slate-100 text-slate-600 text-[11px] uppercase">
+                      <tr>
+                        <th class="px-2 py-2.5 w-8 text-center">#</th>
+                        <th class="px-2 py-2.5 min-w-[220px]">Item Name / Barcode (Search &amp; Select)</th>
+                        <th class="px-2 py-2.5 w-20 text-center">Qty</th>
+                        <th class="px-2 py-2.5 w-24 text-right">Rate (₹)</th>
+                        <th class="px-2 py-2.5 w-16 text-center">Disc%</th>
+                        <th class="px-2 py-2.5 w-18 text-center">GST%</th>
+                        <th class="px-2 py-2.5 w-28 text-right">Amount</th>
+                        <th class="px-2 py-2.5 w-8"></th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${computedCart.map((c, idx) => `
+                        <tr class="align-top hover:bg-slate-50/50">
+                          <td class="px-2 py-2.5 text-center text-xs font-bold text-slate-400">${idx + 1}</td>
+                          <td class="px-2 py-1.5 relative">
+                            <input
+                              type="text"
+                              autocomplete="off"
+                              data-row-search="${idx}"
+                              value="${escapeHtml(c.name)}"
+                              placeholder="Type item name, MRP or scan barcode..."
+                              class="w-full px-3 py-2 text-xs sm:text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                            />
+                            <div data-row-dd="${idx}" class="hidden absolute left-2 right-2 top-full mt-1 z-40 bg-white border border-slate-300 rounded-xl shadow-xl max-h-56 overflow-y-auto divide-y divide-slate-100"></div>
+                          </td>
+                          <td class="px-2 py-1.5">
+                            <input
+                              type="number"
+                              step="any"
+                              min="0.001"
+                              data-pos-idx="${idx}"
+                              data-field="qty"
+                              value="${c.qty}"
+                              class="w-full px-2 py-2 text-xs sm:text-sm font-bold text-center border-2 border-emerald-200 rounded-lg focus:outline-none focus:border-emerald-500 bg-emerald-50/30"
+                            />
+                          </td>
+                          <td class="px-2 py-1.5">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              data-pos-idx="${idx}"
+                              data-field="rate"
+                              value="${c.rate}"
+                              class="w-full px-2 py-2 text-xs sm:text-sm text-right border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                          </td>
+                          <td class="px-2 py-1.5">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="0"
+                              max="100"
+                              data-pos-idx="${idx}"
+                              data-field="discountPct"
+                              value="${c.discountPct || 0}"
+                              class="w-full px-1.5 py-2 text-xs text-center border border-slate-300 rounded-lg"
+                            />
+                          </td>
+                          <td class="px-2 py-1.5">
+                            <select data-pos-idx="${idx}" data-field="gst" class="w-full px-1 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                              ${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${c.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}
+                            </select>
+                          </td>
+                          <td class="px-2 py-2.5 text-right font-extrabold text-slate-900 whitespace-nowrap">${fmtINR(c.total)}</td>
+                          <td class="px-2 py-2.5 text-center">
+                            <button type="button" data-pos-del="${idx}" class="text-slate-400 hover:text-rose-600 p-1" title="Remove row"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                          </td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+
+                <!-- Mobile & Desktop + Add Next Row Button -->
+                <div class="pt-1">
+                  <button type="button" id="pos-add-next-row-btn" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border-2 border-dashed border-emerald-300 text-emerald-800 text-xs sm:text-sm font-bold transition">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                    <span>+ Add Next Item Row</span>
+                  </button>
+                </div>
+
+                <!-- Totals & Split Payment Footer -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-4 border-t border-slate-200 items-end">
+                  <div class="lg:col-span-7 space-y-2">
                     ${posForm.paymentMode === 'Partial' ? `
-                      <div class="mt-2 pt-2 border-t border-slate-200 grid grid-cols-3 gap-2">
-                        <div><label class="block text-[10px] font-semibold text-slate-500">Cash Paid (₹)</label><input id="pos-split-cash" type="number" step="0.5" min="0" value="${escapeHtml(posForm.splitCash)}" placeholder="0" class="w-full px-2 py-1 border rounded bg-white font-bold" /></div>
-                        <div><label class="block text-[10px] font-semibold text-slate-500">UPI Paid (₹)</label><input id="pos-split-upi" type="number" step="0.5" min="0" value="${escapeHtml(posForm.splitUpi)}" placeholder="0" class="w-full px-2 py-1 border rounded bg-white font-bold" /></div>
-                        <div><label class="block text-[10px] font-semibold text-slate-500">Bank/Card (₹)</label><input id="pos-split-bank" type="number" step="0.5" min="0" value="${escapeHtml(posForm.splitBank)}" placeholder="0" class="w-full px-2 py-1 border rounded bg-white font-bold" /></div>
-                        <div class="col-span-3 text-[11px] font-semibold flex justify-between text-blue-700">
-                          <span>Balance Remaining (Credit Due):</span>
-                          <span>${fmtINR(Math.max(0, (grandTotal - (Number(posForm.billDiscount) || 0)) - (Number(posForm.splitCash) || 0) - (Number(posForm.splitUpi) || 0) - (Number(posForm.splitBank) || 0)))}</span>
+                      <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 grid grid-cols-3 gap-2 text-xs">
+                        <div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Cash Paid (₹)</label><input id="pos-split-cash" type="number" step="0.5" min="0" value="${escapeHtml(posForm.splitCash)}" placeholder="0" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold" /></div>
+                        <div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">UPI Paid (₹)</label><input id="pos-split-upi" type="number" step="0.5" min="0" value="${escapeHtml(posForm.splitUpi)}" placeholder="0" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold" /></div>
+                        <div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Bank/Card (₹)</label><input id="pos-split-bank" type="number" step="0.5" min="0" value="${escapeHtml(posForm.splitBank)}" placeholder="0" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold" /></div>
+                        <div class="col-span-3 flex justify-between font-bold text-blue-800 pt-1">
+                          <span>Balance Credit Due:</span>
+                          <span>${fmtINR(Math.max(0, netGrandTotal - (Number(posForm.splitCash) || 0) - (Number(posForm.splitUpi) || 0) - (Number(posForm.splitBank) || 0)))}</span>
                         </div>
                       </div>
                     ` : ''}
                   </div>
-                  <div class="mt-4 flex justify-between gap-2">
-                    <button id="pos-clear-btn" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold">Clear</button>
-                    <button id="pos-save-btn" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"><i data-lucide="printer" class="w-4 h-4"></i> ${posForm.editingId ? 'Update Saved Bill' : 'Save &amp; Print Bill'}</button>
+
+                  <div class="lg:col-span-5 bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-1.5 text-xs">
+                    <div class="flex justify-between text-slate-600"><span>Taxable Amount</span><span class="font-semibold">${fmtINR(taxableTotal)}</span></div>
+                    ${posForm.taxType === 'INTRA' ? `
+                      <div class="flex justify-between text-slate-600"><span>CGST + SGST</span><span class="font-semibold">${fmtINR(cgstTotal)} + ${fmtINR(sgstTotal)}</span></div>
+                    ` : `<div class="flex justify-between text-slate-600"><span>IGST</span><span class="font-semibold">${fmtINR(igstTotal)}</span></div>`}
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-slate-600">Extra Bill Discount (₹)</span>
+                      <input id="pos-bill-disc" type="number" step="0.5" min="0" value="${posForm.billDiscount || 0}" class="w-24 px-2 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" />
+                    </div>
+                    <div class="pt-2 border-t border-slate-200 flex justify-between items-center text-lg font-extrabold text-slate-900">
+                      <span>Grand Total</span>
+                      <span class="text-emerald-700">${fmtINR(netGrandTotal)}</span>
+                    </div>
                   </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <button type="button" id="pos-clear-btn" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50">Clear Bill</button>
+                  <button type="button" id="pos-save-btn" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>${posForm.editingId ? 'Update Saved Bill' : 'Save &amp; Print GST Bill'}</span>
+                  </button>
                 </div>
               </div>
             ` : `
@@ -2093,100 +2220,192 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         `;
 
         el.querySelectorAll('[data-sales-tab]').forEach(btn => btn.addEventListener('click', () => { posForm.subTab = btn.dataset.salesTab; renderRoot(); }));
-        document.getElementById('pos-quick-custom-item').addEventListener('click', () => {
-          openModal('Quick Add Item to Bill', `<form id="quick-bill-item-form" class="space-y-4"><div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Item Name *</label><input name="name" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">HSN</label><input name="hsn" class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div><div><label class="block text-xs font-semibold mb-1">Qty *</label><input name="qty" type="number" min="1" value="1" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">Rate (₹) *</label><input name="rate" type="number" step="0.5" min="0.5" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div></div><div class="flex justify-end gap-2"><button type="button" id="cancel-quick-item" class="px-4 py-2 rounded-lg border text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Add</button></div></form>`, 'max-w-md');
-          document.getElementById('cancel-quick-item').addEventListener('click', closeModal);
-          document.getElementById('quick-bill-item-form').addEventListener('submit', e => {
-            e.preventDefault(); const fd = new FormData(e.target);
-            posCart.push({ productId: 'custom_' + Date.now(), name: fd.get('name').trim(), hsn: fd.get('hsn').trim() || '0000', qty: Number(fd.get('qty')) || 1, rate: Number(fd.get('rate')) || 0, discountPct: 0, gst: Number(fd.get('gst')) || 0 });
-            closeModal(); posForm.subTab = 'pos'; renderRoot();
-          });
+
+        const impSel = document.getElementById('pos-import-order-sel');
+        if (impSel) impSel.addEventListener('change', e => {
+          const val = e.target.value; if (!val) return;
+          const [kind, id] = val.split(':');
+          const srcList = kind === 'so' ? (biz.salesOrders || []) : (biz.quotations || []);
+          const doc = srcList.find(x => x.id === id);
+          if (doc) {
+            posForm.customerName = doc.partyName || 'Walk-in Customer';
+            posForm.customerPhone = doc.partyPhone || '';
+            posCart = (doc.items || []).map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn || '0000', qty: it.qty, rate: it.rate, discountPct: 0, gst: it.gst || 0 }));
+            posForm.subTab = 'pos';
+            showToast(`Loaded ${doc.refNo} into Sales Bill!`);
+            renderSales(el, biz); if (window.lucide) lucide.createIcons();
+          }
         });
 
         if (posForm.subTab === 'pos') {
-          document.getElementById('pos-search').addEventListener('input', e => {
-            posForm.search = e.target.value; const pos = e.target.selectionStart;
-            renderSales(el, biz); if (window.lucide) lucide.createIcons();
-            const n = document.getElementById('pos-search'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+          const cancelEditSaleBtn = document.getElementById('cancel-edit-sale-btn');
+          if (cancelEditSaleBtn) cancelEditSaleBtn.addEventListener('click', () => {
+            posForm.editingId = null; posForm.editingInvoiceNo = ''; posCart = [createBlankPosRow()];
+            posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0;
+            renderRoot();
           });
-          el.querySelectorAll('[data-add-pos]').forEach(btn => btn.addEventListener('click', () => {
-            const p = biz.products.find(x => x.id === btn.dataset.addPos); if (!p) return;
-            const ex = posCart.find(c => c.productId === p.id);
-            if (ex) ex.qty += 1; else posCart.push({ productId: p.id, name: p.name, hsn: p.hsn, qty: 1, rate: p.saleRate, discountPct: 0, gst: p.gst });
+
+          const addNewRowAndFocus = () => {
+            posCart.push(createBlankPosRow());
+            renderSales(el, biz, { type: 'search', idx: posCart.length - 1 });
+            if (window.lucide) lucide.createIcons();
+          };
+
+          const selectProductForRow = (idx, prod) => {
+            const qty = Number(posCart[idx].qty) || 1;
+            posCart[idx] = {
+              productId: prod.id,
+              name: prod.name,
+              hsn: prod.hsn || '0000',
+              qty: qty,
+              rate: getTierPrice(prod, qty),
+              discountPct: posCart[idx].discountPct || 0,
+              gst: prod.gst || 0,
+              isDraft: false
+            };
+            renderSales(el, biz, { type: 'qty', idx });
+            if (window.lucide) lucide.createIcons();
+          };
+
+          // Bind smart autocomplete + keyboard navigation on every row's Item Name input!
+          el.querySelectorAll('[data-row-search]').forEach(inp => {
+            const idx = Number(inp.dataset.rowSearch);
+            const dd = el.querySelector(`[data-row-dd="${idx}"]`);
+            let activeDdIdx = 0;
+            let currentMatches = [];
+
+            const showDropdown = (query) => {
+              currentMatches = matchProductsMultiWord(biz.products || [], query);
+              activeDdIdx = 0;
+              if (!currentMatches.length) {
+                dd.classList.add('hidden');
+                return;
+              }
+              dd.innerHTML = currentMatches.map((p, mi) => `
+                <button type="button" data-pick-prod="${p.id}" data-mi="${mi}" class="w-full text-left px-3 py-2 text-xs hover:bg-emerald-50 flex items-center justify-between gap-2 ${mi === 0 ? 'bg-emerald-50/70' : ''}">
+                  <div class="min-w-0">
+                    <div class="font-bold text-slate-900 truncate">${escapeHtml(p.name)}</div>
+                    <div class="text-[10px] text-slate-500">Stock: ${p.stock} · MRP ${fmtINR(p.mrp || p.saleRate)} · GST ${p.gst}%${p.barcode ? ' · ' + escapeHtml(p.barcode) : ''}</div>
+                  </div>
+                  <span class="shrink-0 font-extrabold text-emerald-700">${fmtINR(p.saleRate)}</span>
+                </button>
+              `).join('');
+              dd.classList.remove('hidden');
+              dd.querySelectorAll('[data-pick-prod]').forEach(btn => {
+                btn.addEventListener('mousedown', ev => {
+                  ev.preventDefault();
+                  const prod = biz.products.find(x => x.id === btn.dataset.pickProd);
+                  if (prod) selectProductForRow(idx, prod);
+                });
+              });
+            };
+
+            inp.addEventListener('focus', () => {
+              if ((biz.products || []).length) showDropdown(inp.value);
+            });
+            inp.addEventListener('input', e => {
+              posCart[idx].name = e.target.value;
+              showDropdown(e.target.value);
+            });
+            inp.addEventListener('blur', () => {
+              setTimeout(() => { if (dd) dd.classList.add('hidden'); }, 160);
+            });
+            inp.addEventListener('keydown', e => {
+              if (e.key === 'ArrowDown' && currentMatches.length) {
+                e.preventDefault();
+                activeDdIdx = (activeDdIdx + 1) % currentMatches.length;
+                dd.querySelectorAll('[data-mi]').forEach((b, bi) => b.classList.toggle('bg-emerald-50/70', bi === activeDdIdx));
+              } else if (e.key === 'ArrowUp' && currentMatches.length) {
+                e.preventDefault();
+                activeDdIdx = (activeDdIdx - 1 + currentMatches.length) % currentMatches.length;
+                dd.querySelectorAll('[data-mi]').forEach((b, bi) => b.classList.toggle('bg-emerald-50/70', bi === activeDdIdx));
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const q = inp.value.trim().toLowerCase();
+                const exactBarcode = (biz.products || []).find(p => (p.barcode || '').toLowerCase() === q || (p.sku || '').toLowerCase() === q);
+                if (exactBarcode) {
+                  selectProductForRow(idx, exactBarcode);
+                } else if (currentMatches.length && !dd.classList.contains('hidden')) {
+                  selectProductForRow(idx, currentMatches[activeDdIdx] || currentMatches[0]);
+                } else {
+                  // Custom typed item — jump straight to Qty!
+                  const qtyInp = el.querySelector(`[data-pos-idx="${idx}"][data-field="qty"]`);
+                  if (qtyInp) { qtyInp.focus(); qtyInp.select(); }
+                }
+              }
+            });
+          });
+
+          // Bind Qty, Rate, Disc%, GST% inputs + Enter key to instantly jump to next row!
+          el.querySelectorAll('[data-pos-idx]').forEach(inp => {
+            const idx = Number(inp.dataset.posIdx), fld = inp.dataset.field;
+            inp.addEventListener('change', e => {
+              const val = Number(e.target.value) || 0;
+              posCart[idx][fld] = val;
+              if (fld === 'qty') {
+                const prod = biz.products.find(p => p.id === posCart[idx].productId);
+                if (prod && Array.isArray(prod.priceTiers) && prod.priceTiers.length) {
+                  posCart[idx].rate = getTierPrice(prod, val);
+                }
+              }
+              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+            });
+            inp.addEventListener('keydown', e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                const val = Number(inp.value) || 0;
+                posCart[idx][fld] = val;
+                if (fld === 'qty') {
+                  const prod = biz.products.find(p => p.id === posCart[idx].productId);
+                  if (prod && Array.isArray(prod.priceTiers) && prod.priceTiers.length) {
+                    posCart[idx].rate = getTierPrice(prod, val);
+                  }
+                }
+                if (idx === posCart.length - 1) {
+                  addNewRowAndFocus();
+                } else {
+                  renderSales(el, biz, { type: 'search', idx: idx + 1 });
+                  if (window.lucide) lucide.createIcons();
+                }
+              }
+            });
+          });
+
+          el.querySelectorAll('[data-pos-del]').forEach(btn => btn.addEventListener('click', () => {
+            posCart.splice(Number(btn.dataset.posDel), 1);
+            if (!posCart.length) posCart.push(createBlankPosRow());
             renderSales(el, biz); if (window.lucide) lucide.createIcons();
           }));
+
+          document.getElementById('pos-add-next-row-btn').addEventListener('click', addNewRowAndFocus);
+
           document.getElementById('pos-cust-name').addEventListener('input', e => { posForm.customerName = e.target.value; });
           document.getElementById('pos-cust-phone').addEventListener('input', e => { posForm.customerPhone = e.target.value; });
           document.getElementById('pos-date').addEventListener('change', e => { posForm.date = e.target.value; });
           document.getElementById('pos-tax-type').addEventListener('change', e => { posForm.taxType = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pos-tax-mode').addEventListener('change', e => { posForm.taxMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pos-payment').addEventListener('change', e => { posForm.paymentMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
-          const impSel = document.getElementById('pos-import-order-sel');
-          if (impSel) impSel.addEventListener('change', e => {
-            const val = e.target.value; if (!val) return;
-            const [kind, id] = val.split(':');
-            const srcList = kind === 'so' ? (biz.salesOrders || []) : (biz.quotations || []);
-            const doc = srcList.find(x => x.id === id);
-            if (doc) {
-              posForm.customerName = doc.partyName || 'Walk-in Customer';
-              posCart = (doc.items || []).map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn || '0000', qty: it.qty, rate: it.rate, discountPct: 0, gst: it.gst || 0 }));
-              showToast(`Loaded ${doc.refNo} into Sales Bill!`);
-              renderSales(el, biz); if (window.lucide) lucide.createIcons();
-            }
-          });
           document.getElementById('pos-bill-disc').addEventListener('change', e => { posForm.billDiscount = Math.max(0, Number(e.target.value) || 0); renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
           ['cash', 'upi', 'bank'].forEach(k => {
             const inp = document.getElementById('pos-split-' + k);
             if (inp) inp.addEventListener('input', e => { posForm['split' + k.charAt(0).toUpperCase() + k.slice(1)] = e.target.value; });
           });
-          document.getElementById('pos-search').addEventListener('keydown', e => {
-            if (e.key === 'Enter' && posForm.search.trim()) {
-              e.preventDefault();
-              const q = posForm.search.trim().toLowerCase();
-              const exact = biz.products.find(p => (p.barcode || '').toLowerCase() === q || (p.sku || '').toLowerCase() === q);
-              if (exact) {
-                const ex = posCart.find(c => c.productId === exact.id);
-                if (ex) { ex.qty += 1; ex.rate = getTierPrice(exact, ex.qty); }
-                else posCart.push({ productId: exact.id, name: exact.name, hsn: exact.hsn, qty: 1, rate: getTierPrice(exact, 1), discountPct: 0, gst: exact.gst });
-                posForm.search = '';
-                renderSales(el, biz); if (window.lucide) lucide.createIcons();
-                const s2 = document.getElementById('pos-search'); if (s2) s2.focus();
-              }
-            }
-          });
-          el.querySelectorAll('[data-pos-idx]').forEach(inp => inp.addEventListener('change', e => {
-            const idx = Number(inp.dataset.posIdx), fld = inp.dataset.field, val = Number(e.target.value) || 0;
-            posCart[idx][fld] = val;
-            if (fld === 'qty') {
-              const prod = biz.products.find(p => p.id === posCart[idx].productId);
-              if (prod && Array.isArray(prod.priceTiers) && prod.priceTiers.length) {
-                posCart[idx].rate = getTierPrice(prod, val);
-              }
-            }
-            renderSales(el, biz); if (window.lucide) lucide.createIcons();
-          }));
-          el.querySelectorAll('[data-pos-del]').forEach(btn => btn.addEventListener('click', () => { posCart.splice(Number(btn.dataset.posDel), 1); renderSales(el, biz); if (window.lucide) lucide.createIcons(); }));
-          document.getElementById('pos-clear-btn').addEventListener('click', () => { posCart = []; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
-          const cancelEditSaleBtn = document.getElementById('cancel-edit-sale-btn');
-          if (cancelEditSaleBtn) cancelEditSaleBtn.addEventListener('click', () => {
-            posForm.editingId = null; posForm.editingInvoiceNo = ''; posCart = [];
-            posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = '';
-            renderRoot();
+
+          document.getElementById('pos-clear-btn').addEventListener('click', () => {
+            posCart = [createBlankPosRow()]; posForm.billDiscount = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
+            renderSales(el, biz, { type: 'search', idx: 0 }); if (window.lucide) lucide.createIcons();
           });
 
           document.getElementById('pos-save-btn').addEventListener('click', () => {
-            if (!posCart.length) { showToast('Add at least one item', 'error'); return; }
+            const validItems = computedCart.filter(it => it.name && it.name.trim() && Number(it.qty) > 0 && Number(it.rate) > 0);
+            if (!validItems.length) { showToast('Enter at least one valid item with rate & qty', 'error'); return; }
             const isEdit = !!posForm.editingId;
             let invoiceNo = isEdit ? posForm.editingInvoiceNo : `${biz.settings.invoicePrefix}${biz.nextInvoiceSeq++}`;
 
-            // If editing an existing sale, reverse old stock & remove old ledger entry first
             if (isEdit) {
               const oldSale = biz.sales.find(s => s.id === posForm.editingId);
               if (oldSale) {
-                (oldSale.items || []).forEach(it => {
-                  const prod = biz.products.find(p => p.id === it.productId);
-                  if (prod) prod.stock += (Number(it.qty) || 0);
-                });
+                (oldSale.items || []).forEach(it => { const prod = biz.products.find(p => p.id === it.productId); if (prod) prod.stock += (Number(it.qty) || 0); });
                 biz.ledger = biz.ledger.filter(l => l.ref !== oldSale.invoiceNo);
               }
             }
@@ -2198,11 +2417,14 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               customerPhone: isGstin ? '' : posForm.customerPhone.trim(),
               customerGstin: isGstin ? posForm.customerPhone.trim().toUpperCase() : '',
               taxType: posForm.taxType, taxMode: posForm.taxMode, paymentMode: posForm.paymentMode,
-              createdBy: getActiveUser().name, items: computedCart,
+              createdBy: getActiveUser().name, items: validItems,
               taxableTotal: Number(taxableTotal.toFixed(2)), cgstTotal: Number(cgstTotal.toFixed(2)),
-              sgstTotal: Number(sgstTotal.toFixed(2)), igstTotal: Number(igstTotal.toFixed(2)), billDiscount: Number(posForm.billDiscount) || 0, splitCash: Number(posForm.splitCash) || 0, splitUpi: Number(posForm.splitUpi) || 0, splitBank: Number(posForm.splitBank) || 0, grandTotal: Number(Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0)).toFixed(2))
+              sgstTotal: Number(sgstTotal.toFixed(2)), igstTotal: Number(igstTotal.toFixed(2)),
+              billDiscount: Number(posForm.billDiscount) || 0,
+              splitCash: Number(posForm.splitCash) || 0, splitUpi: Number(posForm.splitUpi) || 0, splitBank: Number(posForm.splitBank) || 0,
+              grandTotal: Number(netGrandTotal.toFixed(2))
             };
-            computedCart.forEach(item => { const prod = biz.products.find(p => p.id === item.productId); if (prod) prod.stock = Math.max(0, prod.stock - item.qty); });
+            validItems.forEach(item => { const prod = biz.products.find(p => p.id === item.productId); if (prod) prod.stock = Math.max(0, prod.stock - item.qty); });
             if (isEdit) {
               const idx = biz.sales.findIndex(s => s.id === posForm.editingId);
               if (idx > -1) biz.sales[idx] = saleRecord; else biz.sales.push(saleRecord);
@@ -2217,9 +2439,22 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               biz.ledger.push({ id: 'l_' + Date.now(), date: saleRecord.date, book: 'Supermarket', type: 'Receipt', category: 'Sales', account: saleRecord.paymentMode === 'Cash' ? 'Cash Counter' : 'Bank / UPI', amount: saleRecord.grandTotal, ref: saleRecord.invoiceNo, narration: `Sales Bill ${saleRecord.invoiceNo} (${saleRecord.customerName})` });
             }
             savePlatform(biz.id);
-            posCart = []; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = '';
-            showToast(isEdit ? `Bill ${invoiceNo} updated!` : `GST Bill ${invoiceNo} saved!`); renderRoot(); openInvoiceModal(saleRecord, biz);
+            posCart = [createBlankPosRow()]; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
+            showToast(isEdit ? `Bill ${invoiceNo} updated!` : `GST Bill ${invoiceNo} saved!`);
+            renderRoot();
+            openInvoiceModal(saleRecord, biz);
           });
+
+          // Apply requested auto-focus (Qty after selecting item, or Item Name after pressing Enter / + Add Next Row!)
+          if (focusTarget) {
+            setTimeout(() => {
+              const sel = focusTarget.type === 'qty'
+                ? `[data-pos-idx="${focusTarget.idx}"][data-field="qty"]`
+                : `[data-row-search="${focusTarget.idx}"]`;
+              const targetInp = el.querySelector(sel);
+              if (targetInp) { targetInp.focus(); if (targetInp.select) targetInp.select(); }
+            }, 20);
+          }
         } else {
           el.querySelectorAll('[data-view-invoice]').forEach(btn => btn.addEventListener('click', () => { const inv = biz.sales.find(s => s.id === btn.dataset.viewInvoice); if (inv) openInvoiceModal(inv, biz); }));
           el.querySelectorAll('[data-edit-sale]').forEach(btn => btn.addEventListener('click', () => {
@@ -2228,6 +2463,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             posForm.editingId = s.id; posForm.editingInvoiceNo = s.invoiceNo;
             posForm.customerName = s.customerName; posForm.customerPhone = s.customerGstin || s.customerPhone || '';
             posForm.date = s.date; posForm.taxType = s.taxType || 'INTRA'; posForm.taxMode = s.taxMode || 'INCLUSIVE'; posForm.paymentMode = s.paymentMode || 'Cash';
+            posForm.billDiscount = s.billDiscount || 0; posForm.splitCash = s.splitCash || ''; posForm.splitUpi = s.splitUpi || ''; posForm.splitBank = s.splitBank || '';
             posCart = (s.items || []).map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn, qty: it.qty, rate: it.rate, discountPct: it.discountPct || 0, gst: it.gst }));
             posForm.subTab = 'pos'; renderRoot();
           }));
@@ -2235,7 +2471,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             if (!hasPerm('editBills')) return;
             const s = biz.sales.find(x => x.id === btn.dataset.delSale); if (!s) return;
             openModal('Cancel / Delete Sales Bill?', `
-              <p class="text-sm text-slate-600">Are you sure you want to cancel and delete invoice <strong>${escapeHtml(s.invoiceNo)}</strong> (${fmtINR(s.grandTotal)})? Sold stock will be restored back to inventory and the ledger entry will be removed.</p>
+              <p class="text-sm text-slate-600">Cancel and delete invoice <strong>${escapeHtml(s.invoiceNo)}</strong> (${fmtINR(s.grandTotal)})? Sold stock will be restored back to inventory.</p>
               <div class="mt-5 flex justify-end gap-2"><button id="cancel-del-s" class="px-4 py-2 rounded-lg border text-xs font-semibold">Keep Bill</button><button id="confirm-del-s" class="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">Yes, Cancel &amp; Delete</button></div>
             `, 'max-w-md');
             document.getElementById('cancel-del-s').addEventListener('click', closeModal);
