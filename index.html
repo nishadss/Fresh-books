@@ -513,9 +513,22 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         date: todayISO(0), taxType: 'INTRA', paymentStatus: 'Bank / UPI',
         subTab: 'entry', scanStatus: '', scanNeedsReview: false, uploadedImagePreview: '', pasteText: ''
       };
-      let accountsFilter = { book: 'ALL', search: '' };
+      let accountsFilter = { book: 'ALL', search: '', viewTab: 'ledger', formType: 'Payment', selectedParty: '', prefillAmount: '' };
       let inventorySearch = '';
-      let reportTab = 'gst';
+      let reportTab = 'sales';
+      let reportState = {
+        salesSub: 'bills',
+        purSub: 'bills',
+        gstSub: 'gstr3b',
+        bookSub: 'daybook',
+        fromDate: '',
+        toDate: '',
+        minAmt: '',
+        maxAmt: '',
+        itemQuery: '',
+        partyQuery: '',
+        payMode: 'ALL'
+      };
       let itemDetailsSearch = '';
       let selectedItemId = '';
       let expenseFormState = { expType: 'Daily Expense', book: 'Supermarket', gstPct: 18, taxType: 'INTRA', taxable: 0, filterType: 'ALL' };
@@ -1487,9 +1500,73 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           if (entry.account === 'Bank / UPI') bankBal += isIn ? amt : -amt;
           if (entry.book === 'Personal') { if (isIn) personalIn += amt; else personalOut += amt; }
         });
-        const payables = biz.purchases.filter(p => p.paymentStatus === 'Credit (Payable)').reduce((s, x) => s + x.grandTotal, 0);
+        const { suppliers, customers } = getPartyLedgers(biz);
+        const payables = suppliers.reduce((s, x) => s + Math.max(0, x.balance), 0);
+        const receivables = customers.reduce((s, x) => s + Math.max(0, x.balance), 0);
         const stockValue = biz.products.reduce((s, p) => s + (p.stock * p.purchaseRate), 0);
-        return { totalSales, totalPurchases, outputGST, inputGST, netGST: outputGST - inputGST, cashBal, bankBal, personalIn, personalOut, payables, stockValue };
+        return { totalSales, totalPurchases, outputGST, inputGST, netGST: outputGST - inputGST, cashBal, bankBal, personalIn, personalOut, payables, receivables, stockValue };
+      }
+
+      function getPartyLedgers(biz) {
+        const supMap = {};
+        (biz.purchases || []).forEach(p => {
+          const name = (p.supplierName || '').trim();
+          if (!name) return;
+          const key = name.toLowerCase();
+          if (!supMap[key]) supMap[key] = { name, gstin: p.supplierGstin || '', totalBilled: 0, totalPaid: 0, balance: 0, txns: [] };
+          if (p.supplierGstin && !supMap[key].gstin) supMap[key].gstin = p.supplierGstin;
+          supMap[key].totalBilled += Number(p.grandTotal) || 0;
+          supMap[key].txns.push({ date: p.date, ref: p.billNo, type: 'Purchase Bill', debit: 0, credit: Number(p.grandTotal) || 0, note: p.paymentStatus });
+          if (!String(p.paymentStatus || '').includes('Credit')) {
+            supMap[key].totalPaid += Number(p.grandTotal) || 0;
+            supMap[key].txns.push({ date: p.date, ref: p.billNo, type: 'Paid on Bill', debit: Number(p.grandTotal) || 0, credit: 0, note: p.paymentStatus });
+          }
+        });
+        (biz.ledger || []).forEach(l => {
+          if (l.partyType === 'supplier' && l.partyName) {
+            const key = l.partyName.trim().toLowerCase();
+            if (!supMap[key]) supMap[key] = { name: l.partyName.trim(), gstin: '', totalBilled: 0, totalPaid: 0, balance: 0, txns: [] };
+            const amt = Number(l.amount) || 0;
+            supMap[key].totalPaid += amt;
+            supMap[key].txns.push({ date: l.date, ref: l.ref || 'PAY', type: 'Payment Voucher', debit: amt, credit: 0, note: `${l.account} · ${l.narration || ''}` });
+          }
+        });
+        const suppliers = Object.values(supMap).map(s => {
+          s.balance = Number((s.totalBilled - s.totalPaid).toFixed(2));
+          s.txns.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+          return s;
+        }).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
+
+        const custMap = {};
+        (biz.sales || []).forEach(s => {
+          const name = (s.customerName || '').trim();
+          if (!name) return;
+          const key = name.toLowerCase();
+          if (!custMap[key]) custMap[key] = { name, contact: s.customerGstin || s.customerPhone || '', totalBilled: 0, totalReceived: 0, balance: 0, txns: [] };
+          if ((s.customerGstin || s.customerPhone) && !custMap[key].contact) custMap[key].contact = s.customerGstin || s.customerPhone;
+          custMap[key].totalBilled += Number(s.grandTotal) || 0;
+          custMap[key].txns.push({ date: s.date, ref: s.invoiceNo, type: 'Sales Bill', debit: Number(s.grandTotal) || 0, credit: 0, note: s.paymentMode });
+          if (s.paymentMode !== 'Credit') {
+            custMap[key].totalReceived += Number(s.grandTotal) || 0;
+            custMap[key].txns.push({ date: s.date, ref: s.invoiceNo, type: 'Received on Bill', debit: 0, credit: Number(s.grandTotal) || 0, note: s.paymentMode });
+          }
+        });
+        (biz.ledger || []).forEach(l => {
+          if (l.partyType === 'customer' && l.partyName) {
+            const key = l.partyName.trim().toLowerCase();
+            if (!custMap[key]) custMap[key] = { name: l.partyName.trim(), contact: '', totalBilled: 0, totalReceived: 0, balance: 0, txns: [] };
+            const amt = Number(l.amount) || 0;
+            custMap[key].totalReceived += amt;
+            custMap[key].txns.push({ date: l.date, ref: l.ref || 'REC', type: 'Receipt Voucher', debit: 0, credit: amt, note: `${l.account} · ${l.narration || ''}` });
+          }
+        });
+        const customers = Object.values(custMap).map(c => {
+          c.balance = Number((c.totalBilled - c.totalReceived).toFixed(2));
+          c.txns.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+          return c;
+        }).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
+
+        return { suppliers, customers };
       }
 
       // ================= 1. 4-BOX HOME SCREEN =================
@@ -1591,7 +1668,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                 </div>
                 <div class="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col">
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-3 border-b border-slate-200">
-                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Customer</label><input id="pos-cust-name" type="text" value="${escapeHtml(posForm.customerName)}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /></div>
+                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Customer</label><input id="pos-cust-name" list="pos-cust-datalist" type="text" value="${escapeHtml(posForm.customerName)}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /><datalist id="pos-cust-datalist">${Array.from(new Set((biz.sales || []).map(x => x.customerName).filter(Boolean))).map(n => `<option value="${escapeHtml(n)}"></option>`).join('')}</datalist></div>
                     <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Phone / GSTIN</label><input id="pos-cust-phone" type="text" value="${escapeHtml(posForm.customerPhone)}" placeholder="Optional" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /></div>
                     <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Date</label><input id="pos-date" type="date" value="${posForm.date}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /></div>
                   </div>
@@ -2226,54 +2303,324 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         }));
       }
 
-      // ================= 5. PAYMENT & RECEIPT =================
+      // ================= 5. PAYMENT & RECEIPT (WITH SUPPLIER & CUSTOMER VIEWS) =================
+      function openPartyStatementModal(party, isSupplier) {
+        let running = 0;
+        const rowsHtml = party.txns.map(t => {
+          running += isSupplier ? (t.credit - t.debit) : (t.debit - t.credit);
+          return `
+            <tr>
+              <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${t.date}</td>
+              <td class="px-3 py-2 font-medium text-slate-800">${escapeHtml(t.type)} <span class="text-slate-400">(${escapeHtml(t.ref)})</span></td>
+              <td class="px-3 py-2 text-right ${t.debit ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${t.debit ? fmtINR(t.debit) : '-'}</td>
+              <td class="px-3 py-2 text-right ${t.credit ? 'text-blue-700 font-semibold' : 'text-slate-400'}">${t.credit ? fmtINR(t.credit) : '-'}</td>
+              <td class="px-3 py-2 text-right font-bold text-slate-900">${fmtINR(running)}</td>
+            </tr>`;
+        }).join('');
+
+        openModal(`${isSupplier ? 'Supplier' : 'Customer'} Statement — ${party.name}`, `
+          <div class="space-y-4 text-xs sm:text-sm">
+            <div class="grid grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+              <div><span class="text-[11px] text-slate-500 block uppercase font-semibold">${isSupplier ? 'Total Purchases' : 'Total Sales'}</span><strong class="text-slate-900">${fmtINR(party.totalBilled)}</strong></div>
+              <div><span class="text-[11px] text-slate-500 block uppercase font-semibold">${isSupplier ? 'Total Paid' : 'Total Received'}</span><strong class="text-emerald-700">${fmtINR(isSupplier ? party.totalPaid : party.totalReceived)}</strong></div>
+              <div><span class="text-[11px] text-slate-500 block uppercase font-semibold">Pending Balance</span><strong class="${party.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(party.balance)}</strong></div>
+            </div>
+            <div class="overflow-x-auto border rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Particulars</th><th class="px-3 py-2 text-right">${isSupplier ? 'Paid (Dr)' : 'Billed (Dr)'}</th><th class="px-3 py-2 text-right">${isSupplier ? 'Billed (Cr)' : 'Recd (Cr)'}</th><th class="px-3 py-2 text-right">Balance</th></tr></thead>
+                <tbody class="divide-y">${rowsHtml || '<tr><td colspan="5" class="p-4 text-center text-slate-400">No transactions yet</td></tr>'}</tbody>
+              </table>
+            </div>
+          </div>
+        `, 'max-w-2xl');
+      }
+
       function renderAccounts(el, biz) {
         const m = getFinancialSummary(biz);
-        const filtered = biz.ledger.filter(item => (accountsFilter.book === 'ALL' || item.book === accountsFilter.book) && (!accountsFilter.search.trim() || item.narration.toLowerCase().includes(accountsFilter.search.toLowerCase()))).slice().reverse();
+        const { suppliers, customers } = getPartyLedgers(biz);
+        const isPay = accountsFilter.formType === 'Payment';
+        const partyList = isPay ? suppliers : customers;
+        const selectedPartyObj = partyList.find(p => p.name === accountsFilter.selectedParty) || null;
+
+        const filtered = biz.ledger.filter(item =>
+          (accountsFilter.book === 'ALL' || item.book === accountsFilter.book) &&
+          (!accountsFilter.search.trim() || (item.narration || '').toLowerCase().includes(accountsFilter.search.toLowerCase()) || (item.partyName || '').toLowerCase().includes(accountsFilter.search.toLowerCase()) || (item.category || '').toLowerCase().includes(accountsFilter.search.toLowerCase()))
+        ).slice().reverse();
+
         el.innerHTML = `
           <div class="space-y-5">
-            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <h2 class="text-sm sm:text-base font-bold text-slate-900 mb-3">New Payment or Receipt Entry</h2>
+            <!-- Party-Aware Payment & Receipt Form -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm sm:text-base font-bold text-slate-900">Record Payment or Receipt</h2>
+                  <p class="text-xs text-slate-500">Select a Supplier (for Payment) or Customer (for Receipt) to automatically clear pending bills &amp; balances.</p>
+                </div>
+                <div class="flex gap-1.5">
+                  <button type="button" data-acc-form-type="Payment" class="px-4 py-2 rounded-xl text-xs font-bold transition ${isPay ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Payment (To Supplier / Out)</button>
+                  <button type="button" data-acc-form-type="Receipt" class="px-4 py-2 rounded-xl text-xs font-bold transition ${!isPay ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Receipt (From Customer / In)</button>
+                </div>
+              </div>
+
               <form id="ledger-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-                <div><label class="block text-xs font-semibold mb-1">Type</label><select name="type" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="Payment">Payment (Out)</option><option value="Receipt">Receipt (In)</option></select></div>
-                <div><label class="block text-xs font-semibold mb-1">Book</label><select name="book" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="Supermarket">Supermarket</option><option value="Personal">Personal / Owner</option></select></div>
-                <div><label class="block text-xs font-semibold mb-1">Category *</label><input name="category" required placeholder="Rent, Salary, Home..." class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold mb-1">Account</label><select name="account" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="Cash Counter">Cash Counter</option><option value="Bank / UPI">Bank / UPI</option></select></div>
-                <div><label class="block text-xs font-semibold mb-1">Amount (₹) *</label><input name="amount" type="number" step="0.5" min="1" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold mb-1">Date</label><input name="date" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div class="sm:col-span-2 lg:col-span-5"><label class="block text-xs font-semibold mb-1">Description *</label><input name="narration" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div><button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-violet-600 text-white text-sm font-semibold">Save</button></div>
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">${isPay ? 'Select Supplier / Party' : 'Select Customer / Party'}</label>
+                  <select id="acc-party-select" name="partyName" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-medium">
+                    <option value="">-- ${isPay ? 'Other / General Payment' : 'Other / General Receipt'} --</option>
+                    ${partyList.map(p => `<option value="${escapeHtml(p.name)}" ${accountsFilter.selectedParty === p.name ? 'selected' : ''}>${escapeHtml(p.name)}${p.balance > 0 ? ` (Due: ${fmtINR(p.balance)})` : ' (Settled)'}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Book</label>
+                  <select name="book" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                    <option value="Supermarket">Supermarket</option>
+                    <option value="Personal">Personal / Owner</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Mode / Account</label>
+                  <select name="account" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                    <option value="Cash Counter">Cash Counter</option>
+                    <option value="Bank / UPI">Bank / UPI</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Amount (₹) *</label>
+                  <input id="acc-amount-inp" name="amount" type="number" step="0.01" min="0.5" required value="${escapeHtml(accountsFilter.prefillAmount)}" placeholder="0.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-bold" />
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Date</label>
+                  <input name="date" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+
+                ${selectedPartyObj ? `
+                  <div class="sm:col-span-2 lg:col-span-6 p-3 rounded-xl ${isPay ? 'bg-amber-50 border border-amber-200' : 'bg-emerald-50 border border-emerald-200'} flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <strong>${escapeHtml(selectedPartyObj.name)}</strong> ·
+                      ${isPay ? 'Total Purchases' : 'Total Sales'}: <strong>${fmtINR(selectedPartyObj.totalBilled)}</strong> ·
+                      ${isPay ? 'Paid' : 'Received'}: <strong>${fmtINR(isPay ? selectedPartyObj.totalPaid : selectedPartyObj.totalReceived)}</strong> ·
+                      Pending Balance: <strong class="${selectedPartyObj.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(selectedPartyObj.balance)}</strong>
+                    </div>
+                    ${selectedPartyObj.balance > 0 ? `<button type="button" id="fill-due-amt-btn" class="px-3 py-1 rounded-lg bg-white border border-slate-300 font-bold text-slate-800 hover:bg-slate-50">Fill Due (${fmtINR(selectedPartyObj.balance)})</button>` : ''}
+                  </div>
+                ` : ''}
+
+                <div class="sm:col-span-2 lg:col-span-2">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Category</label>
+                  <input name="category" required value="${selectedPartyObj ? (isPay ? 'Supplier Payment' : 'Customer Receipt') : (isPay ? 'General Payment' : 'General Receipt')}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+                <div class="sm:col-span-2 lg:col-span-3">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Description / Ref</label>
+                  <input name="narration" required value="${selectedPartyObj ? (isPay ? 'Payment to ' + escapeHtml(selectedPartyObj.name) : 'Receipt from ' + escapeHtml(selectedPartyObj.name)) : ''}" placeholder="Enter payment/receipt note..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <button type="submit" class="w-full py-2.5 px-4 rounded-xl ${isPay ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white text-sm font-bold shadow-sm">
+                    Save ${isPay ? 'Payment' : 'Receipt'}
+                  </button>
+                </div>
               </form>
             </div>
+
+            <!-- Live Account Balances -->
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Cash Counter</div><div class="mt-1 text-lg font-bold">${fmtINR(m.cashBal)}</div></div>
               <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Bank / UPI</div><div class="mt-1 text-lg font-bold text-emerald-700">${fmtINR(m.bankBal)}</div></div>
-              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Payables</div><div class="mt-1 text-lg font-bold text-amber-600">${fmtINR(m.payables)}</div></div>
-              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Personal Net</div><div class="mt-1 text-lg font-bold text-violet-700">${fmtINR(m.personalIn - m.personalOut)}</div></div>
+              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Supplier Payables</div><div class="mt-1 text-lg font-bold text-amber-600">${fmtINR(m.payables)}</div></div>
+              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Customer Receivables</div><div class="mt-1 text-lg font-bold text-blue-700">${fmtINR(m.receivables)}</div></div>
             </div>
-            <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
-              <div class="px-5 py-4 border-b flex flex-wrap justify-between gap-2">
-                <div class="flex gap-2">
-                  <button data-book-filter="ALL" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${accountsFilter.book === 'ALL' ? 'bg-slate-900 text-white' : 'bg-slate-100'}">All</button>
-                  <button data-book-filter="Supermarket" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${accountsFilter.book === 'Supermarket' ? 'bg-emerald-600 text-white' : 'bg-slate-100'}">Supermarket</button>
-                  <button data-book-filter="Personal" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${accountsFilter.book === 'Personal' ? 'bg-violet-600 text-white' : 'bg-slate-100'}">Personal</button>
+
+            <!-- 3-Way View Switcher: Day Book | Supplier View | Customer View -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap gap-1.5">
+                  <button data-acc-view="ledger" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'ledger' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">All Entries (${biz.ledger.length})</button>
+                  <button data-acc-view="suppliers" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'suppliers' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Supplier View (${suppliers.length})</button>
+                  <button data-acc-view="customers" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'customers' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Customer View (${customers.length})</button>
                 </div>
-                <button id="export-ledger-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">CSV</button>
+                ${accountsFilter.viewTab === 'ledger' ? `
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button data-book-filter="ALL" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'ALL' ? 'bg-slate-800 text-white' : 'bg-slate-100'}">All</button>
+                    <button data-book-filter="Supermarket" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'Supermarket' ? 'bg-emerald-600 text-white' : 'bg-slate-100'}">Supermarket</button>
+                    <button data-book-filter="Personal" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'Personal' ? 'bg-violet-600 text-white' : 'bg-slate-100'}">Personal</button>
+                    <button id="export-ledger-csv" class="px-3 py-1 rounded-lg border text-xs font-semibold">CSV</button>
+                  </div>
+                ` : ''}
               </div>
-              ${filtered.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Book</th><th class="px-4 py-3">Category</th><th class="px-4 py-3">Description</th><th class="px-4 py-3 text-right">Amount</th></tr></thead><tbody class="divide-y">${filtered.map(l => { const isIn = l.type === 'Receipt' || l.type === 'Income'; return `<tr><td class="px-4 py-3">${l.date}</td><td class="px-4 py-3">${escapeHtml(l.book)}</td><td class="px-4 py-3 font-semibold">${escapeHtml(l.category)}</td><td class="px-4 py-3">${escapeHtml(l.narration)}</td><td class="px-4 py-3 text-right font-bold ${isIn ? 'text-emerald-700' : 'text-rose-600'}">${isIn ? '+' : '-'}${fmtINR(l.amount)}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">No entries yet.</div>`}
+
+              ${accountsFilter.viewTab === 'suppliers' ? `
+                ${suppliers.length ? `
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Supplier Name</th><th class="px-4 py-3 text-right">Total Purchases</th><th class="px-4 py-3 text-right">Total Paid</th><th class="px-4 py-3 text-right">Pending Payable</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${suppliers.map(s => `
+                          <tr class="hover:bg-slate-50/70">
+                            <td class="px-4 py-3"><div class="font-bold text-slate-900">${escapeHtml(s.name)}</div><div class="text-[11px] text-slate-400 font-mono">${escapeHtml(s.gstin || 'No GSTIN')}</div></td>
+                            <td class="px-4 py-3 text-right text-slate-700">${fmtINR(s.totalBilled)}</td>
+                            <td class="px-4 py-3 text-right text-emerald-700 font-medium">${fmtINR(s.totalPaid)}</td>
+                            <td class="px-4 py-3 text-right font-bold ${s.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(s.balance)}</td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                              <button data-pay-supplier="${escapeHtml(s.name)}" data-pay-due="${s.balance > 0 ? s.balance : ''}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">Pay Now</button>
+                              <button data-stmt-supplier="${escapeHtml(s.name)}" class="text-xs font-semibold text-blue-600 hover:underline">Statement</button>
+                            </td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                ` : `<div class="p-10 text-center text-sm text-slate-500">No suppliers yet. Save a Purchase Bill and the supplier will automatically appear here!</div>`}
+              ` : accountsFilter.viewTab === 'customers' ? `
+                ${customers.length ? `
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Customer Name</th><th class="px-4 py-3 text-right">Total Sales</th><th class="px-4 py-3 text-right">Received</th><th class="px-4 py-3 text-right">Pending Due</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${customers.map(c => `
+                          <tr class="hover:bg-slate-50/70">
+                            <td class="px-4 py-3"><div class="font-bold text-slate-900">${escapeHtml(c.name)}</div><div class="text-[11px] text-slate-400">${escapeHtml(c.contact || '')}</div></td>
+                            <td class="px-4 py-3 text-right text-slate-700">${fmtINR(c.totalBilled)}</td>
+                            <td class="px-4 py-3 text-right text-emerald-700 font-medium">${fmtINR(c.totalReceived)}</td>
+                            <td class="px-4 py-3 text-right font-bold ${c.balance > 0 ? 'text-blue-700' : 'text-emerald-700'}">${fmtINR(c.balance)}</td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                              <button data-rec-customer="${escapeHtml(c.name)}" data-rec-due="${c.balance > 0 ? c.balance : ''}" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">Receive Now</button>
+                              <button data-stmt-customer="${escapeHtml(c.name)}" class="text-xs font-semibold text-blue-600 hover:underline">Statement</button>
+                            </td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                ` : `<div class="p-10 text-center text-sm text-slate-500">No customers yet. Save a Sales Bill and the customer will automatically appear here!</div>`}
+              ` : `
+                ${filtered.length ? `
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Party / Category</th><th class="px-4 py-3">Description</th><th class="px-4 py-3">Account</th><th class="px-4 py-3 text-right">Amount</th><th class="px-4 py-3 text-right">Action</th></tr></thead>
+                      <tbody class="divide-y">
+                        ${filtered.map(l => {
+                          const isIn = l.type === 'Receipt' || l.type === 'Income';
+                          return `
+                            <tr>
+                              <td class="px-4 py-3 whitespace-nowrap">${l.date}</td>
+                              <td class="px-4 py-3"><div class="font-semibold text-slate-900">${escapeHtml(l.partyName || l.category)}</div><div class="text-[11px] text-slate-400">${escapeHtml(l.book)} · ${escapeHtml(l.category)}</div></td>
+                              <td class="px-4 py-3 text-slate-600">${escapeHtml(l.narration)}</td>
+                              <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${escapeHtml(l.account)}</td>
+                              <td class="px-4 py-3 text-right font-bold whitespace-nowrap ${isIn ? 'text-emerald-700' : 'text-rose-600'}">${isIn ? '+' : '-'}${fmtINR(l.amount)}</td>
+                              <td class="px-4 py-3 text-right">${hasPerm('editBills') ? `<button data-del-led="${l.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button>` : ''}</td>
+                            </tr>`;
+                        }).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                ` : `<div class="p-10 text-center text-sm text-slate-500">No payment or receipt entries yet.</div>`}
+              `}
             </div>
           </div>
         `;
-        document.getElementById('ledger-form').addEventListener('submit', e => {
-          e.preventDefault(); const fd = new FormData(e.target);
-          biz.ledger.push({ id: 'l_' + Date.now(), date: fd.get('date') || todayISO(0), book: fd.get('book'), type: fd.get('type'), category: fd.get('category').trim(), account: fd.get('account'), amount: Number(fd.get('amount')) || 0, narration: fd.get('narration').trim() });
-          savePlatform(biz.id); showToast('Entry saved!'); renderRoot();
+
+        el.querySelectorAll('[data-acc-form-type]').forEach(btn => btn.addEventListener('click', () => {
+          accountsFilter.formType = btn.dataset.accFormType;
+          accountsFilter.selectedParty = '';
+          accountsFilter.prefillAmount = '';
+          renderAccounts(el, biz);
+          if (window.lucide) lucide.createIcons();
+        }));
+
+        document.getElementById('acc-party-select').addEventListener('change', e => {
+          accountsFilter.selectedParty = e.target.value;
+          const obj = partyList.find(p => p.name === e.target.value);
+          accountsFilter.prefillAmount = (obj && obj.balance > 0) ? String(obj.balance) : '';
+          renderAccounts(el, biz);
+          if (window.lucide) lucide.createIcons();
         });
-        el.querySelectorAll('[data-book-filter]').forEach(btn => btn.addEventListener('click', () => { accountsFilter.book = btn.dataset.bookFilter; renderRoot(); }));
-        document.getElementById('export-ledger-csv').addEventListener('click', () => {
-          const rows = [['Date', 'Book', 'Type', 'Category', 'Account', 'Description', 'Amount']];
-          filtered.forEach(l => rows.push([l.date, l.book, l.type, l.category, l.account, l.narration, (l.type === 'Receipt' || l.type === 'Income') ? l.amount : -l.amount]));
-          downloadCSV('ledger.csv', rows);
+
+        const fillDueBtn = document.getElementById('fill-due-amt-btn');
+        if (fillDueBtn && selectedPartyObj) {
+          fillDueBtn.addEventListener('click', () => {
+            document.getElementById('acc-amount-inp').value = selectedPartyObj.balance;
+          });
+        }
+
+        document.getElementById('ledger-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const pName = (fd.get('partyName') || '').trim();
+          const entryType = accountsFilter.formType;
+          biz.ledger.push({
+            id: 'l_' + Date.now(),
+            date: fd.get('date') || todayISO(0),
+            book: fd.get('book') || 'Supermarket',
+            type: entryType,
+            partyType: pName ? (entryType === 'Payment' ? 'supplier' : 'customer') : '',
+            partyName: pName,
+            category: (fd.get('category') || '').trim() || entryType,
+            account: fd.get('account') || 'Cash Counter',
+            amount: Number(fd.get('amount')) || 0,
+            ref: (entryType === 'Payment' ? 'PAY-' : 'REC-') + String(biz.ledger.length + 1).padStart(3, '0'),
+            narration: (fd.get('narration') || '').trim()
+          });
+          accountsFilter.selectedParty = '';
+          accountsFilter.prefillAmount = '';
+          savePlatform(biz.id);
+          showToast(`${entryType} saved${pName ? ' for ' + pName : ''}!`);
+          renderRoot();
+        });
+
+        el.querySelectorAll('[data-acc-view]').forEach(btn => btn.addEventListener('click', () => {
+          accountsFilter.viewTab = btn.dataset.accView;
+          renderAccounts(el, biz);
+          if (window.lucide) lucide.createIcons();
+        }));
+
+        el.querySelectorAll('[data-book-filter]').forEach(btn => btn.addEventListener('click', () => {
+          accountsFilter.book = btn.dataset.bookFilter;
+          renderAccounts(el, biz);
+          if (window.lucide) lucide.createIcons();
+        }));
+
+        el.querySelectorAll('[data-pay-supplier]').forEach(btn => btn.addEventListener('click', () => {
+          accountsFilter.formType = 'Payment';
+          accountsFilter.selectedParty = btn.dataset.paySupplier;
+          accountsFilter.prefillAmount = btn.dataset.payDue || '';
+          renderAccounts(el, biz);
+          if (window.lucide) lucide.createIcons();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }));
+
+        el.querySelectorAll('[data-stmt-supplier]').forEach(btn => btn.addEventListener('click', () => {
+          const s = suppliers.find(x => x.name === btn.dataset.stmtSupplier);
+          if (s) openPartyStatementModal(s, true);
+        }));
+
+        el.querySelectorAll('[data-rec-customer]').forEach(btn => btn.addEventListener('click', () => {
+          accountsFilter.formType = 'Receipt';
+          accountsFilter.selectedParty = btn.dataset.recCustomer;
+          accountsFilter.prefillAmount = btn.dataset.recDue || '';
+          renderAccounts(el, biz);
+          if (window.lucide) lucide.createIcons();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }));
+
+        el.querySelectorAll('[data-stmt-customer]').forEach(btn => btn.addEventListener('click', () => {
+          const c = customers.find(x => x.name === btn.dataset.stmtCustomer);
+          if (c) openPartyStatementModal(c, false);
+        }));
+
+        el.querySelectorAll('[data-del-led]').forEach(btn => btn.addEventListener('click', () => {
+          if (!hasPerm('editBills')) return;
+          biz.ledger = biz.ledger.filter(x => x.id !== btn.dataset.delLed);
+          savePlatform(biz.id); showToast('Entry deleted', 'info'); renderRoot();
+        }));
+
+        const expLedBtn = document.getElementById('export-ledger-csv');
+        if (expLedBtn) expLedBtn.addEventListener('click', () => {
+          const rows = [['Date', 'Book', 'Type', 'Party', 'Category', 'Account', 'Description', 'Amount']];
+          filtered.forEach(l => rows.push([l.date, l.book, l.type, l.partyName || '', l.category, l.account, l.narration, (l.type === 'Receipt' || l.type === 'Income') ? l.amount : -l.amount]));
+          downloadCSV('payment_receipt_ledger.csv', rows);
         });
       }
 
@@ -2683,49 +3030,360 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         });
       }
 
-      // ================= 6. REPORTS =================
+      // ================= 6. COMPREHENSIVE REPORTS & ACCOUNTING BOOKS =================
       function renderReports(el, biz) {
         const m = getFinancialSummary(biz);
-        const slabs = [0, 5, 12, 18, 28].map(rate => {
-          let outTaxable = 0, outTax = 0, inTaxable = 0, inTax = 0;
-          biz.sales.forEach(s => s.items.filter(i => i.gst === rate).forEach(i => { outTaxable += i.taxable; outTax += i.cgst + i.sgst + i.igst; }));
-          biz.purchases.forEach(p => p.items.filter(i => i.gst === rate).forEach(i => { inTaxable += i.taxable; inTax += i.cgst + i.sgst + i.igst; }));
-          return { rate, outTaxable, outTax, inTaxable, inTax };
+        const { suppliers, customers } = getPartyLedgers(biz);
+        const f = reportState;
+
+        // Helper: find product landing cost for profit calculations
+        const getProdLanding = (productId, name, fallbackRate) => {
+          const p = biz.products.find(x => x.id === productId || (x.name || '').toLowerCase() === (name || '').toLowerCase());
+          if (p) return p.landingCost || Number((p.purchaseRate * (1 + (p.gst || 0) / 100)).toFixed(2));
+          return Number((fallbackRate * 0.85).toFixed(2));
+        };
+
+        // ---- FILTERED SALES ----
+        const minA = f.minAmt !== '' ? Number(f.minAmt) : null;
+        const maxA = f.maxAmt !== '' ? Number(f.maxAmt) : null;
+        const iq = f.itemQuery.trim().toLowerCase();
+        const pq = f.partyQuery.trim().toLowerCase();
+
+        const filteredSales = (biz.sales || []).filter(s => {
+          if (f.fromDate && s.date < f.fromDate) return false;
+          if (f.toDate && s.date > f.toDate) return false;
+          if (minA !== null && s.grandTotal < minA) return false;
+          if (maxA !== null && s.grandTotal > maxA) return false;
+          if (f.payMode !== 'ALL' && s.paymentMode !== f.payMode) return false;
+          if (pq && !(s.customerName || '').toLowerCase().includes(pq) && !(s.invoiceNo || '').toLowerCase().includes(pq)) return false;
+          if (iq) {
+            const hasItem = (s.items || []).some(it => (it.name || '').toLowerCase().includes(iq) || String(it.total).includes(iq) || String(it.rate).includes(iq));
+            if (!hasItem) return false;
+          }
+          return true;
         });
-        const operatingExpenses = biz.ledger.filter(l => l.book === 'Supermarket' && (l.type === 'Payment' || l.type === 'Expense') && l.category !== 'Purchase').reduce((s, x) => s + x.amount, 0);
+
+        // Sales Aggregations (Daily, Monthly, Item-wise Turnover & Profit)
+        const dailySalesMap = {}, monthlySalesMap = {}, itemSalesMap = {};
+        let filteredSalesTotal = 0, filteredSalesTaxable = 0, filteredSalesGst = 0, filteredSalesProfit = 0;
+
+        filteredSales.forEach(s => {
+          const gst = s.cgstTotal + s.sgstTotal + s.igstTotal;
+          let billProfit = 0;
+          (s.items || []).forEach(it => {
+            const lc = getProdLanding(it.productId, it.name, it.rate);
+            const cost = lc * (Number(it.qty) || 0);
+            const prof = (Number(it.total) || 0) - cost;
+            billProfit += prof;
+
+            const ik = (it.name || 'Item').toLowerCase();
+            if (!itemSalesMap[ik]) itemSalesMap[ik] = { name: it.name, hsn: it.hsn || '0000', qty: 0, turnover: 0, cost: 0, profit: 0 };
+            itemSalesMap[ik].qty += Number(it.qty) || 0;
+            itemSalesMap[ik].turnover += Number(it.total) || 0;
+            itemSalesMap[ik].cost += cost;
+            itemSalesMap[ik].profit += prof;
+          });
+
+          filteredSalesTotal += s.grandTotal;
+          filteredSalesTaxable += s.taxableTotal;
+          filteredSalesGst += gst;
+          filteredSalesProfit += billProfit;
+
+          if (!dailySalesMap[s.date]) dailySalesMap[s.date] = { date: s.date, bills: 0, taxable: 0, gst: 0, turnover: 0, profit: 0 };
+          dailySalesMap[s.date].bills += 1; dailySalesMap[s.date].taxable += s.taxableTotal; dailySalesMap[s.date].gst += gst; dailySalesMap[s.date].turnover += s.grandTotal; dailySalesMap[s.date].profit += billProfit;
+
+          const mo = String(s.date || '').slice(0, 7) || 'Unknown';
+          if (!monthlySalesMap[mo]) monthlySalesMap[mo] = { month: mo, bills: 0, taxable: 0, gst: 0, turnover: 0, profit: 0 };
+          monthlySalesMap[mo].bills += 1; monthlySalesMap[mo].taxable += s.taxableTotal; monthlySalesMap[mo].gst += gst; monthlySalesMap[mo].turnover += s.grandTotal; monthlySalesMap[mo].profit += billProfit;
+        });
+
+        const dailySalesRows = Object.values(dailySalesMap).sort((a, b) => b.date.localeCompare(a.date));
+        const monthlySalesRows = Object.values(monthlySalesMap).sort((a, b) => b.month.localeCompare(a.month));
+        const itemSalesRows = Object.values(itemSalesMap).sort((a, b) => b.turnover - a.turnover);
+
+        // ---- FILTERED PURCHASES ----
+        const filteredPurchases = (biz.purchases || []).filter(p => {
+          if (f.fromDate && p.date < f.fromDate) return false;
+          if (f.toDate && p.date > f.toDate) return false;
+          if (minA !== null && p.grandTotal < minA) return false;
+          if (maxA !== null && p.grandTotal > maxA) return false;
+          if (pq && !(p.supplierName || '').toLowerCase().includes(pq) && !(p.billNo || '').toLowerCase().includes(pq)) return false;
+          if (iq) {
+            const hasItem = (p.items || []).some(it => (it.name || '').toLowerCase().includes(iq) || String(it.rate).includes(iq));
+            if (!hasItem) return false;
+          }
+          return true;
+        });
+
+        const partyPurMap = {}, itemPurMap = {};
+        let filteredPurTotal = 0, filteredPurTaxable = 0, filteredPurItc = 0;
+        filteredPurchases.forEach(p => {
+          const itc = p.cgstTotal + p.sgstTotal + p.igstTotal;
+          filteredPurTotal += p.grandTotal; filteredPurTaxable += p.taxableTotal; filteredPurItc += itc;
+          const pk = (p.supplierName || 'Unknown').toLowerCase();
+          if (!partyPurMap[pk]) partyPurMap[pk] = { name: p.supplierName, gstin: p.supplierGstin || '', bills: 0, taxable: 0, itc: 0, total: 0 };
+          partyPurMap[pk].bills += 1; partyPurMap[pk].taxable += p.taxableTotal; partyPurMap[pk].itc += itc; partyPurMap[pk].total += p.grandTotal;
+
+          (p.items || []).forEach(it => {
+            if (iq && !(it.name || '').toLowerCase().includes(iq)) return;
+            const ik = (it.name || 'Item').toLowerCase();
+            if (!itemPurMap[ik]) itemPurMap[ik] = { name: it.name, hsn: it.hsn || '0000', qty: 0, total: 0, suppliers: new Set() };
+            itemPurMap[ik].qty += Number(it.qty) || 0;
+            itemPurMap[ik].total += Number(it.total) || 0;
+            itemPurMap[ik].suppliers.add(p.supplierName);
+          });
+        });
+        const partyPurRows = Object.values(partyPurMap).sort((a, b) => b.total - a.total);
+        const itemPurRows = Object.values(itemPurMap).map(x => ({ ...x, avgLanding: x.qty ? x.total / x.qty : 0, supList: Array.from(x.suppliers).join(', ') })).sort((a, b) => b.total - a.total);
+
+        // ---- GST & HSN REPORTS ----
+        const slabs = [0, 5, 12, 18, 28].map(rate => {
+          let outTaxable = 0, outCGST = 0, outSGST = 0, outIGST = 0, inTaxable = 0, inCGST = 0, inSGST = 0, inIGST = 0;
+          (biz.sales || []).forEach(s => (s.items || []).filter(i => i.gst === rate).forEach(i => { outTaxable += i.taxable; outCGST += i.cgst; outSGST += i.sgst; outIGST += i.igst; }));
+          (biz.purchases || []).forEach(p => (p.items || []).filter(i => i.gst === rate).forEach(i => { inTaxable += i.taxable; inCGST += i.cgst; inSGST += i.sgst; inIGST += i.igst; }));
+          return { rate, outTaxable, outTax: outCGST + outSGST + outIGST, inTaxable, inTax: inCGST + inSGST + inIGST };
+        });
+
+        const hsnOutMap = {}, hsnInMap = {};
+        (biz.sales || []).forEach(s => (s.items || []).forEach(i => {
+          const code = i.hsn || '0000';
+          if (!hsnOutMap[code]) hsnOutMap[code] = { hsn: code, desc: i.name, qty: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 };
+          hsnOutMap[code].qty += Number(i.qty) || 0; hsnOutMap[code].taxable += i.taxable; hsnOutMap[code].cgst += i.cgst; hsnOutMap[code].sgst += i.sgst; hsnOutMap[code].igst += i.igst; hsnOutMap[code].total += i.total;
+        }));
+        (biz.purchases || []).forEach(p => (p.items || []).forEach(i => {
+          const code = i.hsn || '0000';
+          if (!hsnInMap[code]) hsnInMap[code] = { hsn: code, desc: i.name, qty: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 };
+          hsnInMap[code].qty += Number(i.qty) || 0; hsnInMap[code].taxable += i.taxable; hsnInMap[code].cgst += i.cgst; hsnInMap[code].sgst += i.sgst; hsnInMap[code].igst += i.igst; hsnInMap[code].total += i.total;
+        }));
+        const hsnOutRows = Object.values(hsnOutMap).sort((a, b) => b.total - a.total);
+        const hsnInRows = Object.values(hsnInMap).sort((a, b) => b.total - a.total);
+
+        const outCGSTTotal = (biz.sales || []).reduce((s, x) => s + x.cgstTotal, 0);
+        const outSGSTTotal = (biz.sales || []).reduce((s, x) => s + x.sgstTotal, 0);
+        const outIGSTTotal = (biz.sales || []).reduce((s, x) => s + x.igstTotal, 0);
+        const inCGSTTotal = (biz.purchases || []).reduce((s, x) => s + x.cgstTotal, 0);
+        const inSGSTTotal = (biz.purchases || []).reduce((s, x) => s + x.sgstTotal, 0);
+        const inIGSTTotal = (biz.purchases || []).reduce((s, x) => s + x.igstTotal, 0);
+        const expItcTotal = (biz.expenses || []).reduce((s, x) => s + (x.gstAmount || 0), 0);
+
+        // ---- ACCOUNTING BOOKS (Day Book, Cash Book, Ledger Master) ----
+        const dayBookRows = (biz.ledger || []).filter(l => (!f.fromDate || l.date >= f.fromDate) && (!f.toDate || l.date <= f.toDate)).slice().reverse();
+        let cashRun = 0;
+        const cashBookRows = (biz.ledger || []).filter(l => l.account === 'Cash Counter' && (!f.fromDate || l.date >= f.fromDate) && (!f.toDate || l.date <= f.toDate)).map(l => {
+          const isIn = l.type === 'Receipt' || l.type === 'Income';
+          cashRun += isIn ? l.amount : -l.amount;
+          return { ...l, isIn, balance: cashRun };
+        }).reverse();
+
+        const operatingExpenses = (biz.ledger || []).filter(l => l.book === 'Supermarket' && (l.type === 'Payment' || l.type === 'Expense') && l.category !== 'Purchase' && l.category !== 'Supplier Payment').reduce((s, x) => s + x.amount, 0);
+
+        const filterBarHtml = (showPayMode) => `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="filter" class="w-3.5 h-3.5 text-emerald-600"></i> Smart Filters (Date, Bill Amount Range, Item, Party)</div>
+              <button id="rep-clear-filters" class="text-xs font-semibold text-rose-600 hover:underline">Reset Filters</button>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              <div><label class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">From Date</label><input id="rf-from" type="date" value="${f.fromDate}" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>
+              <div><label class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">To Date</label><input id="rf-to" type="date" value="${f.toDate}" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>
+              <div><label class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Min Bill Amt (₹)</label><input id="rf-min" type="number" step="any" value="${escapeHtml(f.minAmt)}" placeholder="e.g. 10" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>
+              <div><label class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Max Bill Amt (₹)</label><input id="rf-max" type="number" step="any" value="${escapeHtml(f.maxAmt)}" placeholder="e.g. 15" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>
+              <div><label class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Search Item</label><input id="rf-item" type="text" value="${escapeHtml(f.itemQuery)}" placeholder="Item name / rate..." class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>
+              <div><label class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">${showPayMode ? 'Customer / Bill #' : 'Supplier / Bill #'}</label><input id="rf-party" type="text" value="${escapeHtml(f.partyQuery)}" placeholder="Party or Inv #..." class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg" /></div>
+            </div>
+            ${showPayMode ? `
+              <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                <span class="text-[11px] font-semibold text-slate-500 mr-1">Payment Mode:</span>
+                ${['ALL', 'Cash', 'UPI', 'Card', 'Credit'].map(pm => `<button data-rf-pay="${pm}" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${f.payMode === pm ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}">${pm}</button>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+
         el.innerHTML = `
           <div class="space-y-5">
-            <div class="flex flex-wrap justify-between gap-2 border-b pb-3">
-              <div class="flex gap-2">
-                <button data-rep-tab="gst" class="px-4 py-2 rounded-xl text-xs font-semibold ${reportTab === 'gst' ? 'bg-emerald-600 text-white' : 'bg-white border'}">GST Summary</button>
-                <button data-rep-tab="pnl" class="px-4 py-2 rounded-xl text-xs font-semibold ${reportTab === 'pnl' ? 'bg-emerald-600 text-white' : 'bg-white border'}">Profit &amp; Loss</button>
-                <button data-rep-tab="stock" class="px-4 py-2 rounded-xl text-xs font-semibold ${reportTab === 'stock' ? 'bg-emerald-600 text-white' : 'bg-white border'}">Stock Value</button>
+            <!-- Primary Report Category Tabs -->
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div class="flex flex-wrap gap-2">
+                <button data-rep-tab="sales" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'sales' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Sales Reports</button>
+                <button data-rep-tab="purchase" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'purchase' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Purchase Reports</button>
+                <button data-rep-tab="gst" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'gst' ? 'bg-violet-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GST &amp; HSN (3B)</button>
+                <button data-rep-tab="books" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'books' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Books &amp; P&amp;L</button>
+                <button data-rep-tab="stock" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'stock' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Stock Value</button>
               </div>
-              <button id="export-report-csv" class="px-3 py-2 rounded-xl border bg-white text-xs font-semibold">Export CSV</button>
+              <button id="export-report-csv" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV</button>
             </div>
-            ${reportTab === 'gst' ? `
+
+            ${reportTab === 'sales' ? `
+              ${filterBarHtml(true)}
+              <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Matching Bills</div><div class="mt-1 text-lg font-bold">${filteredSales.length}</div></div>
+                <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Total Turnover</div><div class="mt-1 text-lg font-bold text-emerald-700">${fmtINR(filteredSalesTotal)}</div></div>
+                <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Output GST</div><div class="mt-1 text-lg font-bold text-violet-700">${fmtINR(filteredSalesGst)}</div></div>
+                <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Est. Gross Profit</div><div class="mt-1 text-lg font-bold ${filteredSalesProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${fmtINR(filteredSalesProfit)}</div></div>
+              </div>
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b flex flex-wrap gap-1.5">
+                  ${[['bills', 'Bill-wise'], ['daily', 'Daily Sales'], ['monthly', 'Monthly Sales'], ['items', 'Item-wise Turnover & Profit']].map(([k, lbl]) => `
+                    <button data-sales-sub="${k}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${f.salesSub === k ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}">${lbl}</button>
+                  `).join('')}
+                </div>
+                <div class="overflow-x-auto">
+                  ${f.salesSub === 'bills' ? (filteredSales.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Invoice #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Mode</th><th class="px-4 py-3 text-right">Taxable</th><th class="px-4 py-3 text-right">GST</th><th class="px-4 py-3 text-right">Bill Amt</th></tr></thead>
+                    <tbody class="divide-y">${filteredSales.slice().reverse().map(s => `<tr><td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(s.invoiceNo)}</td><td class="px-4 py-3">${s.date}</td><td class="px-4 py-3">${escapeHtml(s.customerName)}</td><td class="px-4 py-3">${escapeHtml(s.paymentMode)}</td><td class="px-4 py-3 text-right">${fmtINR(s.taxableTotal)}</td><td class="px-4 py-3 text-right">${fmtINR(s.cgstTotal + s.sgstTotal + s.igstTotal)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(s.grandTotal)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No sales bills match your current filters.</div>`) : f.salesSub === 'daily' ? (dailySalesRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3 text-center">Bills</th><th class="px-4 py-3 text-right">Taxable</th><th class="px-4 py-3 text-right">GST</th><th class="px-4 py-3 text-right">Daily Turnover</th><th class="px-4 py-3 text-right">Est. Profit</th></tr></thead>
+                    <tbody class="divide-y">${dailySalesRows.map(r => `<tr><td class="px-4 py-3 font-bold">${r.date}</td><td class="px-4 py-3 text-center">${r.bills}</td><td class="px-4 py-3 text-right">${fmtINR(r.taxable)}</td><td class="px-4 py-3 text-right">${fmtINR(r.gst)}</td><td class="px-4 py-3 text-right font-bold text-emerald-700">${fmtINR(r.turnover)}</td><td class="px-4 py-3 text-right font-semibold">${fmtINR(r.profit)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No daily sales data yet.</div>`) : f.salesSub === 'monthly' ? (monthlySalesRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Month</th><th class="px-4 py-3 text-center">Bills</th><th class="px-4 py-3 text-right">Taxable</th><th class="px-4 py-3 text-right">GST</th><th class="px-4 py-3 text-right">Monthly Turnover</th><th class="px-4 py-3 text-right">Est. Profit</th></tr></thead>
+                    <tbody class="divide-y">${monthlySalesRows.map(r => `<tr><td class="px-4 py-3 font-bold">${r.month}</td><td class="px-4 py-3 text-center">${r.bills}</td><td class="px-4 py-3 text-right">${fmtINR(r.taxable)}</td><td class="px-4 py-3 text-right">${fmtINR(r.gst)}</td><td class="px-4 py-3 text-right font-bold text-emerald-700">${fmtINR(r.turnover)}</td><td class="px-4 py-3 text-right font-semibold">${fmtINR(r.profit)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No monthly sales data yet.</div>`) : (itemSalesRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Item Name</th><th class="px-4 py-3">HSN</th><th class="px-4 py-3 text-center">Qty Sold</th><th class="px-4 py-3 text-right">Turnover</th><th class="px-4 py-3 text-right">Landing Cost</th><th class="px-4 py-3 text-right">Profit (₹)</th><th class="px-4 py-3 text-right">Margin %</th></tr></thead>
+                    <tbody class="divide-y">${itemSalesRows.map(r => { const pct = r.turnover > 0 ? ((r.profit / r.turnover) * 100).toFixed(1) : '0.0'; return `<tr><td class="px-4 py-3 font-semibold">${escapeHtml(r.name)}</td><td class="px-4 py-3 font-mono text-xs">${escapeHtml(r.hsn)}</td><td class="px-4 py-3 text-center font-bold">${r.qty}</td><td class="px-4 py-3 text-right font-bold text-emerald-700">${fmtINR(r.turnover)}</td><td class="px-4 py-3 text-right text-slate-600">${fmtINR(r.cost)}</td><td class="px-4 py-3 text-right font-bold ${r.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${fmtINR(r.profit)}</td><td class="px-4 py-3 text-right">${pct}%</td></tr>`; }).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No item-wise sales data yet.</div>`)}
+                </div>
+              </div>
+
+            ` : reportTab === 'purchase' ? `
+              ${filterBarHtml(false)}
+              <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Matching Purchases</div><div class="mt-1 text-lg font-bold">${filteredPurchases.length}</div></div>
+                <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Taxable Value</div><div class="mt-1 text-lg font-bold">${fmtINR(filteredPurTaxable)}</div></div>
+                <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Input GST (ITC)</div><div class="mt-1 text-lg font-bold text-blue-700">${fmtINR(filteredPurItc)}</div></div>
+                <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Total Purchase</div><div class="mt-1 text-lg font-bold text-slate-900">${fmtINR(filteredPurTotal)}</div></div>
+              </div>
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b flex flex-wrap gap-1.5">
+                  ${[['bills', 'Bill-wise Purchases'], ['party', 'Party-wise Analysis'], ['items', 'Item-wise Purchase Lookup']].map(([k, lbl]) => `
+                    <button data-pur-sub="${k}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${f.purSub === k ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">${lbl}</button>
+                  `).join('')}
+                </div>
+                <div class="overflow-x-auto">
+                  ${f.purSub === 'bills' ? (filteredPurchases.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Bill No</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Supplier</th><th class="px-4 py-3">Payment</th><th class="px-4 py-3 text-right">Taxable</th><th class="px-4 py-3 text-right">ITC</th><th class="px-4 py-3 text-right">Total</th></tr></thead>
+                    <tbody class="divide-y">${filteredPurchases.slice().reverse().map(p => `<tr><td class="px-4 py-3 font-semibold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-4 py-3">${p.date}</td><td class="px-4 py-3 font-medium">${escapeHtml(p.supplierName)}</td><td class="px-4 py-3">${escapeHtml(p.paymentStatus)}</td><td class="px-4 py-3 text-right">${fmtINR(p.taxableTotal)}</td><td class="px-4 py-3 text-right text-blue-700">${fmtINR(p.cgstTotal + p.sgstTotal + p.igstTotal)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(p.grandTotal)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No purchase bills match your current filters.</div>`) : f.purSub === 'party' ? (partyPurRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Supplier Party</th><th class="px-4 py-3">GSTIN</th><th class="px-4 py-3 text-center">Bills</th><th class="px-4 py-3 text-right">Taxable</th><th class="px-4 py-3 text-right">Input ITC</th><th class="px-4 py-3 text-right">Total Purchased</th></tr></thead>
+                    <tbody class="divide-y">${partyPurRows.map(r => `<tr><td class="px-4 py-3 font-bold">${escapeHtml(r.name)}</td><td class="px-4 py-3 font-mono text-xs">${escapeHtml(r.gstin || '-')}</td><td class="px-4 py-3 text-center">${r.bills}</td><td class="px-4 py-3 text-right">${fmtINR(r.taxable)}</td><td class="px-4 py-3 text-right text-blue-700">${fmtINR(r.itc)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(r.total)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No supplier data yet.</div>`) : (itemPurRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Item Name</th><th class="px-4 py-3">HSN</th><th class="px-4 py-3">Suppliers</th><th class="px-4 py-3 text-center">Total Qty</th><th class="px-4 py-3 text-right">Avg Landing/Pc</th><th class="px-4 py-3 text-right">Total Spend</th></tr></thead>
+                    <tbody class="divide-y">${itemPurRows.map(r => `<tr><td class="px-4 py-3 font-bold">${escapeHtml(r.name)}</td><td class="px-4 py-3 font-mono text-xs">${escapeHtml(r.hsn)}</td><td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(r.supList)}</td><td class="px-4 py-3 text-center font-bold">${r.qty}</td><td class="px-4 py-3 text-right text-blue-700 font-semibold">${fmtINR(r.avgLanding)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(r.total)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No purchased items match your search.</div>`)}
+                </div>
+              </div>
+
+            ` : reportTab === 'gst' ? `
               <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div class="bg-white rounded-2xl border p-5"><div class="text-xs text-slate-500 uppercase font-semibold">Output GST</div><div class="mt-2 text-2xl font-bold">${fmtINR(m.outputGST)}</div></div>
-                <div class="bg-white rounded-2xl border p-5"><div class="text-xs text-slate-500 uppercase font-semibold">Input ITC</div><div class="mt-2 text-2xl font-bold text-blue-700">${fmtINR(m.inputGST)}</div></div>
-                <div class="bg-white rounded-2xl border p-5"><div class="text-xs text-slate-500 uppercase font-semibold">${m.netGST > 0 ? 'Net Payable' : 'Net ITC'}</div><div class="mt-2 text-2xl font-bold ${m.netGST > 0 ? 'text-rose-600' : 'text-emerald-600'}">${fmtINR(Math.abs(m.netGST))}</div></div>
+                <div class="bg-white rounded-2xl border p-5"><div class="text-xs text-slate-500 uppercase font-semibold">Output GST (Sales)</div><div class="mt-2 text-2xl font-bold">${fmtINR(m.outputGST)}</div><div class="text-[11px] text-slate-500 mt-1">CGST ${fmtINR(outCGSTTotal)} · SGST ${fmtINR(outSGSTTotal)} · IGST ${fmtINR(outIGSTTotal)}</div></div>
+                <div class="bg-white rounded-2xl border p-5"><div class="text-xs text-slate-500 uppercase font-semibold">Eligible Input ITC (Purchases + Exp)</div><div class="mt-2 text-2xl font-bold text-blue-700">${fmtINR(m.inputGST)}</div><div class="text-[11px] text-slate-500 mt-1">Pur CGST ${fmtINR(inCGSTTotal)} · SGST ${fmtINR(inSGSTTotal)} · Exp ITC ${fmtINR(expItcTotal)}</div></div>
+                <div class="bg-white rounded-2xl border p-5"><div class="text-xs text-slate-500 uppercase font-semibold">${m.netGST > 0 ? 'Net GST Payable (3B)' : 'Net ITC Balance'}</div><div class="mt-2 text-2xl font-bold ${m.netGST > 0 ? 'text-rose-600' : 'text-emerald-600'}">${fmtINR(Math.abs(m.netGST))}</div></div>
               </div>
-              <div class="bg-white rounded-2xl border overflow-hidden"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-5 py-3">Slab</th><th class="px-5 py-3 text-right">Out Tax</th><th class="px-5 py-3 text-right">In ITC</th><th class="px-5 py-3 text-right">Net</th></tr></thead><tbody class="divide-y">${slabs.map(s => `<tr><td class="px-5 py-3 font-bold">${s.rate}%</td><td class="px-5 py-3 text-right">${fmtINR(s.outTax)}</td><td class="px-5 py-3 text-right text-blue-700">${fmtINR(s.inTax)}</td><td class="px-5 py-3 text-right font-bold">${fmtINR(s.outTax - s.inTax)}</td></tr>`).join('')}</tbody></table></div>
-            ` : reportTab === 'pnl' ? `
-              <div class="bg-white rounded-2xl border p-5 space-y-3 text-sm max-w-xl">
-                <div class="flex justify-between"><span>Sales</span><span class="font-semibold text-emerald-700">${fmtINR(m.totalSales)}</span></div>
-                <div class="flex justify-between"><span>Purchases</span><span>-${fmtINR(m.totalPurchases)}</span></div>
-                <div class="flex justify-between"><span>Operating Expenses</span><span class="text-rose-600">-${fmtINR(operatingExpenses)}</span></div>
-                <div class="flex justify-between pt-3 border-t text-base font-bold"><span>Net Cashflow</span><span>${fmtINR(m.totalSales - m.totalPurchases - operatingExpenses)}</span></div>
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b flex flex-wrap gap-1.5">
+                  ${[['gstr3b', 'GSTR-3B Slab Summary'], ['hsn_out', 'HSN-wise Sales (GSTR-1)'], ['hsn_in', 'HSN-wise Purchases']].map(([k, lbl]) => `
+                    <button data-gst-sub="${k}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${f.gstSub === k ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-600'}">${lbl}</button>
+                  `).join('')}
+                </div>
+                <div class="overflow-x-auto">
+                  ${f.gstSub === 'gstr3b' ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-5 py-3">GST Slab</th><th class="px-5 py-3 text-right">Outward Taxable</th><th class="px-5 py-3 text-right">Output Tax</th><th class="px-5 py-3 text-right">Inward Taxable</th><th class="px-5 py-3 text-right">Input ITC</th><th class="px-5 py-3 text-right">Net Tax</th></tr></thead>
+                    <tbody class="divide-y">${slabs.map(s => `<tr><td class="px-5 py-3 font-bold">${s.rate}%</td><td class="px-5 py-3 text-right">${fmtINR(s.outTaxable)}</td><td class="px-5 py-3 text-right">${fmtINR(s.outTax)}</td><td class="px-5 py-3 text-right">${fmtINR(s.inTaxable)}</td><td class="px-5 py-3 text-right text-blue-700">${fmtINR(s.inTax)}</td><td class="px-5 py-3 text-right font-bold">${fmtINR(s.outTax - s.inTax)}</td></tr>`).join('')}</tbody></table>
+                  ` : f.gstSub === 'hsn_out' ? (hsnOutRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">HSN Code</th><th class="px-4 py-3">Sample Description</th><th class="px-4 py-3 text-center">Total Qty</th><th class="px-4 py-3 text-right">Taxable</th><th class="px-4 py-3 text-right">CGST</th><th class="px-4 py-3 text-right">SGST</th><th class="px-4 py-3 text-right">IGST</th><th class="px-4 py-3 text-right">Total Value</th></tr></thead>
+                    <tbody class="divide-y">${hsnOutRows.map(r => `<tr><td class="px-4 py-3 font-mono font-bold">${escapeHtml(r.hsn)}</td><td class="px-4 py-3">${escapeHtml(r.desc)}</td><td class="px-4 py-3 text-center">${r.qty}</td><td class="px-4 py-3 text-right">${fmtINR(r.taxable)}</td><td class="px-4 py-3 text-right">${fmtINR(r.cgst)}</td><td class="px-4 py-3 text-right">${fmtINR(r.sgst)}</td><td class="px-4 py-3 text-right">${fmtINR(r.igst)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(r.total)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No sales HSN data yet.</div>`) : (hsnInRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">HSN Code</th><th class="px-4 py-3">Sample Description</th><th class="px-4 py-3 text-center">Total Qty</th><th class="px-4 py-3 text-right">Taxable</th><th class="px-4 py-3 text-right">CGST</th><th class="px-4 py-3 text-right">SGST</th><th class="px-4 py-3 text-right">IGST</th><th class="px-4 py-3 text-right">Total Value</th></tr></thead>
+                    <tbody class="divide-y">${hsnInRows.map(r => `<tr><td class="px-4 py-3 font-mono font-bold">${escapeHtml(r.hsn)}</td><td class="px-4 py-3">${escapeHtml(r.desc)}</td><td class="px-4 py-3 text-center">${r.qty}</td><td class="px-4 py-3 text-right">${fmtINR(r.taxable)}</td><td class="px-4 py-3 text-right">${fmtINR(r.cgst)}</td><td class="px-4 py-3 text-right">${fmtINR(r.sgst)}</td><td class="px-4 py-3 text-right">${fmtINR(r.igst)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(r.total)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No purchase HSN data yet.</div>`)}
+                </div>
               </div>
+
+            ` : reportTab === 'books' ? `
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b flex flex-wrap gap-1.5">
+                  ${[['daybook', 'Day Book'], ['cashbook', 'Cash Book'], ['ledgermaster', 'Ledger Master'], ['pnl', 'Profit & Loss']].map(([k, lbl]) => `
+                    <button data-book-sub="${k}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${f.bookSub === k ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${lbl}</button>
+                  `).join('')}
+                </div>
+                <div class="overflow-x-auto">
+                  ${f.bookSub === 'daybook' ? (dayBookRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Ref</th><th class="px-4 py-3">Particulars</th><th class="px-4 py-3">Account</th><th class="px-4 py-3 text-right">Receipt (In)</th><th class="px-4 py-3 text-right">Payment (Out)</th></tr></thead>
+                    <tbody class="divide-y">${dayBookRows.map(l => { const isIn = l.type === 'Receipt' || l.type === 'Income'; return `<tr><td class="px-4 py-3">${l.date}</td><td class="px-4 py-3 font-mono text-xs">${escapeHtml(l.ref || '-')}</td><td class="px-4 py-3"><div class="font-semibold">${escapeHtml(l.partyName || l.category)}</div><div class="text-[11px] text-slate-400">${escapeHtml(l.narration)}</div></td><td class="px-4 py-3">${escapeHtml(l.account)}</td><td class="px-4 py-3 text-right font-bold text-emerald-700">${isIn ? fmtINR(l.amount) : '-'}</td><td class="px-4 py-3 text-right font-bold text-rose-600">${!isIn ? fmtINR(l.amount) : '-'}</td></tr>`; }).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">Day Book is empty.</div>`) : f.bookSub === 'cashbook' ? (cashBookRows.length ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Particulars</th><th class="px-4 py-3 text-right">Cash In</th><th class="px-4 py-3 text-right">Cash Out</th><th class="px-4 py-3 text-right">Running Cash Bal</th></tr></thead>
+                    <tbody class="divide-y">${cashBookRows.map(l => `<tr><td class="px-4 py-3">${l.date}</td><td class="px-4 py-3 font-medium">${escapeHtml(l.narration || l.category)}</td><td class="px-4 py-3 text-right text-emerald-700 font-semibold">${l.isIn ? fmtINR(l.amount) : '-'}</td><td class="px-4 py-3 text-right text-rose-600 font-semibold">${!l.isIn ? fmtINR(l.amount) : '-'}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(l.balance)}</td></tr>`).join('')}</tbody></table>
+                  ` : `<div class="p-8 text-center text-xs text-slate-500">No Cash Counter entries yet.</div>`) : f.bookSub === 'ledgermaster' ? `
+                    <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-5 py-3">Ledger Account Name</th><th class="px-5 py-3">Group</th><th class="px-5 py-3 text-right">Closing Balance</th></tr></thead>
+                    <tbody class="divide-y">
+                      <tr><td class="px-5 py-3 font-bold">Cash Counter A/c</td><td class="px-5 py-3 text-slate-500">Cash-in-Hand</td><td class="px-5 py-3 text-right font-bold">${fmtINR(m.cashBal)}</td></tr>
+                      <tr><td class="px-5 py-3 font-bold">Bank / UPI A/c</td><td class="px-5 py-3 text-slate-500">Bank Accounts</td><td class="px-5 py-3 text-right font-bold text-emerald-700">${fmtINR(m.bankBal)}</td></tr>
+                      <tr><td class="px-5 py-3 font-bold">Sales Revenue A/c</td><td class="px-5 py-3 text-slate-500">Direct Income</td><td class="px-5 py-3 text-right font-bold text-emerald-700">${fmtINR(m.totalSales)}</td></tr>
+                      <tr><td class="px-5 py-3 font-bold">Purchase A/c</td><td class="px-5 py-3 text-slate-500">Direct Expense</td><td class="px-5 py-3 text-right font-bold">${fmtINR(m.totalPurchases)}</td></tr>
+                      <tr><td class="px-5 py-3 font-bold">Operating Expenses A/c</td><td class="px-5 py-3 text-slate-500">Indirect Expense</td><td class="px-5 py-3 text-right font-bold text-rose-600">${fmtINR(operatingExpenses)}</td></tr>
+                      <tr><td class="px-5 py-3 font-bold">Sundry Creditors (Suppliers)</td><td class="px-5 py-3 text-slate-500">Current Liabilities (${suppliers.length})</td><td class="px-5 py-3 text-right font-bold text-amber-600">${fmtINR(m.payables)}</td></tr>
+                      <tr><td class="px-5 py-3 font-bold">Sundry Debtors (Customers)</td><td class="px-5 py-3 text-slate-500">Current Assets (${customers.length})</td><td class="px-5 py-3 text-right font-bold text-blue-700">${fmtINR(m.receivables)}</td></tr>
+                      <tr><td class="px-5 py-3 font-bold">Closing Stock A/c</td><td class="px-5 py-3 text-slate-500">Current Assets</td><td class="px-5 py-3 text-right font-bold">${fmtINR(m.stockValue)}</td></tr>
+                      <tr><td class="px-5 py-3 font-bold">Personal / Owner A/c</td><td class="px-5 py-3 text-slate-500">Personal Book</td><td class="px-5 py-3 text-right font-bold text-violet-700">${fmtINR(m.personalIn - m.personalOut)}</td></tr>
+                    </tbody></table>
+                  ` : `
+                    <div class="p-5 space-y-3 text-sm max-w-xl">
+                      <div class="flex justify-between"><span>Total Sales Turnover</span><span class="font-bold text-emerald-700">${fmtINR(m.totalSales)}</span></div>
+                      <div class="flex justify-between"><span>Total Stock Purchases</span><span class="font-semibold">-${fmtINR(m.totalPurchases)}</span></div>
+                      <div class="flex justify-between"><span>Operating &amp; Daily Expenses</span><span class="font-semibold text-rose-600">-${fmtINR(operatingExpenses)}</span></div>
+                      <div class="flex justify-between"><span>Closing Stock Value on Hand</span><span class="font-semibold text-blue-700">+${fmtINR(m.stockValue)}</span></div>
+                      <div class="flex justify-between pt-3 border-t text-base font-extrabold"><span>Net Profit (incl. Closing Stock)</span><span class="${(m.totalSales + m.stockValue - m.totalPurchases - operatingExpenses) >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${fmtINR(m.totalSales + m.stockValue - m.totalPurchases - operatingExpenses)}</span></div>
+                    </div>
+                  `}
+                </div>
+              </div>
+
             ` : `
-              <div class="bg-white rounded-2xl border p-5"><div class="font-bold text-sm mb-3">Total Stock Valuation: <span class="text-emerald-700">${fmtINR(m.stockValue)}</span></div>${biz.products.length ? `<table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-2">Product</th><th class="px-4 py-2 text-right">Qty</th><th class="px-4 py-2 text-right">Value</th></tr></thead><tbody class="divide-y">${biz.products.map(p => `<tr><td class="px-4 py-2">${escapeHtml(p.name)}</td><td class="px-4 py-2 text-right">${p.stock}</td><td class="px-4 py-2 text-right font-bold">${fmtINR(p.stock * p.purchaseRate)}</td></tr>`).join('')}</tbody></table>` : `<p class="text-xs text-slate-500">No stock items yet.</p>`}</div>
+              <div class="bg-white rounded-2xl border p-5"><div class="font-bold text-sm mb-3">Total Stock Valuation: <span class="text-emerald-700">${fmtINR(m.stockValue)}</span></div>${biz.products.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-2">Product</th><th class="px-4 py-2">HSN</th><th class="px-4 py-2 text-right">Qty</th><th class="px-4 py-2 text-right">Landing/Pc</th><th class="px-4 py-2 text-right">Stock Value</th></tr></thead><tbody class="divide-y">${biz.products.map(p => { const lc = p.landingCost || p.purchaseRate; return `<tr><td class="px-4 py-2 font-medium">${escapeHtml(p.name)}</td><td class="px-4 py-2 font-mono text-xs">${escapeHtml(p.hsn)}</td><td class="px-4 py-2 text-right">${p.stock}</td><td class="px-4 py-2 text-right">${fmtINR(lc)}</td><td class="px-4 py-2 text-right font-bold">${fmtINR(p.stock * lc)}</td></tr>`; }).join('')}</tbody></table></div>` : `<p class="text-xs text-slate-500">No stock items yet.</p>`}</div>
             `}
           </div>
         `;
+
         el.querySelectorAll('[data-rep-tab]').forEach(btn => btn.addEventListener('click', () => { reportTab = btn.dataset.repTab; renderRoot(); }));
+        el.querySelectorAll('[data-sales-sub]').forEach(btn => btn.addEventListener('click', () => { f.salesSub = btn.dataset.salesSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-pur-sub]').forEach(btn => btn.addEventListener('click', () => { f.purSub = btn.dataset.purSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-gst-sub]').forEach(btn => btn.addEventListener('click', () => { f.gstSub = btn.dataset.gstSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-book-sub]').forEach(btn => btn.addEventListener('click', () => { f.bookSub = btn.dataset.bookSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+
+        const bindFilter = (id, key) => {
+          const inp = document.getElementById(id);
+          if (!inp) return;
+          inp.addEventListener('change', e => { f[key] = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
+        };
+        bindFilter('rf-from', 'fromDate'); bindFilter('rf-to', 'toDate');
+        bindFilter('rf-min', 'minAmt'); bindFilter('rf-max', 'maxAmt');
+        bindFilter('rf-item', 'itemQuery'); bindFilter('rf-party', 'partyQuery');
+
+        el.querySelectorAll('[data-rf-pay]').forEach(btn => btn.addEventListener('click', () => { f.payMode = btn.dataset.rfPay; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        const clearF = document.getElementById('rep-clear-filters');
+        if (clearF) clearF.addEventListener('click', () => {
+          f.fromDate = ''; f.toDate = ''; f.minAmt = ''; f.maxAmt = ''; f.itemQuery = ''; f.partyQuery = ''; f.payMode = 'ALL';
+          renderReports(el, biz); if (window.lucide) lucide.createIcons();
+        });
+
         document.getElementById('export-report-csv').addEventListener('click', () => {
-          const rows = [['Metric', 'Value'], ['Sales', m.totalSales], ['Purchases', m.totalPurchases], ['Output GST', m.outputGST], ['Input ITC', m.inputGST], ['Stock Value', m.stockValue]];
-          downloadCSV('business_report.csv', rows);
+          if (reportTab === 'sales') {
+            const rows = [['Invoice', 'Date', 'Customer', 'Mode', 'Taxable', 'GST', 'Total']];
+            filteredSales.forEach(s => rows.push([s.invoiceNo, s.date, s.customerName, s.paymentMode, s.taxableTotal, s.cgstTotal + s.sgstTotal + s.igstTotal, s.grandTotal]));
+            downloadCSV('sales_report.csv', rows);
+          } else if (reportTab === 'purchase') {
+            const rows = [['Bill No', 'Date', 'Supplier', 'Payment', 'Taxable', 'ITC', 'Total']];
+            filteredPurchases.forEach(p => rows.push([p.billNo, p.date, p.supplierName, p.paymentStatus, p.taxableTotal, p.cgstTotal + p.sgstTotal + p.igstTotal, p.grandTotal]));
+            downloadCSV('purchase_report.csv', rows);
+          } else if (reportTab === 'gst') {
+            const rows = [['HSN', 'Description', 'Qty', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total']];
+            hsnOutRows.forEach(r => rows.push([r.hsn, r.desc, r.qty, r.taxable, r.cgst, r.sgst, r.igst, r.total]));
+            downloadCSV('gst_hsn_report.csv', rows);
+          } else {
+            const rows = [['Date', 'Ref', 'Category', 'Description', 'Account', 'Amount']];
+            dayBookRows.forEach(l => rows.push([l.date, l.ref || '', l.category, l.narration, l.account, l.amount]));
+            downloadCSV('accounting_books.csv', rows);
+          }
         });
       }
 
