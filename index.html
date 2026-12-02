@@ -37,6 +37,16 @@
       transform: translateY(-2px);
       box-shadow: 0 12px 24px -8px rgba(15, 23, 42, 0.10);
     }
+    /* Prevent iOS Safari auto-zoom on input tap & maximize visible digits */
+    @media (max-width: 768px) {
+      input, select, textarea { font-size: 16px !important; }
+    }
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type=number] { -moz-appearance: textfield; }
     @media print {
       body * { visibility: hidden; }
       #print-area, #print-area * { visibility: visible; }
@@ -2083,83 +2093,97 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                   <span><strong>Fast Billing:</strong> Type item name or barcode (e.g. <code>comfort 40</code>) → Pick item → Cursor jumps to <strong>Qty</strong> → Press <strong>Enter</strong> (or tap <strong>+ Add Next Item</strong>) for the next row!</span>
                 </div>
 
-                <!-- Excel-Style Single-Row Billing Table -->
-                <div class="overflow-x-auto pb-36 -mb-32">
-                  <table class="w-full text-left text-xs sm:text-sm border-collapse">
-                    <thead class="bg-slate-100 text-slate-600 text-[11px] uppercase">
-                      <tr>
-                        <th class="px-2 py-2.5 w-8 text-center">#</th>
-                        <th class="px-2 py-2.5 min-w-[220px]">Item Name / Barcode (Search &amp; Select)</th>
-                        <th class="px-2 py-2.5 w-20 text-center">Qty</th>
-                        <th class="px-2 py-2.5 w-24 text-right">Rate (₹)</th>
-                        <th class="px-2 py-2.5 w-16 text-center">Disc%</th>
-                        <th class="px-2 py-2.5 w-18 text-center">GST%</th>
-                        <th class="px-2 py-2.5 w-28 text-right">Amount</th>
-                        <th class="px-2 py-2.5 w-8"></th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                      ${computedCart.map((c, idx) => `
-                        <tr class="align-top hover:bg-slate-50/50">
-                          <td class="px-2 py-2.5 text-center text-xs font-bold text-slate-400">${idx + 1}</td>
-                          <td class="px-2 py-1.5 relative">
-                            <input
-                              type="text"
-                              autocomplete="off"
-                              data-row-search="${idx}"
-                              value="${escapeHtml(c.name)}"
-                              placeholder="Type item name, MRP or scan barcode..."
-                              class="w-full px-3 py-2 text-xs sm:text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-                            />
-                            <div data-row-dd="${idx}" class="hidden absolute left-2 right-2 top-full mt-1 z-40 bg-white border border-slate-300 rounded-xl shadow-xl max-h-56 overflow-y-auto divide-y divide-slate-100"></div>
-                          </td>
-                          <td class="px-2 py-1.5">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0.001"
-                              data-pos-idx="${idx}"
-                              data-field="qty"
-                              value="${c.qty}"
-                              class="w-full px-2 py-2 text-xs sm:text-sm font-bold text-center border-2 border-emerald-200 rounded-lg focus:outline-none focus:border-emerald-500 bg-emerald-50/30"
-                            />
-                          </td>
-                          <td class="px-2 py-1.5">
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              data-pos-idx="${idx}"
-                              data-field="rate"
-                              value="${c.rate}"
-                              class="w-full px-2 py-2 text-xs sm:text-sm text-right border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                            />
-                          </td>
-                          <td class="px-2 py-1.5">
-                            <input
-                              type="number"
-                              step="0.5"
-                              min="0"
-                              max="100"
-                              data-pos-idx="${idx}"
-                              data-field="discountPct"
-                              value="${c.discountPct || 0}"
-                              class="w-full px-1.5 py-2 text-xs text-center border border-slate-300 rounded-lg"
-                            />
-                          </td>
-                          <td class="px-2 py-1.5">
-                            <select data-pos-idx="${idx}" data-field="gst" class="w-full px-1 py-2 text-xs border border-slate-300 rounded-lg bg-white">
-                              ${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${c.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}
-                            </select>
-                          </td>
-                          <td class="px-2 py-2.5 text-right font-extrabold text-slate-900 whitespace-nowrap">${fmtINR(c.total)}</td>
-                          <td class="px-2 py-2.5 text-center">
-                            <button type="button" data-pos-del="${idx}" class="text-slate-400 hover:text-rose-600 p-1" title="Remove row"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
-                          </td>
-                        </tr>
-                      `).join('')}
-                    </tbody>
-                  </table>
+                <!-- Responsive Billing Rows: Full-Width Card Rows on Mobile (No Zoom / No Clipping) + Excel Row on Desktop -->
+                <div class="space-y-3">
+                  <!-- Desktop Column Headers -->
+                  <div class="hidden md:grid md:grid-cols-12 gap-2 px-3 py-2 bg-slate-100 rounded-xl text-[11px] font-bold uppercase text-slate-600">
+                    <div class="col-span-4">Item Name / Barcode (Search &amp; Select)</div>
+                    <div class="col-span-2 text-center">Qty</div>
+                    <div class="col-span-2 text-right">Rate (₹)</div>
+                    <div class="col-span-1 text-center">Disc%</div>
+                    <div class="col-span-1 text-center">GST%</div>
+                    <div class="col-span-2 text-right">Amount</div>
+                  </div>
+
+                  ${computedCart.map((c, idx) => `
+                    <div class="p-3 rounded-2xl border border-slate-200 bg-slate-50/40 md:bg-white md:p-2.5 md:rounded-xl space-y-2.5 md:space-y-0 md:grid md:grid-cols-12 md:gap-2 md:items-center">
+                      <!-- Item Name + Smart Dropdown (Full Width on Mobile, 4 cols on Desktop) -->
+                      <div class="md:col-span-4 relative flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+                        <div class="relative flex-1 min-w-0">
+                          <input
+                            type="text"
+                            autocomplete="off"
+                            autocorrect="off"
+                            spellcheck="false"
+                            data-row-search="${idx}"
+                            value="${escapeHtml(c.name)}"
+                            placeholder="Type item name, MRP or barcode..."
+                            class="w-full px-3 py-2.5 md:py-2 text-base md:text-sm font-semibold border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                          />
+                          <div data-row-dd="${idx}" class="hidden absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-300 rounded-xl shadow-2xl max-h-60 overflow-y-auto divide-y divide-slate-100"></div>
+                        </div>
+                        <button type="button" data-pos-del="${idx}" class="md:hidden text-slate-400 hover:text-rose-600 p-1.5 shrink-0" title="Remove item"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                      </div>
+
+                      <!-- Mobile 2nd Row / Desktop Columns: Spacious Qty, Rate, Disc, GST & Amount -->
+                      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 md:contents">
+                        <div class="md:col-span-2">
+                          <label class="block md:hidden text-[10px] font-bold text-emerald-700 uppercase mb-0.5">Qty</label>
+                          <input
+                            type="number"
+                            inputmode="decimal"
+                            step="any"
+                            min="0.001"
+                            data-pos-idx="${idx}"
+                            data-field="qty"
+                            value="${c.qty}"
+                            class="w-full px-3 py-2.5 md:py-2 text-base md:text-sm font-extrabold text-center border-2 border-emerald-300 rounded-xl focus:outline-none focus:border-emerald-600 bg-white text-slate-900"
+                          />
+                        </div>
+                        <div class="md:col-span-2">
+                          <label class="block md:hidden text-[10px] font-bold text-slate-500 uppercase mb-0.5">Rate (₹)</label>
+                          <input
+                            type="number"
+                            inputmode="decimal"
+                            step="0.01"
+                            min="0"
+                            data-pos-idx="${idx}"
+                            data-field="rate"
+                            value="${c.rate}"
+                            class="w-full px-3 py-2.5 md:py-2 text-base md:text-sm font-bold text-right border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                          />
+                        </div>
+                        <div class="md:col-span-1">
+                          <label class="block md:hidden text-[10px] font-bold text-slate-500 uppercase mb-0.5">Disc %</label>
+                          <input
+                            type="number"
+                            inputmode="decimal"
+                            step="0.5"
+                            min="0"
+                            max="100"
+                            data-pos-idx="${idx}"
+                            data-field="discountPct"
+                            value="${c.discountPct || 0}"
+                            class="w-full px-2 py-2.5 md:py-2 text-base md:text-xs text-center border border-slate-300 rounded-xl bg-white"
+                          />
+                        </div>
+                        <div class="md:col-span-1">
+                          <label class="block md:hidden text-[10px] font-bold text-slate-500 uppercase mb-0.5">GST %</label>
+                          <select data-pos-idx="${idx}" data-field="gst" class="w-full px-2 py-2.5 md:py-2 text-base md:text-xs border border-slate-300 rounded-xl bg-white">
+                            ${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${c.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}
+                          </select>
+                        </div>
+                      </div>
+
+                      <!-- Amount & Desktop Delete -->
+                      <div class="md:col-span-2 flex items-center justify-between md:justify-end gap-2 pt-1.5 border-t border-slate-200/70 md:pt-0 md:border-t-0">
+                        <span class="md:hidden text-xs font-semibold text-slate-500">Line Total:</span>
+                        <span class="font-extrabold text-sm sm:text-base text-slate-900">${fmtINR(c.total)}</span>
+                        <button type="button" data-pos-del="${idx}" class="hidden md:inline-flex text-slate-400 hover:text-rose-600 p-1" title="Remove row"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                      </div>
+                    </div>
+                  `).join('')}
                 </div>
 
                 <!-- Mobile & Desktop + Add Next Row Button -->
@@ -2652,11 +2676,11 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                           <tr>
                             <td class="px-2 py-2 space-y-1"><input data-pur-idx="${idx}" data-field="name" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full min-w-[150px] px-2 py-1 border border-slate-300 rounded font-medium" /><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode (optional)" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="hsn" value="${escapeHtml(l.hsn)}" class="w-22 px-1.5 py-1 border border-slate-300 rounded font-mono text-xs" /></td>
-                            <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-16 px-1.5 py-1 border border-slate-300 rounded text-center" /></td>
-                            <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-22 px-1.5 py-1 border border-slate-300 rounded text-right" /></td>
+                            <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-24 min-w-[84px] px-2 py-1.5 border border-slate-300 rounded-lg text-center font-bold" /></td>
+                            <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-28 min-w-[96px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
                             <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
                             <td class="px-2 py-2"><div class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</div></td>
-                            <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-20 px-1.5 py-1 border-2 border-emerald-300 bg-emerald-50/40 rounded text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button></div></td>
+                            <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-24 min-w-[88px] px-2 py-1.5 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button></div></td>
                             <td class="px-2 py-2 text-right font-bold">${fmtINR(l.total)}</td>
                             <td class="px-2 py-2"><button data-pur-del="${idx}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
                           </tr>
