@@ -131,10 +131,15 @@
             <div id="sidebar-user-name" class="text-xs font-bold text-slate-800 truncate">Owner</div>
             <div id="sidebar-user-role" class="text-[11px] text-slate-500 truncate">Admin</div>
           </div>
-          <button id="logout-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold text-slate-700 transition shrink-0" title="Sign Out">
-            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-            <span>Logout</span>
-          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="change-my-pwd-btn" class="p-1.5 rounded-lg bg-white border border-slate-300 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 text-slate-600 transition" title="Change My Password">
+              <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+            </button>
+            <button id="logout-btn" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold text-slate-700 transition" title="Sign Out">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              <span>Logout</span>
+            </button>
+          </div>
         </div>
       </div>
     </aside>
@@ -309,6 +314,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
               password: opts.ownerPassword || '1234',
               role: 'Business Owner',
               isOwner: true,
+              mustChangePassword: !!opts.mustChangePassword,
               active: true,
               permissions: { dashboard: true, sales: true, purchase: true, inventory: true, accounts: true, reports: true, editBills: true, users: true }
             }
@@ -322,6 +328,16 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           purchaseOrders: [],
           salesReturns: [],
           purchaseReturns: [],
+          parties: [],
+          accountHeads: [
+            { id: 'ah_1', name: 'Shop Rent', group: 'Indirect Expenses' },
+            { id: 'ah_2', name: 'Electricity & Water', group: 'Indirect Expenses' },
+            { id: 'ah_3', name: 'Staff Salary', group: 'Indirect Expenses' },
+            { id: 'ah_4', name: 'Petrol & Fuel Expense', group: 'Indirect Expenses' },
+            { id: 'ah_5', name: 'Transport & Coolie', group: 'Direct Expenses' },
+            { id: 'ah_6', name: 'Computer & Billing Equipment', group: 'Fixed Assets' },
+            { id: 'ah_7', name: 'Furniture & Racks', group: 'Fixed Assets' }
+          ],
           ledger: [],
           nextInvoiceSeq: 1001
         };
@@ -513,8 +529,8 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         date: todayISO(0), search: '', subTab: 'pos'
       };
       let pmSearch = '';
-      let oqState = { tab: 'quote', partyName: '', date: todayISO(0), notes: '', items: [] };
-      let retState = { tab: 'sales_ret' };
+      let oqState = { tab: 'quote', partyName: '', partyPhone: '', partyAddress: '', date: todayISO(0), notes: '', items: [] };
+      let retState = { tab: 'sales_ret', billSearch: '', selectedBillId: '', billItems: [] };
       let ledgerViewState = { partyType: 'customer', selectedName: '', search: '' };
       let purchaseCart = [];
       const AI_KEY_STORAGE = 'freshbooks_gemini_api_key_v1';
@@ -563,6 +579,16 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
                 if (!Array.isArray(b.purchaseOrders)) b.purchaseOrders = [];
                 if (!Array.isArray(b.salesReturns)) b.salesReturns = [];
                 if (!Array.isArray(b.purchaseReturns)) b.purchaseReturns = [];
+                if (!Array.isArray(b.parties)) b.parties = [];
+                if (!Array.isArray(b.accountHeads)) b.accountHeads = [
+            { id: 'ah_1', name: 'Shop Rent', group: 'Indirect Expenses' },
+            { id: 'ah_2', name: 'Electricity & Water', group: 'Indirect Expenses' },
+            { id: 'ah_3', name: 'Staff Salary', group: 'Indirect Expenses' },
+            { id: 'ah_4', name: 'Petrol & Fuel Expense', group: 'Indirect Expenses' },
+            { id: 'ah_5', name: 'Transport & Coolie', group: 'Direct Expenses' },
+            { id: 'ah_6', name: 'Computer & Billing Equipment', group: 'Fixed Assets' },
+            { id: 'ah_7', name: 'Furniture & Racks', group: 'Fixed Assets' }
+          ];
               });
               return parsed;
             }
@@ -1370,7 +1396,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Customer / Owner Name *</label><input name="ownerName" required placeholder="e.g., Rajesh Kumar" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
               <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Initial Business Name *</label><input name="storeName" required placeholder="e.g., Green Valley Supermarket" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
               <div><label class="block text-xs font-semibold text-slate-600 mb-1">Login ID / Username *</label><input name="username" required placeholder="e.g., greenvalley" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 mb-1">Password *</label><input name="password" required value="123456" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
+              <div><label class="block text-xs font-semibold text-slate-600 mb-1">Temporary Password *</label><input name="password" required value="123456" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
+              <div class="sm:col-span-2"><label class="flex items-center gap-2 text-xs font-medium text-slate-700"><input type="checkbox" name="mustChange" checked class="rounded text-emerald-600" /><span>Require customer to change this temporary password on first login</span></label></div>
             </div>
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-200"><button type="button" id="cancel-sa-client" class="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Create Customer Account</button></div>
           </form>
@@ -1383,7 +1410,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           if (uname === platform.superAdmin.username || platform.businesses.some(b => b.users.some(u => u.username === uname))) {
             showToast('This Login ID is already taken.', 'error'); return;
           }
-          const biz = createEmptyBusiness({ ownerName: fd.get('ownerName').trim(), storeName: fd.get('storeName').trim(), ownerUsername: uname, ownerPassword: fd.get('password').trim(), needsSetup: true });
+          const biz = createEmptyBusiness({ ownerName: fd.get('ownerName').trim(), storeName: fd.get('storeName').trim(), ownerUsername: uname, ownerPassword: fd.get('password').trim(), mustChangePassword: fd.get('mustChange') === 'on', needsSetup: true });
           platform.businesses.push(biz);
           savePlatform(biz.id);
           closeModal(); showToast(`Created login "${uname}"!`); renderRoot();
@@ -1452,6 +1479,34 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         else { quickBtn.classList.add('hidden'); quickBtn.classList.remove('inline-flex'); }
 
         const container = document.getElementById('app-content');
+        if (user.mustChangePassword && !platform.session.impersonating) {
+          document.getElementById('page-title').textContent = 'Set Your Private Password';
+          document.getElementById('page-subtitle').textContent = 'Please replace your temporary password before continuing';
+          container.innerHTML = `
+            <div class="max-w-md mx-auto py-8">
+              <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
+                <div class="flex items-center gap-3">
+                  <div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0"><i data-lucide="key-round" class="w-5 h-5"></i></div>
+                  <div><h2 class="text-base font-extrabold text-slate-900">Change Temporary Password</h2><p class="text-xs text-slate-500">Logged in as <strong>${escapeHtml(user.username)}</strong>. Set your own private password now.</p></div>
+                </div>
+                <form id="force-pwd-form" class="space-y-4">
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">New Password *</label><input name="newPwd" type="password" required minlength="4" placeholder="Enter new password" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl" /></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Confirm New Password *</label><input name="confirmPwd" type="password" required minlength="4" placeholder="Re-enter new password" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl" /></div>
+                  <button type="submit" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm">Save My Password &amp; Continue</button>
+                </form>
+              </div>
+            </div>
+          `;
+          document.getElementById('force-pwd-form').addEventListener('submit', e => {
+            e.preventDefault(); const fd = new FormData(e.target);
+            const p1 = (fd.get('newPwd') || '').trim(), p2 = (fd.get('confirmPwd') || '').trim();
+            if (p1.length < 4) { showToast('Password must be at least 4 characters', 'error'); return; }
+            if (p1 !== p2) { showToast('Passwords do not match', 'error'); return; }
+            user.password = p1; user.mustChangePassword = false;
+            savePlatform(biz.id); showToast('Password updated securely!'); renderRoot();
+          });
+          return;
+        }
         if (biz.needsSetup && user.isOwner) {
           document.getElementById('page-title').textContent = 'Set Up Your Business';
           document.getElementById('page-subtitle').textContent = 'Enter your supermarket details to start billing';
@@ -1537,6 +1592,17 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
 
       function getPartyLedgers(biz) {
         const supMap = {};
+        const custMap = {};
+        (biz.parties || []).forEach(pt => {
+          const name = (pt.name || '').trim(); if (!name) return;
+          const key = name.toLowerCase();
+          const ob = Number(pt.openingBalance) || 0;
+          if (pt.group === 'Sundry Creditor') {
+            supMap[key] = { name, gstin: pt.gstin || '', phone: pt.phone || '', address: pt.address || '', totalBilled: ob, totalPaid: 0, balance: ob, txns: ob ? [{ date: pt.createdAt || todayISO(0), ref: 'OP-BAL', type: 'Opening Balance', debit: 0, credit: ob, note: 'Opening' }] : [] };
+          } else {
+            custMap[key] = { name, contact: pt.phone || pt.gstin || '', gstin: pt.gstin || '', phone: pt.phone || '', address: pt.address || '', totalBilled: ob, totalReceived: 0, balance: ob, txns: ob ? [{ date: pt.createdAt || todayISO(0), ref: 'OP-BAL', type: 'Opening Balance', debit: ob, credit: 0, note: 'Opening' }] : [] };
+          }
+        });
         (biz.purchases || []).forEach(p => {
           const name = (p.supplierName || '').trim();
           if (!name) return;
@@ -1565,7 +1631,6 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           return s;
         }).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
 
-        const custMap = {};
         (biz.sales || []).forEach(s => {
           const name = (s.customerName || '').trim();
           if (!name) return;
@@ -1761,13 +1826,11 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                 <button data-sales-tab="history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold ${posForm.subTab === 'history' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">Saved Bills (${biz.sales.length})</button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                ${((biz.salesOrders && biz.salesOrders.length) || (biz.quotations && biz.quotations.length)) ? `
-                  <select id="pos-import-order-sel" class="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
-                    <option value="">Import Order / Quote...</option>
-                    ${(biz.salesOrders || []).map(o => `<option value="so:${o.id}">SO: ${escapeHtml(o.refNo)} (${escapeHtml(o.partyName)})</option>`).join('')}
-                    ${(biz.quotations || []).map(q => `<option value="qt:${q.id}">Quote: ${escapeHtml(q.refNo)} (${escapeHtml(q.partyName)})</option>`).join('')}
-                  </select>
-                ` : ''}
+                <select id="pos-import-order-sel" class="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
+                  <option value="">Import from Quote / Sales Order (${(biz.salesOrders || []).length + (biz.quotations || []).length})</option>
+                  ${(biz.salesOrders || []).map(o => `<option value="so:${o.id}">SO: ${escapeHtml(o.refNo)} — ${escapeHtml(o.partyName)} (${fmtINR(o.total)})</option>`).join('')}
+                  ${(biz.quotations || []).map(q => `<option value="qt:${q.id}">Quote: ${escapeHtml(q.refNo)} — ${escapeHtml(q.partyName)} (${fmtINR(q.total)})</option>`).join('')}
+                </select>
                 <button id="pos-quick-custom-item" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700"><i data-lucide="plus-circle" class="w-4 h-4 text-emerald-600"></i> Quick Add Item</button>
               </div>
             </div>
@@ -1794,7 +1857,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                 </div>
                 <div class="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col">
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-3 border-b border-slate-200">
-                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Customer</label><input id="pos-cust-name" list="pos-cust-datalist" type="text" value="${escapeHtml(posForm.customerName)}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /><datalist id="pos-cust-datalist">${Array.from(new Set((biz.sales || []).map(x => x.customerName).filter(Boolean))).map(n => `<option value="${escapeHtml(n)}"></option>`).join('')}</datalist></div>
+                    <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Customer</label><input id="pos-cust-name" list="pos-cust-datalist" type="text" value="${escapeHtml(posForm.customerName)}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /><datalist id="pos-cust-datalist">${Array.from(new Set([...(biz.parties || []).filter(p => p.group === 'Sundry Debtor').map(p => p.name), ...(biz.sales || []).map(x => x.customerName).filter(Boolean)])).map(n => `<option value="${escapeHtml(n)}"></option>`).join('')}</datalist></div>
                     <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Phone / GSTIN</label><input id="pos-cust-phone" type="text" value="${escapeHtml(posForm.customerPhone)}" placeholder="Optional" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /></div>
                     <div><label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Date</label><input id="pos-date" type="date" value="${posForm.date}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" /></div>
                   </div>
@@ -2050,12 +2113,10 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                 <button data-pur-tab="history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold ${purchaseForm.subTab === 'history' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">Saved Purchases (${biz.purchases.length})</button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                ${(biz.purchaseOrders && biz.purchaseOrders.length) ? `
-                  <select id="pur-import-po-sel" class="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
-                    <option value="">Import Purchase Order...</option>
-                    ${biz.purchaseOrders.map(po => `<option value="${po.id}">PO: ${escapeHtml(po.refNo)} (${escapeHtml(po.partyName)})</option>`).join('')}
-                  </select>
-                ` : ''}
+                <select id="pur-import-po-sel" class="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
+                  <option value="">Import Purchase Order (${(biz.purchaseOrders || []).length})</option>
+                  ${(biz.purchaseOrders || []).map(po => `<option value="${po.id}">PO: ${escapeHtml(po.refNo)} — ${escapeHtml(po.partyName)} (${fmtINR(po.total)})</option>`).join('')}
+                </select>
                 <button id="open-ai-key-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold ${hasAiKey ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
                 <span>${hasAiKey ? 'AI OCR Connected (Gemini)' : 'Connect AI OCR (Optional)'}</span>
@@ -3037,8 +3098,9 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
 
               <form id="expense-entry-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
                 <div class="sm:col-span-2">
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Expense Category / Title *</label>
-                  <input name="category" required placeholder="${isGstExp ? 'e.g., Carry Bags, Shop Rent, Internet Bill...' : 'e.g., Tea/Snacks, Auto Fare, Electricity, Cleaning...'}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Account Head / Expense Category *</label>
+                  <input name="category" list="exp-heads-dl" required placeholder="Select Account Head (e.g. Petrol Expense, Computer - Fixed Assets)..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                  <datalist id="exp-heads-dl">${(biz.accountHeads || []).map(h => `<option value="${escapeHtml(h.name)} (${escapeHtml(h.group)})"></option>`).join('')}</datalist>
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-slate-600 mb-1">Book</label>
@@ -3332,7 +3394,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         }));
       }
 
-      // ================= 4C. ORDERS & QUOTATIONS (QUOTE, SALES ORDER, PURCHASE ORDER) =================
+      // ================= 4C. ORDERS & QUOTATIONS (WITH PARTY PHONE & ADDRESS) =================
       function renderOrdersQuotes(el, biz) {
         if (!Array.isArray(biz.quotations)) biz.quotations = [];
         if (!Array.isArray(biz.salesOrders)) biz.salesOrders = [];
@@ -3344,6 +3406,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           po: { label: 'Purchase Order', list: biz.purchaseOrders, prefix: 'PO-', partyLbl: 'Supplier Name', convertLbl: 'Convert to Purchase Entry' }
         }[oqState.tab];
 
+        const { suppliers, customers } = getPartyLedgers(biz);
+        const partyPool = oqState.tab === 'po' ? suppliers : customers;
         const draftTotal = oqState.items.reduce((s, it) => s + (Number(it.qty) * Number(it.rate)), 0);
 
         el.innerHTML = `
@@ -3356,10 +3420,22 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
 
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
               <h2 class="text-sm sm:text-base font-bold text-slate-900">Create New ${tabMeta.label}</h2>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div><label class="block text-xs font-semibold text-slate-600 mb-1">${tabMeta.partyLbl} *</label><input id="oq-party" value="${escapeHtml(oqState.partyName)}" placeholder="Enter name..." class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">${tabMeta.partyLbl} *</label>
+                  <input id="oq-party" list="oq-party-dl" value="${escapeHtml(oqState.partyName)}" placeholder="Select or type party..." class="w-full px-3 py-2 text-sm border rounded-lg" />
+                  <datalist id="oq-party-dl">${partyPool.map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('')}</datalist>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
+                  <input id="oq-phone" value="${escapeHtml(oqState.partyPhone)}" placeholder="+91 ..." class="w-full px-3 py-2 text-sm border rounded-lg" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Party Address</label>
+                  <input id="oq-addr" value="${escapeHtml(oqState.partyAddress)}" placeholder="Address auto-fills for saved parties" class="w-full px-3 py-2 text-sm border rounded-lg" />
+                </div>
                 <div><label class="block text-xs font-semibold text-slate-600 mb-1">Date</label><input id="oq-date" type="date" value="${oqState.date}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold text-slate-600 mb-1">Notes</label><input id="oq-notes" value="${escapeHtml(oqState.notes)}" placeholder="Optional..." class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                <div class="sm:col-span-3"><label class="block text-xs font-semibold text-slate-600 mb-1">Notes / Terms</label><input id="oq-notes" value="${escapeHtml(oqState.notes)}" placeholder="Optional..." class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
               </div>
               <div class="flex flex-wrap items-end gap-2 bg-slate-50 p-3 rounded-xl border">
                 ${biz.products.length ? `<div class="flex-1 min-w-[180px]"><label class="block text-[11px] font-semibold mb-1">Pick Product</label><select id="oq-prod-sel" class="w-full px-3 py-2 text-xs border rounded-lg bg-white">${biz.products.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (${fmtINR(oqState.tab === 'po' ? p.purchaseRate : p.saleRate)})</option>`).join('')}</select></div><button id="oq-add-prod" type="button" class="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold">+ Add Product</button>` : ''}
@@ -3381,16 +3457,27 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               <div class="px-5 py-3.5 border-b font-bold text-sm">Saved ${tabMeta.label}s</div>
               ${tabMeta.list.length ? `
                 <div class="overflow-x-auto">
-                  <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3">Ref #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">${tabMeta.partyLbl}</th><th class="px-4 py-3 text-center">Items</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
-                  <tbody class="divide-y">${tabMeta.list.slice().reverse().map(doc => `<tr><td class="px-4 py-3 font-bold">${escapeHtml(doc.refNo)}</td><td class="px-4 py-3">${doc.date}</td><td class="px-4 py-3 font-medium">${escapeHtml(doc.partyName)}</td><td class="px-4 py-3 text-center">${doc.items.length}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(doc.total)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-oq-convert="${doc.id}" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">${tabMeta.convertLbl}</button><button data-oq-del="${doc.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button></td></tr>`).join('')}</tbody></table>
+                  <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3">Ref #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">${tabMeta.partyLbl} &amp; Address</th><th class="px-4 py-3 text-center">Items</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
+                  <tbody class="divide-y">${tabMeta.list.slice().reverse().map(doc => `<tr><td class="px-4 py-3 font-bold">${escapeHtml(doc.refNo)}</td><td class="px-4 py-3">${doc.date}</td><td class="px-4 py-3"><div class="font-semibold text-slate-900">${escapeHtml(doc.partyName)}</div><div class="text-[11px] text-slate-500">${doc.partyPhone ? 'Ph: ' + escapeHtml(doc.partyPhone) + ' · ' : ''}${escapeHtml(doc.partyAddress || '')}</div></td><td class="px-4 py-3 text-center">${doc.items.length}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(doc.total)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-oq-convert="${doc.id}" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">${tabMeta.convertLbl}</button><button data-oq-del="${doc.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button></td></tr>`).join('')}</tbody></table>
                 </div>
               ` : `<div class="p-8 text-center text-xs text-slate-500">No ${tabMeta.label}s saved yet.</div>`}
             </div>
           </div>
         `;
 
-        el.querySelectorAll('[data-oq-tab]').forEach(btn => btn.addEventListener('click', () => { oqState.tab = btn.dataset.oqTab; oqState.items = []; renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-oq-tab]').forEach(btn => btn.addEventListener('click', () => { oqState.tab = btn.dataset.oqTab; oqState.items = []; oqState.partyName = ''; oqState.partyPhone = ''; oqState.partyAddress = ''; renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons(); }));
+        document.getElementById('oq-party').addEventListener('change', e => {
+          oqState.partyName = e.target.value;
+          const match = (biz.parties || []).find(p => p.name.toLowerCase() === e.target.value.trim().toLowerCase());
+          if (match) {
+            oqState.partyPhone = match.phone || '';
+            oqState.partyAddress = match.address || '';
+            renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons();
+          }
+        });
         document.getElementById('oq-party').addEventListener('input', e => { oqState.partyName = e.target.value; });
+        document.getElementById('oq-phone').addEventListener('input', e => { oqState.partyPhone = e.target.value; });
+        document.getElementById('oq-addr').addEventListener('input', e => { oqState.partyAddress = e.target.value; });
         document.getElementById('oq-date').addEventListener('change', e => { oqState.date = e.target.value; });
         document.getElementById('oq-notes').addEventListener('input', e => { oqState.notes = e.target.value; });
         const addProdBtn = document.getElementById('oq-add-prod');
@@ -3411,19 +3498,19 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         el.querySelectorAll('[data-oqdel]').forEach(btn => btn.addEventListener('click', () => { oqState.items.splice(Number(btn.dataset.oqdel), 1); renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons(); }));
         document.getElementById('oq-save-btn').addEventListener('click', () => {
           if (!oqState.partyName.trim() || !oqState.items.length) { showToast('Enter party name and at least one item', 'error'); return; }
-          const rec = { id: 'oq_' + Date.now(), refNo: tabMeta.prefix + String(tabMeta.list.length + 101), date: oqState.date || todayISO(0), partyName: oqState.partyName.trim(), notes: oqState.notes.trim(), items: oqState.items.filter(x => x.name.trim()), total: Number(draftTotal.toFixed(2)) };
+          const rec = { id: 'oq_' + Date.now(), refNo: tabMeta.prefix + String(tabMeta.list.length + 101), date: oqState.date || todayISO(0), partyName: oqState.partyName.trim(), partyPhone: oqState.partyPhone.trim(), partyAddress: oqState.partyAddress.trim(), notes: oqState.notes.trim(), items: oqState.items.filter(x => x.name.trim()), total: Number(draftTotal.toFixed(2)) };
           tabMeta.list.push(rec);
-          oqState.partyName = ''; oqState.notes = ''; oqState.items = [];
+          oqState.partyName = ''; oqState.partyPhone = ''; oqState.partyAddress = ''; oqState.notes = ''; oqState.items = [];
           savePlatform(biz.id); showToast(`${tabMeta.label} ${rec.refNo} saved!`); renderRoot();
         });
         el.querySelectorAll('[data-oq-convert]').forEach(btn => btn.addEventListener('click', () => {
           const doc = tabMeta.list.find(x => x.id === btn.dataset.oqConvert); if (!doc) return;
           if (oqState.tab === 'po') {
-            purchaseForm.supplierName = doc.partyName; purchaseForm.billNo = doc.refNo; purchaseForm.subTab = 'entry';
+            purchaseForm.supplierName = doc.partyName; purchaseForm.supplierAddress = doc.partyAddress || ''; purchaseForm.billNo = doc.refNo; purchaseForm.subTab = 'entry';
             purchaseCart = doc.items.map(it => ({ productId: it.productId, isNewProduct: false, name: it.name, barcode: it.barcode || '', hsn: it.hsn || '0000', qty: it.qty, rate: it.rate, gst: it.gst || 0, esp: Number((it.rate * (1 + (it.gst || 0) / 100) * 1.1).toFixed(2)), priceTiers: [] }));
             currentView = 'purchase'; showToast(`Converted ${doc.refNo} to Purchase Entry!`); renderRoot();
           } else {
-            posForm.customerName = doc.partyName; posForm.subTab = 'pos';
+            posForm.customerName = doc.partyName; posForm.customerPhone = doc.partyPhone || ''; posForm.subTab = 'pos';
             posCart = doc.items.map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn || '0000', qty: it.qty, rate: it.rate, discountPct: 0, gst: it.gst || 0 }));
             currentView = 'sales'; showToast(`Converted ${doc.refNo} to Sales Bill!`); renderRoot();
           }
@@ -3434,14 +3521,21 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         }));
       }
 
-      // ================= 4D. SALES RETURN & PURCHASE RETURN =================
+      // ================= 4D. BILL-LINKED SALES RETURN & PURCHASE RETURN =================
       function renderReturns(el, biz) {
         if (!Array.isArray(biz.salesReturns)) biz.salesReturns = [];
         if (!Array.isArray(biz.purchaseReturns)) biz.purchaseReturns = [];
         const isSalesRet = retState.tab === 'sales_ret';
         const list = isSalesRet ? biz.salesReturns : biz.purchaseReturns;
-        const { suppliers, customers } = getPartyLedgers(biz);
-        const partyNames = isSalesRet ? customers.map(c => c.name) : suppliers.map(s => s.name);
+        const sourceBills = isSalesRet ? (biz.sales || []) : (biz.purchases || []);
+        const q = (retState.billSearch || '').trim().toLowerCase();
+        const matchingBills = sourceBills.filter(b => {
+          if (!q) return true;
+          const bNo = (isSalesRet ? b.invoiceNo : b.billNo) || '';
+          const pName = (isSalesRet ? b.customerName : b.supplierName) || '';
+          return bNo.toLowerCase().includes(q) || pName.toLowerCase().includes(q);
+        });
+        const selectedBill = sourceBills.find(b => b.id === retState.selectedBillId) || null;
 
         el.innerHTML = `
           <div class="space-y-5">
@@ -3450,79 +3544,135 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               <button data-ret-tab="pur_ret" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isSalesRet ? 'bg-blue-600 text-white' : 'bg-white border text-slate-700'}">Purchase Return / Debit Note (${biz.purchaseReturns.length})</button>
             </div>
 
-            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <h2 class="text-sm sm:text-base font-bold text-slate-900 mb-1">Record ${isSalesRet ? 'Sales Return (Adds Stock Back)' : 'Purchase Return (Deducts Stock)'}</h2>
-              <p class="text-xs text-slate-500 mb-4">Automatically adjusts Stock, Party Ledger Balance, and GST Reports.</p>
-              <form id="return-entry-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-                <div class="sm:col-span-2">
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">${isSalesRet ? 'Customer Name' : 'Supplier Name'} *</label>
-                  <input name="partyName" list="ret-party-dl" required placeholder="Select or type party..." class="w-full px-3 py-2 text-sm border rounded-lg" />
-                  <datalist id="ret-party-dl">${partyNames.map(n => `<option value="${escapeHtml(n)}"></option>`).join('')}</datalist>
+            <!-- STEP 1: Search & Load Original Bill -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div>
+                <h2 class="text-sm sm:text-base font-bold text-slate-900">Select Original ${isSalesRet ? 'Sales Bill' : 'Purchase Bill'} to Return Items From</h2>
+                <p class="text-xs text-slate-500">Search by Bill Number or Party Name — all items from that bill load below so you can tick which items and quantity to return.</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Search Bill No or Party Name</label>
+                  <input id="ret-bill-search" value="${escapeHtml(retState.billSearch)}" placeholder="Type Bill # or Party Name..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
                 </div>
-                <div class="sm:col-span-2">
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Product Returned *</label>
-                  <select name="productId" required class="w-full px-3 py-2 text-sm border rounded-lg bg-white">
-                    ${biz.products.length ? biz.products.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (Stock: ${p.stock} · Rate: ${fmtINR(isSalesRet ? p.saleRate : p.purchaseRate)})</option>`).join('') : '<option value="">No stock products yet</option>'}
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Select Bill (${matchingBills.length} found)</label>
+                  <select id="ret-bill-select" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-medium">
+                    <option value="">-- Choose a saved ${isSalesRet ? 'Sales' : 'Purchase'} Bill --</option>
+                    ${matchingBills.slice().reverse().map(b => `<option value="${b.id}" ${retState.selectedBillId === b.id ? 'selected' : ''}>${escapeHtml(isSalesRet ? b.invoiceNo : b.billNo)} — ${escapeHtml(isSalesRet ? b.customerName : b.supplierName)} (${b.date} · ${fmtINR(b.grandTotal)})</option>`).join('')}
                   </select>
                 </div>
-                <div><label class="block text-xs font-semibold text-slate-600 mb-1">Return Qty *</label><input name="qty" type="number" step="any" min="0.01" value="1" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold text-slate-600 mb-1">Date</label><input name="date" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div class="sm:col-span-2 lg:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Original Bill / Ref No</label><input name="origBill" placeholder="Optional" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs font-semibold text-slate-600 mb-1">Reason</label><input name="reason" placeholder="Damaged, expired, wrong item..." class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div><button type="submit" class="w-full py-2.5 px-4 rounded-xl ${isSalesRet ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'} text-white text-sm font-bold">Save Return</button></div>
-              </form>
+              </div>
+
+              ${selectedBill ? `
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div class="flex flex-wrap justify-between gap-2 text-xs">
+                    <div><strong>Bill #:</strong> ${escapeHtml(isSalesRet ? selectedBill.invoiceNo : selectedBill.billNo)} · <strong>Party:</strong> ${escapeHtml(isSalesRet ? selectedBill.customerName : selectedBill.supplierName)} · <strong>Date:</strong> ${selectedBill.date}</div>
+                    <div class="font-bold text-slate-800">Original Total: ${fmtINR(selectedBill.grandTotal)}</div>
+                  </div>
+                  <div class="overflow-x-auto bg-white rounded-xl border">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-slate-50 uppercase text-slate-500"><tr><th class="px-3 py-2 w-10">Tick</th><th class="px-3 py-2">Item Name</th><th class="px-2 py-2 text-center">Billed Qty</th><th class="px-2 py-2 w-24">Return Qty</th><th class="px-2 py-2 text-right">Rate</th><th class="px-3 py-2 text-right">GST%</th></tr></thead>
+                      <tbody class="divide-y">
+                        ${retState.billItems.map((it, idx) => `
+                          <tr class="${it.selected ? 'bg-emerald-50/40' : ''}">
+                            <td class="px-3 py-2"><input type="checkbox" data-ret-chk="${idx}" ${it.selected ? 'checked' : ''} class="rounded text-emerald-600" /></td>
+                            <td class="px-3 py-2 font-semibold">${escapeHtml(it.name)}</td>
+                            <td class="px-2 py-2 text-center">${it.maxQty}</td>
+                            <td class="px-2 py-2"><input type="number" step="any" min="0.01" max="${it.maxQty}" data-ret-qty="${idx}" value="${it.retQty}" class="w-20 px-2 py-1 border rounded text-center font-bold" /></td>
+                            <td class="px-2 py-2 text-right">${fmtINR(it.rate)}</td>
+                            <td class="px-3 py-2 text-right">${it.gst}%</td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-1">
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Return Date</label><input id="ret-date" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 text-xs border rounded-lg bg-white" /></div>
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Reason for Return</label><input id="ret-reason" placeholder="Damaged, expired, excess..." class="w-full px-3 py-2 text-xs border rounded-lg bg-white" /></div>
+                    <div><button id="save-bill-return-btn" type="button" class="w-full py-2.5 px-4 rounded-xl ${isSalesRet ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'} text-white text-xs sm:text-sm font-bold shadow-sm">Save Selected Return Items</button></div>
+                  </div>
+                </div>
+              ` : `<div class="p-6 text-center text-xs text-slate-400 border-2 border-dashed rounded-xl">Search and select a saved ${isSalesRet ? 'Sales' : 'Purchase'} Bill above to load its items for return.</div>`}
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div class="px-5 py-3.5 border-b font-bold text-sm">Recorded ${isSalesRet ? 'Sales Returns' : 'Purchase Returns'}</div>
+              <div class="px-5 py-3.5 border-b font-bold text-sm">Recorded ${isSalesRet ? 'Sales Returns (Credit Notes)' : 'Purchase Returns (Debit Notes)'}</div>
               ${list.length ? `
                 <div class="overflow-x-auto">
-                  <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3">Note #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Party</th><th class="px-4 py-3">Product</th><th class="px-4 py-3 text-center">Qty</th><th class="px-4 py-3 text-right">GST Adj</th><th class="px-4 py-3 text-right">Total</th></tr></thead>
-                  <tbody class="divide-y">${list.slice().reverse().map(r => `<tr><td class="px-4 py-3 font-bold">${escapeHtml(r.refNo)}</td><td class="px-4 py-3">${r.date}</td><td class="px-4 py-3 font-medium">${escapeHtml(r.partyName)}</td><td class="px-4 py-3">${escapeHtml(r.itemName)}</td><td class="px-4 py-3 text-center font-bold">${r.qty}</td><td class="px-4 py-3 text-right">${fmtINR(r.gstAmount)}</td><td class="px-4 py-3 text-right font-bold text-rose-600">${fmtINR(r.total)}</td></tr>`).join('')}</tbody></table>
+                  <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3">Note #</th><th class="px-4 py-3">Orig Bill</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Party</th><th class="px-4 py-3">Product</th><th class="px-4 py-3 text-center">Qty</th><th class="px-4 py-3 text-right">Total</th></tr></thead>
+                  <tbody class="divide-y">${list.slice().reverse().map(r => `<tr><td class="px-4 py-3 font-bold">${escapeHtml(r.refNo)}</td><td class="px-4 py-3 font-mono text-xs text-blue-700">${escapeHtml(r.origBill || '-')}</td><td class="px-4 py-3">${r.date}</td><td class="px-4 py-3 font-medium">${escapeHtml(r.partyName)}</td><td class="px-4 py-3">${escapeHtml(r.itemName)}</td><td class="px-4 py-3 text-center font-bold">${r.qty}</td><td class="px-4 py-3 text-right font-bold text-rose-600">${fmtINR(r.total)}</td></tr>`).join('')}</tbody></table>
                 </div>
               ` : `<div class="p-8 text-center text-xs text-slate-500">No returns recorded yet.</div>`}
             </div>
           </div>
         `;
 
-        el.querySelectorAll('[data-ret-tab]').forEach(btn => btn.addEventListener('click', () => { retState.tab = btn.dataset.retTab; renderReturns(el, biz); if (window.lucide) lucide.createIcons(); }));
-        document.getElementById('return-entry-form').addEventListener('submit', e => {
-          e.preventDefault(); const fd = new FormData(e.target);
-          const prod = biz.products.find(p => p.id === fd.get('productId'));
-          if (!prod) { showToast('Select a valid product', 'error'); return; }
-          const qty = Number(fd.get('qty')) || 0;
-          const unitRate = isSalesRet ? prod.saleRate : prod.purchaseRate;
-          const lineTotal = isSalesRet ? Number((qty * unitRate).toFixed(2)) : Number((qty * unitRate * (1 + (prod.gst || 0) / 100)).toFixed(2));
-          const gstAmount = isSalesRet ? Number((lineTotal - (lineTotal / (1 + (prod.gst || 0) / 100))).toFixed(2)) : Number((qty * unitRate * (prod.gst || 0) / 100).toFixed(2));
-
-          // Adjust Stock!
-          if (isSalesRet) prod.stock += qty;
-          else prod.stock = Math.max(0, prod.stock - qty);
-
-          const rec = {
-            id: 'ret_' + Date.now(),
-            refNo: (isSalesRet ? 'SR-' : 'PR-') + String(list.length + 101),
-            date: fd.get('date') || todayISO(0),
-            partyName: fd.get('partyName').trim(),
-            productId: prod.id,
-            itemName: prod.name,
-            qty, rate: unitRate, gst: prod.gst, gstAmount, total: lineTotal,
-            origBill: (fd.get('origBill') || '').trim(),
-            reason: (fd.get('reason') || '').trim()
-          };
-          list.push(rec);
-          savePlatform(biz.id);
-          showToast(`${isSalesRet ? 'Sales Return' : 'Purchase Return'} ${rec.refNo} saved & stock adjusted!`);
-          renderRoot();
+        el.querySelectorAll('[data-ret-tab]').forEach(btn => btn.addEventListener('click', () => {
+          retState.tab = btn.dataset.retTab; retState.selectedBillId = ''; retState.billItems = []; retState.billSearch = '';
+          renderReturns(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        const bSearch = document.getElementById('ret-bill-search');
+        bSearch.addEventListener('input', e => {
+          retState.billSearch = e.target.value; const pos = e.target.selectionStart;
+          renderReturns(el, biz); if (window.lucide) lucide.createIcons();
+          const n = document.getElementById('ret-bill-search'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
         });
+        document.getElementById('ret-bill-select').addEventListener('change', e => {
+          retState.selectedBillId = e.target.value;
+          const b = sourceBills.find(x => x.id === e.target.value);
+          retState.billItems = b ? (b.items || []).map(it => ({ selected: false, productId: it.productId, name: it.name, maxQty: it.qty, retQty: it.qty, rate: it.rate, gst: it.gst || 0 })) : [];
+          renderReturns(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        el.querySelectorAll('[data-ret-chk]').forEach(cb => cb.addEventListener('change', () => {
+          retState.billItems[Number(cb.dataset.retChk)].selected = cb.checked;
+        }));
+        el.querySelectorAll('[data-ret-qty]').forEach(inp => inp.addEventListener('change', e => {
+          const it = retState.billItems[Number(inp.dataset.retQty)];
+          it.retQty = Math.min(it.maxQty, Math.max(0.01, Number(e.target.value) || 1));
+          it.selected = true;
+        }));
+
+        const saveRetBtn = document.getElementById('save-bill-return-btn');
+        if (saveRetBtn && selectedBill) {
+          saveRetBtn.addEventListener('click', () => {
+            const chosen = retState.billItems.filter(it => it.selected && it.retQty > 0);
+            if (!chosen.length) { showToast('Tick at least one item to return', 'error'); return; }
+            const rDate = document.getElementById('ret-date').value || todayISO(0);
+            const rReason = document.getElementById('ret-reason').value.trim();
+            const origBillNo = isSalesRet ? selectedBill.invoiceNo : selectedBill.billNo;
+            const partyName = isSalesRet ? selectedBill.customerName : selectedBill.supplierName;
+
+            chosen.forEach(it => {
+              const prod = biz.products.find(p => p.id === it.productId || p.name.toLowerCase() === it.name.toLowerCase());
+              if (prod) {
+                if (isSalesRet) prod.stock += it.retQty;
+                else prod.stock = Math.max(0, prod.stock - it.retQty);
+              }
+              const lineTotal = isSalesRet ? Number((it.retQty * it.rate).toFixed(2)) : Number((it.retQty * it.rate * (1 + (it.gst || 0) / 100)).toFixed(2));
+              const gstAmt = isSalesRet ? Number((lineTotal - (lineTotal / (1 + (it.gst || 0) / 100))).toFixed(2)) : Number((it.retQty * it.rate * (it.gst || 0) / 100).toFixed(2));
+              list.push({
+                id: 'ret_' + Date.now() + '_' + Math.floor(Math.random() * 99),
+                refNo: (isSalesRet ? 'SR-' : 'PR-') + String(list.length + 101),
+                origBill: origBillNo, date: rDate, partyName, productId: it.productId, itemName: it.name,
+                qty: it.retQty, rate: it.rate, gst: it.gst, gstAmount: gstAmt, total: lineTotal, reason: rReason
+              });
+            });
+            retState.selectedBillId = ''; retState.billItems = [];
+            savePlatform(biz.id);
+            showToast(`Saved ${chosen.length} returned item(s) against ${origBillNo} & updated stock!`);
+            renderRoot();
+          });
+        }
       }
 
-      // ================= 5A. DEDICATED LEDGER VIEW (CUSTOMER & SUPPLIER STATEMENTS) =================
+      // ================= 5A. DEDICATED LEDGER VIEW + PARTY & ACCOUNT HEAD CREATION =================
       function renderLedgerView(el, biz) {
         const { suppliers, customers } = getPartyLedgers(biz);
         const isSup = ledgerViewState.partyType === 'supplier';
+        const isHeads = ledgerViewState.partyType === 'heads';
         const parties = (isSup ? suppliers : customers).filter(p => !ledgerViewState.search.trim() || p.name.toLowerCase().includes(ledgerViewState.search.toLowerCase()));
-        let activeParty = parties.find(p => p.name === ledgerViewState.selectedName) || (parties.length ? parties[0] : null);
+        let activeParty = (!isHeads && parties.find(p => p.name === ledgerViewState.selectedName)) || (!isHeads && parties.length ? parties[0] : null);
         if (activeParty) ledgerViewState.selectedName = activeParty.name;
 
         let running = 0;
@@ -3532,56 +3682,142 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         }) : [];
 
         el.innerHTML = `
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-              <div class="grid grid-cols-2 gap-1.5">
-                <button data-lv-type="customer" class="py-2 rounded-xl text-xs font-bold ${!isSup ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">Customers (${customers.length})</button>
-                <button data-lv-type="supplier" class="py-2 rounded-xl text-xs font-bold ${isSup ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}">Suppliers (${suppliers.length})</button>
+          <div class="space-y-4">
+            <!-- Quick Master Creation Bar -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-lv-type="customer" class="px-3.5 py-2 rounded-xl text-xs font-bold ${ledgerViewState.partyType === 'customer' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">Customers / Debtors (${customers.length})</button>
+                <button data-lv-type="supplier" class="px-3.5 py-2 rounded-xl text-xs font-bold ${ledgerViewState.partyType === 'supplier' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}">Suppliers / Creditors (${suppliers.length})</button>
+                <button data-lv-type="heads" class="px-3.5 py-2 rounded-xl text-xs font-bold ${isHeads ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-700'}">Account Heads (${(biz.accountHeads || []).length})</button>
               </div>
-              <input id="lv-search" value="${escapeHtml(ledgerViewState.search)}" placeholder="Search party..." class="w-full px-3 py-2 text-xs border rounded-xl" />
-              <div class="space-y-1.5 max-h-[500px] overflow-y-auto scrollbar-thin">
-                ${parties.length ? parties.map(p => `
-                  <button data-lv-pick="${escapeHtml(p.name)}" class="w-full text-left p-3 rounded-xl border transition ${activeParty && activeParty.name === p.name ? 'border-emerald-500 bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'}">
-                    <div class="font-bold text-xs sm:text-sm text-slate-900">${escapeHtml(p.name)}</div>
-                    <div class="mt-1 flex justify-between text-[11px]">
-                      <span class="text-slate-500">Billed: ${fmtINR(p.totalBilled)}</span>
-                      <span class="font-bold ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">Bal: ${fmtINR(p.balance)}</span>
-                    </div>
-                  </button>
-                `).join('') : `<div class="py-8 text-center text-xs text-slate-400">No ${isSup ? 'suppliers' : 'customers'} found.</div>`}
+              <div class="flex flex-wrap gap-2">
+                <button id="lv-create-party-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">+ Create Customer / Supplier</button>
+                <button id="lv-create-head-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm">+ Create Account Head</button>
               </div>
             </div>
 
-            <div class="lg:col-span-8">
-              ${activeParty ? `
-                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div class="p-5 border-b flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 class="text-base font-extrabold text-slate-900">${escapeHtml(activeParty.name)}</h2>
-                      <div class="text-xs text-slate-500">${isSup ? 'Supplier Ledger Statement' : 'Customer Ledger Statement'} ${activeParty.gstin || activeParty.contact ? '· ' + escapeHtml(activeParty.gstin || activeParty.contact) : ''}</div>
-                    </div>
-                    <button id="lv-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50">Export Statement CSV</button>
-                  </div>
-                  <div class="grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b text-xs">
-                    <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${isSup ? 'Total Purchases' : 'Total Sales'}</span><strong class="text-sm text-slate-900">${fmtINR(activeParty.totalBilled)}</strong></div>
-                    <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${isSup ? 'Total Paid / Returns' : 'Total Recd / Returns'}</span><strong class="text-sm text-emerald-700">${fmtINR(isSup ? activeParty.totalPaid : activeParty.totalReceived)}</strong></div>
-                    <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">Closing Balance</span><strong class="text-sm ${activeParty.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(activeParty.balance)}</strong></div>
-                  </div>
-                  <div class="overflow-x-auto">
-                    <table class="w-full text-left text-xs sm:text-sm">
-                      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-2.5">Date</th><th class="px-4 py-2.5">Particulars</th><th class="px-4 py-2.5 text-right">${isSup ? 'Paid (Dr)' : 'Billed (Dr)'}</th><th class="px-4 py-2.5 text-right">${isSup ? 'Billed (Cr)' : 'Recd (Cr)'}</th><th class="px-4 py-2.5 text-right">Balance</th></tr></thead>
-                      <tbody class="divide-y">${stmtRows.map(t => `<tr><td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">${t.date}</td><td class="px-4 py-2.5 font-medium">${escapeHtml(t.type)} <span class="text-slate-400">(${escapeHtml(t.ref)})</span></td><td class="px-4 py-2.5 text-right">${t.debit ? fmtINR(t.debit) : '-'}</td><td class="px-4 py-2.5 text-right">${t.credit ? fmtINR(t.credit) : '-'}</td><td class="px-4 py-2.5 text-right font-bold">${fmtINR(t.running)}</td></tr>`).join('')}</tbody>
-                    </table>
+            ${isHeads ? `
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b font-bold text-sm">Chart of Account Heads (Indirect Expenses, Fixed Assets, etc.)</div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs sm:text-sm">
+                    <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Account Head Name</th><th class="px-5 py-3">Under Group</th><th class="px-5 py-3 text-right">Action</th></tr></thead>
+                    <tbody class="divide-y">
+                      ${(biz.accountHeads || []).map(h => `<tr><td class="px-5 py-3 font-bold text-slate-900">${escapeHtml(h.name)}</td><td class="px-5 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${h.group === 'Fixed Assets' ? 'bg-blue-100 text-blue-700' : 'bg-violet-100 text-violet-700'}">${escapeHtml(h.group)}</span></td><td class="px-5 py-3 text-right"><button data-del-head="${h.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button></td></tr>`).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ` : `
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                  <input id="lv-search" value="${escapeHtml(ledgerViewState.search)}" placeholder="Search party..." class="w-full px-3 py-2 text-xs border rounded-xl" />
+                  <div class="space-y-1.5 max-h-[500px] overflow-y-auto scrollbar-thin">
+                    ${parties.length ? parties.map(p => `
+                      <button data-lv-pick="${escapeHtml(p.name)}" class="w-full text-left p-3 rounded-xl border transition ${activeParty && activeParty.name === p.name ? 'border-emerald-500 bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'}">
+                        <div class="font-bold text-xs sm:text-sm text-slate-900">${escapeHtml(p.name)}</div>
+                        <div class="mt-1 flex justify-between text-[11px]">
+                          <span class="text-slate-500">Billed: ${fmtINR(p.totalBilled)}</span>
+                          <span class="font-bold ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">Bal: ${fmtINR(p.balance)}</span>
+                        </div>
+                      </button>
+                    `).join('') : `<div class="py-8 text-center text-xs text-slate-400">No ${isSup ? 'suppliers' : 'customers'} yet. Click "+ Create Customer / Supplier" above.</div>`}
                   </div>
                 </div>
-              ` : `<div class="bg-white rounded-2xl border p-12 text-center text-sm text-slate-500">Select a Customer or Supplier on the left to view their complete ledger statement.</div>`}
-            </div>
+                <div class="lg:col-span-8">
+                  ${activeParty ? `
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                      <div class="p-5 border-b flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h2 class="text-base font-extrabold text-slate-900">${escapeHtml(activeParty.name)}</h2>
+                          <div class="text-xs text-slate-500">${isSup ? 'Sundry Creditor (Supplier)' : 'Sundry Debtor (Customer)'} ${activeParty.gstin ? '· GSTIN: ' + escapeHtml(activeParty.gstin) : ''} ${activeParty.phone ? '· Ph: ' + escapeHtml(activeParty.phone) : ''}</div>
+                          ${activeParty.address ? `<div class="text-xs text-slate-400 mt-0.5">${escapeHtml(activeParty.address)}</div>` : ''}
+                        </div>
+                        <button id="lv-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50">Export CSV</button>
+                      </div>
+                      <div class="grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b text-xs">
+                        <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${isSup ? 'Total Purchases' : 'Total Sales'}</span><strong class="text-sm text-slate-900">${fmtINR(activeParty.totalBilled)}</strong></div>
+                        <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${isSup ? 'Paid / Returns' : 'Recd / Returns'}</span><strong class="text-sm text-emerald-700">${fmtINR(isSup ? activeParty.totalPaid : activeParty.totalReceived)}</strong></div>
+                        <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">Closing Balance</span><strong class="text-sm ${activeParty.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(activeParty.balance)}</strong></div>
+                      </div>
+                      <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs sm:text-sm">
+                          <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-2.5">Date</th><th class="px-4 py-2.5">Particulars</th><th class="px-4 py-2.5 text-right">${isSup ? 'Paid (Dr)' : 'Billed (Dr)'}</th><th class="px-4 py-2.5 text-right">${isSup ? 'Billed (Cr)' : 'Recd (Cr)'}</th><th class="px-4 py-2.5 text-right">Balance</th></tr></thead>
+                          <tbody class="divide-y">${stmtRows.length ? stmtRows.map(t => `<tr><td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">${t.date}</td><td class="px-4 py-2.5 font-medium">${escapeHtml(t.type)} <span class="text-slate-400">(${escapeHtml(t.ref)})</span></td><td class="px-4 py-2.5 text-right">${t.debit ? fmtINR(t.debit) : '-'}</td><td class="px-4 py-2.5 text-right">${t.credit ? fmtINR(t.credit) : '-'}</td><td class="px-4 py-2.5 text-right font-bold">${fmtINR(t.running)}</td></tr>`).join('') : '<tr><td colspan="5" class="p-6 text-center text-xs text-slate-400">No transactions yet for this ledger.</td></tr>'}</tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ` : `<div class="bg-white rounded-2xl border p-12 text-center text-sm text-slate-500">Select or create a Customer / Supplier ledger to view their statement.</div>`}
+                </div>
+              </div>
+            `}
           </div>
         `;
+
         el.querySelectorAll('[data-lv-type]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.partyType = btn.dataset.lvType; ledgerViewState.selectedName = ''; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
         el.querySelectorAll('[data-lv-pick]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.selectedName = btn.dataset.lvPick; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
         const lvS = document.getElementById('lv-search');
-        lvS.addEventListener('input', e => { ledgerViewState.search = e.target.value; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); });
+        if (lvS) lvS.addEventListener('input', e => { ledgerViewState.search = e.target.value; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); });
+
+        document.getElementById('lv-create-party-btn').addEventListener('click', () => {
+          openModal('Create Customer / Supplier Ledger', `
+            <form id="new-party-form" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Party / Company Name *</label><input name="name" required placeholder="e.g., Royal Traders" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Ledger Group *</label><select name="group" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="Sundry Debtor">Sundry Debtor (Customer)</option><option value="Sundry Creditor">Sundry Creditor (Supplier)</option></select></div>
+                <div><label class="block text-xs font-semibold mb-1">GSTIN</label><input name="gstin" placeholder="32AA..." class="w-full px-3 py-2 text-sm font-mono uppercase border rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Phone Number</label><input name="phone" placeholder="+91 ..." class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Opening Balance (₹)</label><input name="openingBalance" type="number" step="0.01" value="0" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Address</label><input name="address" placeholder="Shop/Town, Kerala" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+              </div>
+              <div class="flex justify-end gap-2 pt-3 border-t"><button type="button" id="cancel-np" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold">Create Party Ledger</button></div>
+            </form>
+          `, 'max-w-lg');
+          document.getElementById('cancel-np').addEventListener('click', closeModal);
+          document.getElementById('new-party-form').addEventListener('submit', e => {
+            e.preventDefault(); const fd = new FormData(e.target);
+            if (!Array.isArray(biz.parties)) biz.parties = [];
+            biz.parties.push({ id: 'pt_' + Date.now(), name: fd.get('name').trim(), group: fd.get('group'), gstin: (fd.get('gstin') || '').trim().toUpperCase(), phone: (fd.get('phone') || '').trim(), address: (fd.get('address') || '').trim(), openingBalance: Number(fd.get('openingBalance')) || 0, createdAt: todayISO(0) });
+            ledgerViewState.partyType = fd.get('group') === 'Sundry Creditor' ? 'supplier' : 'customer';
+            ledgerViewState.selectedName = fd.get('name').trim();
+            savePlatform(biz.id); closeModal(); showToast('Party Ledger created!'); renderRoot();
+          });
+        });
+
+        document.getElementById('lv-create-head-btn').addEventListener('click', () => {
+          openModal('Create Account Head', `
+            <form id="new-head-form" class="space-y-4">
+              <div><label class="block text-xs font-semibold mb-1">Account Head Name *</label><input name="name" required placeholder="e.g., Petrol Expense, Billing Computer, Staff Bonus..." class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+              <div><label class="block text-xs font-semibold mb-1">Under Account Group *</label>
+                <select name="group" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">
+                  <option value="Indirect Expenses">Indirect Expenses (Petrol, Rent, Salary...)</option>
+                  <option value="Direct Expenses">Direct Expenses (Transport, Coolie...)</option>
+                  <option value="Fixed Assets">Fixed Assets (Computer, AC, Racks...)</option>
+                  <option value="Current Assets">Current Assets</option>
+                  <option value="Indirect Income">Indirect Income</option>
+                  <option value="Direct Income">Direct Income</option>
+                  <option value="Current Liabilities">Current Liabilities</option>
+                  <option value="Capital Account">Capital Account</option>
+                </select>
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t"><button type="button" id="cancel-nh" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-violet-600 text-white rounded-lg text-xs font-bold">Create Account Head</button></div>
+            </form>
+          `, 'max-w-md');
+          document.getElementById('cancel-nh').addEventListener('click', closeModal);
+          document.getElementById('new-head-form').addEventListener('submit', e => {
+            e.preventDefault(); const fd = new FormData(e.target);
+            if (!Array.isArray(biz.accountHeads)) biz.accountHeads = [];
+            biz.accountHeads.push({ id: 'ah_' + Date.now(), name: fd.get('name').trim(), group: fd.get('group') });
+            ledgerViewState.partyType = 'heads';
+            savePlatform(biz.id); closeModal(); showToast('Account Head created!'); renderRoot();
+          });
+        });
+
+        el.querySelectorAll('[data-del-head]').forEach(btn => btn.addEventListener('click', () => {
+          biz.accountHeads = (biz.accountHeads || []).filter(h => h.id !== btn.dataset.delHead);
+          savePlatform(biz.id); showToast('Account Head removed', 'info'); renderRoot();
+        }));
+
         const lvExp = document.getElementById('lv-export-csv');
         if (lvExp && activeParty) lvExp.addEventListener('click', () => {
           const rows = [['Date', 'Type', 'Ref', 'Debit', 'Credit', 'Balance']];
@@ -3971,13 +4207,13 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           </div>
         `;
         document.getElementById('create-user-btn').addEventListener('click', () => {
-          openModal('Add Staff Login', `<form id="new-user-form" class="space-y-4"><div class="grid grid-cols-2 gap-3"><div class="col-span-2"><label class="block text-xs font-semibold mb-1">Staff Name *</label><input name="name" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">Login ID *</label><input name="username" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">Password *</label><input name="password" required value="1234" class="w-full px-3 py-2 text-sm border rounded-lg" /></div></div><div class="grid grid-cols-2 gap-2">${PERMISSION_DEFS.map(p => `<label class="flex items-center gap-2 p-2 border rounded-lg text-xs"><input type="checkbox" name="perm_${p.key}" ${p.key === 'dashboard' || p.key === 'sales' ? 'checked' : ''} /><span>${p.label}</span></label>`).join('')}</div><div class="flex justify-end gap-2"><button type="button" id="cancel-user-modal" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold">Create</button></div></form>`, 'max-w-lg');
+          openModal('Add Staff Login', `<form id="new-user-form" class="space-y-4"><div class="grid grid-cols-2 gap-3"><div class="col-span-2"><label class="block text-xs font-semibold mb-1">Staff Name *</label><input name="name" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">Login ID *</label><input name="username" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">Temp Password *</label><input name="password" required value="1234" class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div class="col-span-2"><label class="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" name="mustChange" checked /><span>Require staff to set their own password on first login</span></label></div></div><div class="grid grid-cols-2 gap-2">${PERMISSION_DEFS.map(p => `<label class="flex items-center gap-2 p-2 border rounded-lg text-xs"><input type="checkbox" name="perm_${p.key}" ${p.key === 'dashboard' || p.key === 'sales' ? 'checked' : ''} /><span>${p.label}</span></label>`).join('')}</div><div class="flex justify-end gap-2"><button type="button" id="cancel-user-modal" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold">Create</button></div></form>`, 'max-w-lg');
           document.getElementById('cancel-user-modal').addEventListener('click', closeModal);
           document.getElementById('new-user-form').addEventListener('submit', e => {
             e.preventDefault(); const fd = new FormData(e.target), uname = fd.get('username').trim().toLowerCase();
             if (uname === platform.superAdmin.username || platform.businesses.some(b => b.users.some(u => u.username === uname))) { showToast('Login ID already exists', 'error'); return; }
             const perms = {}; PERMISSION_DEFS.forEach(p => { perms[p.key] = fd.get('perm_' + p.key) === 'on'; });
-            biz.users.push({ id: 'u_' + Date.now(), name: fd.get('name').trim(), username: uname, password: fd.get('password').trim(), role: 'Staff', isOwner: false, active: true, permissions: perms });
+            biz.users.push({ id: 'u_' + Date.now(), name: fd.get('name').trim(), username: uname, password: fd.get('password').trim(), role: 'Staff', isOwner: false, mustChangePassword: fd.get('mustChange') === 'on', active: true, permissions: perms });
             savePlatform(biz.id); closeModal(); showToast('Staff login created!'); renderRoot();
           });
         });
@@ -4083,6 +4319,30 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         document.getElementById('login-username').value = o.username;
         document.getElementById('login-password').value = o.password;
       });
+      document.getElementById('change-my-pwd-btn').addEventListener('click', () => {
+        const u = getActiveUser(); if (!u) return;
+        openModal('Change My Password', `
+          <form id="self-pwd-form" class="space-y-4">
+            <div><label class="block text-xs font-semibold mb-1">Current Password *</label><input name="cur" type="password" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+            <div><label class="block text-xs font-semibold mb-1">New Password *</label><input name="n1" type="password" required minlength="4" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+            <div><label class="block text-xs font-semibold mb-1">Confirm New Password *</label><input name="n2" type="password" required minlength="4" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+            <div class="flex justify-end gap-2 pt-2 border-t"><button type="button" id="cancel-self-pwd" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold">Update Password</button></div>
+          </form>
+        `, 'max-w-md');
+        document.getElementById('cancel-self-pwd').addEventListener('click', closeModal);
+        document.getElementById('self-pwd-form').addEventListener('submit', e => {
+          e.preventDefault(); const fd = new FormData(e.target);
+          const cur = (fd.get('cur') || '').trim(), n1 = (fd.get('n1') || '').trim(), n2 = (fd.get('n2') || '').trim();
+          const targetObj = u.isSuperAdmin ? platform.superAdmin : u;
+          if (cur !== targetObj.password) { showToast('Current password is incorrect', 'error'); return; }
+          if (n1 !== n2) { showToast('New passwords do not match', 'error'); return; }
+          targetObj.password = n1; targetObj.mustChangePassword = false;
+          const biz = getCurrentBusiness();
+          savePlatform(biz ? biz.id : null);
+          closeModal(); showToast('Your password has been updated!');
+        });
+      });
+
       document.getElementById('logout-btn').addEventListener('click', () => {
         platform.session = null; posCart = []; purchaseCart = []; saveLocalOnly();
         document.getElementById('login-password').value = ''; renderRoot();
