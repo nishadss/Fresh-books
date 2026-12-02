@@ -246,7 +246,9 @@ create policy "Allow public access to erp_store"
         { id: 'sales', label: 'Sales / New Bill', icon: 'receipt', perm: 'sales', subtitle: 'Fast GST billing with automatic CGST/SGST & IGST' },
         { id: 'purchase', label: 'Purchase Entry', icon: 'truck', perm: 'purchase', subtitle: 'Upload a purchase bill to auto-read items & GST, or enter manually' },
         { id: 'inventory', label: 'Stock Entry', icon: 'package-plus', perm: 'inventory', subtitle: 'Add new items, update stock quantities, HSN codes & GST rates' },
-        { id: 'accounts', label: 'Payment & Receipt', icon: 'arrow-left-right', perm: 'accounts', subtitle: 'Record supermarket & personal payments, receipts, and expenses' },
+        { id: 'accounts', label: 'Payment & Receipt', icon: 'arrow-left-right', perm: 'accounts', subtitle: 'Record supermarket & personal payments and receipts' },
+        { id: 'item_details', label: 'Item Details', icon: 'search-code', perm: 'inventory', subtitle: 'Search any product to see supplier, landing cost, purchase & sales history' },
+        { id: 'expenses', label: 'Expenses', icon: 'receipt-text', perm: 'accounts', subtitle: 'Record Daily Expenses, Petty Cash & GST Bill Expenses (with ITC)' },
         { id: 'reports', label: 'GST & Reports', icon: 'bar-chart-3', perm: 'reports', subtitle: 'GSTR-3B GST summary, Profit & Loss & Stock Valuation' },
         { id: 'users', label: 'Staff & Permissions', icon: 'shield-check', perm: 'users', subtitle: 'Create staff login IDs and assign module permissions' },
         { id: 'settings', label: 'Business Settings', icon: 'settings', perm: 'users', subtitle: 'Manage your supermarket profile, GSTIN, backup & data' }
@@ -309,6 +311,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           products: [],
           sales: [],
           purchases: [],
+          expenses: [],
           ledger: [],
           nextInvoiceSeq: 1001
         };
@@ -510,6 +513,9 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       let accountsFilter = { book: 'ALL', search: '' };
       let inventorySearch = '';
       let reportTab = 'gst';
+      let itemDetailsSearch = '';
+      let selectedItemId = '';
+      let expenseFormState = { expType: 'Daily Expense', book: 'Supermarket', gstPct: 18, taxType: 'INTRA', taxable: 0, filterType: 'ALL' };
 
       function loadPlatform() {
         try {
@@ -1393,6 +1399,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         else if (currentView === 'purchase') renderPurchase(container, biz);
         else if (currentView === 'inventory') renderInventory(container, biz);
         else if (currentView === 'accounts') renderAccounts(container, biz);
+        else if (currentView === 'item_details') renderItemDetails(container, biz);
+        else if (currentView === 'expenses') renderExpenses(container, biz);
         else if (currentView === 'reports') renderReports(container, biz);
         else if (currentView === 'users') renderUsers(container, biz);
         else if (currentView === 'settings') renderSettings(container, biz);
@@ -1434,7 +1442,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         const totalSales = biz.sales.reduce((s, x) => s + x.grandTotal, 0);
         const totalPurchases = biz.purchases.reduce((s, x) => s + x.grandTotal, 0);
         const outputGST = biz.sales.reduce((s, x) => s + x.cgstTotal + x.sgstTotal + x.igstTotal, 0);
-        const inputGST = biz.purchases.reduce((s, x) => s + x.cgstTotal + x.sgstTotal + x.igstTotal, 0);
+        const expInputGST = (biz.expenses || []).reduce((s, x) => s + (Number(x.gstAmount) || 0), 0);
+        const inputGST = biz.purchases.reduce((s, x) => s + x.cgstTotal + x.sgstTotal + x.igstTotal, 0) + expInputGST;
         let cashBal = 0, bankBal = 0, personalIn = 0, personalOut = 0;
         biz.ledger.forEach(entry => {
           const amt = Number(entry.amount) || 0, isIn = entry.type === 'Receipt' || entry.type === 'Income';
@@ -1453,15 +1462,17 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           { id: 'sales', perm: 'sales', title: 'Sales / New Bill Entry', subtitle: 'Create customer GST bills (CGST/SGST or IGST) & print receipts', cta: 'Open Sales Billing', icon: 'receipt', bg: 'bg-emerald-50', iconBg: 'bg-emerald-600 text-white', border: 'border-emerald-200 hover:border-emerald-400', badgeText: biz.sales.length ? `${biz.sales.length} bills recorded` : 'Start billing', ctaColor: 'text-emerald-700' },
           { id: 'purchase', perm: 'purchase', title: 'Purchase Entry', subtitle: 'Upload a supplier bill to auto-read items & GST, or enter manually', cta: 'Add / Scan Purchase', icon: 'file-scan', bg: 'bg-blue-50', iconBg: 'bg-blue-600 text-white', border: 'border-blue-200 hover:border-blue-400', badgeText: biz.purchases.length ? `${biz.purchases.length} purchases` : 'Auto-read bill supported', ctaColor: 'text-blue-700' },
           { id: 'inventory', perm: 'inventory', title: 'Stock Entry', subtitle: 'Add new supermarket products, HSN codes, GST slabs & opening stock', cta: 'Add / Manage Stock', icon: 'package-plus', bg: 'bg-amber-50', iconBg: 'bg-amber-600 text-white', border: 'border-amber-200 hover:border-amber-400', badgeText: biz.products.length ? `${biz.products.length} items in stock` : 'Add your first item', ctaColor: 'text-amber-700' },
-          { id: 'accounts', perm: 'accounts', title: 'Payment & Receipt', subtitle: 'Record cash/UPI payments, customer receipts & personal expenses', cta: 'Record Entry', icon: 'arrow-left-right', bg: 'bg-violet-50', iconBg: 'bg-violet-600 text-white', border: 'border-violet-200 hover:border-violet-400', badgeText: biz.ledger.length ? `${biz.ledger.length} entries` : 'Business & Personal', ctaColor: 'text-violet-700' }
+          { id: 'accounts', perm: 'accounts', title: 'Payment & Receipt', subtitle: 'Record cash/UPI payments, customer receipts & personal ledger', cta: 'Record Entry', icon: 'arrow-left-right', bg: 'bg-violet-50', iconBg: 'bg-violet-600 text-white', border: 'border-violet-200 hover:border-violet-400', badgeText: biz.ledger.length ? `${biz.ledger.length} entries` : 'Business & Personal', ctaColor: 'text-violet-700' },
+          { id: 'item_details', perm: 'inventory', title: 'Item Details', subtitle: 'Search any product to check supplier, landing cost, purchases & total sold', cta: 'Check Item History', icon: 'search-code', bg: 'bg-cyan-50', iconBg: 'bg-cyan-600 text-white', border: 'border-cyan-200 hover:border-cyan-400', badgeText: biz.products.length ? `${biz.products.length} products` : 'Product Lookup', ctaColor: 'text-cyan-700' },
+          { id: 'expenses', perm: 'accounts', title: 'Expenses', subtitle: 'Enter Daily Expenses, Petty Cash & GST Bill Expenses (with Input Tax)', cta: 'Add Expense', icon: 'receipt-text', bg: 'bg-rose-50', iconBg: 'bg-rose-600 text-white', border: 'border-rose-200 hover:border-rose-400', badgeText: (biz.expenses && biz.expenses.length) ? `${biz.expenses.length} expenses` : 'Daily / Petty / GST', ctaColor: 'text-rose-700' }
         ];
         el.innerHTML = `
-          <div class="max-w-4xl mx-auto py-4 sm:py-8 space-y-6">
+          <div class="max-w-5xl mx-auto py-4 sm:py-6 space-y-6">
             <div class="text-center sm:text-left">
               <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">${escapeHtml(biz.settings.storeName)}</h2>
-              <p class="text-sm text-slate-500 mt-1">Select one of the four modules below to add an entry directly.</p>
+              <p class="text-sm text-slate-500 mt-1">Select a module below to record bills, stock, expenses, or check complete item details.</p>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               ${boxes.map(b => {
                 const allowed = hasPerm(b.perm);
                 return `
@@ -1742,6 +1753,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                           <th class="px-2 py-2 w-16">Qty</th>
                           <th class="px-2 py-2 w-24">Buy Rate</th>
                           <th class="px-2 py-2 w-20">GST%</th>
+                          <th class="px-2 py-2 w-28 text-blue-700">Landing / Pc</th>
                           <th class="px-2 py-2 w-28 text-emerald-700">ESP (Sale ₹)</th>
                           <th class="px-2 py-2 text-right">Total</th>
                           <th class="px-2 py-2 w-8"></th>
@@ -1755,6 +1767,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-16 px-1.5 py-1 border border-slate-300 rounded text-center" /></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-22 px-1.5 py-1 border border-slate-300 rounded text-right" /></td>
                             <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
+                            <td class="px-2 py-2"><div class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</div></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="Set ESP" class="w-24 px-2 py-1 border-2 border-emerald-300 bg-emerald-50/40 rounded text-right font-bold text-emerald-800 focus:outline-none focus:border-emerald-500" /></td>
                             <td class="px-2 py-2 text-right font-bold">${fmtINR(l.total)}</td>
                             <td class="px-2 py-2"><button data-pur-del="${idx}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
@@ -1942,9 +1955,9 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                 </div>
                 <div class="overflow-x-auto border rounded-xl">
                   <table class="w-full text-left text-xs">
-                    <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-2">Item</th><th class="px-2 py-2 text-center">Qty</th><th class="px-2 py-2 text-right">Buy Rate</th><th class="px-2 py-2 text-right text-emerald-700">ESP (Sale)</th><th class="px-3 py-2 text-right">Total</th></tr></thead>
+                    <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-2">Item</th><th class="px-2 py-2 text-center">Qty</th><th class="px-2 py-2 text-right">Buy Rate</th><th class="px-2 py-2 text-right text-blue-700">Landing/Pc</th><th class="px-2 py-2 text-right text-emerald-700">ESP (Sale)</th><th class="px-3 py-2 text-right">Net Total</th></tr></thead>
                     <tbody class="divide-y">
-                      ${validLines.map(l => `<tr><td class="px-3 py-2 font-medium">${escapeHtml(l.name)}</td><td class="px-2 py-2 text-center">${l.qty}</td><td class="px-2 py-2 text-right">${fmtINR(l.rate)}</td><td class="px-2 py-2 text-right font-bold text-emerald-700">${fmtINR(l.esp || l.rate)}</td><td class="px-3 py-2 text-right font-bold">${fmtINR(l.total)}</td></tr>`).join('')}
+                      ${validLines.map(l => `<tr><td class="px-3 py-2 font-medium">${escapeHtml(l.name)}</td><td class="px-2 py-2 text-center">${l.qty}</td><td class="px-2 py-2 text-right">${fmtINR(l.rate)}</td><td class="px-2 py-2 text-right font-bold text-blue-700">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</td><td class="px-2 py-2 text-right font-bold text-emerald-700">${fmtINR(l.esp || l.rate)}</td><td class="px-3 py-2 text-right font-bold">${fmtINR(l.total)}</td></tr>`).join('')}
                     </tbody>
                   </table>
                 </div>
@@ -1972,9 +1985,12 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               validLines.forEach(line => {
                 const finalEsp = (Number(line.esp) > 0) ? Number(line.esp) : Number((line.rate * (1 + line.gst / 100) * 1.10).toFixed(2));
                 let prod = biz.products.find(p => p.id === line.productId || p.name.toLowerCase() === line.name.trim().toLowerCase());
+                const landingCost = Number((line.rate * (1 + (line.gst || 0) / 100)).toFixed(2));
                 if (prod) {
                   prod.stock += line.qty;
                   prod.purchaseRate = line.rate;
+                  prod.landingCost = landingCost;
+                  prod.lastSupplier = record.supplierName;
                   prod.saleRate = finalEsp;
                   prod.mrp = Math.max(prod.mrp || 0, finalEsp);
                   prod.gst = line.gst;
@@ -1982,7 +1998,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                   biz.products.push({
                     id: 'p_' + Date.now() + '_' + Math.floor(Math.random() * 999), sku: '890' + Math.floor(100 + Math.random() * 900),
                     name: line.name.trim(), category: 'Supermarket', hsn: line.hsn || '0000', gst: line.gst,
-                    purchaseRate: line.rate, saleRate: finalEsp, mrp: finalEsp, stock: line.qty, reorder: 5
+                    purchaseRate: line.rate, landingCost: landingCost, lastSupplier: record.supplierName,
+                    saleRate: finalEsp, mrp: finalEsp, stock: line.qty, reorder: 5
                   });
                 }
               });
@@ -2091,6 +2108,366 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           const rows = [['Date', 'Book', 'Type', 'Category', 'Account', 'Description', 'Amount']];
           filtered.forEach(l => rows.push([l.date, l.book, l.type, l.category, l.account, l.narration, (l.type === 'Receipt' || l.type === 'Income') ? l.amount : -l.amount]));
           downloadCSV('ledger.csv', rows);
+        });
+      }
+
+      // ================= 5B. ITEM DETAILS (COMPLETE PRODUCT HISTORY) =================
+      function renderItemDetails(el, biz) {
+        const q = itemDetailsSearch.trim().toLowerCase();
+        const matches = biz.products.filter(p => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || (p.hsn || '').includes(q));
+        let selected = biz.products.find(p => p.id === selectedItemId) || (matches.length ? matches[0] : null);
+        if (selected) selectedItemId = selected.id;
+
+        // Build complete purchase & sales history for selected product
+        let purHistory = [];
+        let salesHistory = [];
+        let totalPurchasedQty = 0, totalSoldQty = 0, totalSalesRev = 0;
+
+        if (selected) {
+          const sName = selected.name.toLowerCase();
+          biz.purchases.forEach(p => {
+            (p.items || []).forEach(it => {
+              if (it.productId === selected.id || (it.name || '').toLowerCase() === sName) {
+                const landPc = Number((it.rate * (1 + (it.gst || 0) / 100)).toFixed(2));
+                purHistory.push({ date: p.date, billNo: p.billNo, supplier: p.supplierName, supplierGstin: p.supplierGstin || '', qty: it.qty, rate: it.rate, gst: it.gst, landingPc: landPc, total: it.total });
+                totalPurchasedQty += Number(it.qty) || 0;
+              }
+            });
+          });
+          biz.sales.forEach(s => {
+            (s.items || []).forEach(it => {
+              if (it.productId === selected.id || (it.name || '').toLowerCase() === sName) {
+                salesHistory.push({ date: s.date, invoiceNo: s.invoiceNo, customer: s.customerName, qty: it.qty, rate: it.rate, total: it.total });
+                totalSoldQty += Number(it.qty) || 0;
+                totalSalesRev += Number(it.total) || 0;
+              }
+            });
+          });
+        }
+
+        const landingCost = selected ? (selected.landingCost || Number((selected.purchaseRate * (1 + (selected.gst || 0) / 100)).toFixed(2))) : 0;
+        const marginPc = selected ? Number((selected.saleRate - landingCost).toFixed(2)) : 0;
+        const lastSup = purHistory.length ? purHistory[purHistory.length - 1].supplier : (selected && selected.lastSupplier ? selected.lastSupplier : 'Opening Stock / Manual');
+
+        el.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Left: Search & Product List -->
+            <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
+              <div class="relative mb-3">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="item-det-search" type="text" value="${escapeHtml(itemDetailsSearch)}" placeholder="Search item name, SKU, or HSN..." class="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500" />
+              </div>
+              <div class="space-y-2 overflow-y-auto max-h-[560px] scrollbar-thin pr-1">
+                ${matches.length ? matches.map(p => {
+                  const lc = p.landingCost || Number((p.purchaseRate * (1 + (p.gst || 0) / 100)).toFixed(2));
+                  const isSel = selected && selected.id === p.id;
+                  return `
+                    <button data-select-item="${p.id}" class="w-full text-left p-3 rounded-xl border transition ${isSel ? 'border-cyan-500 bg-cyan-50/70 shadow-sm' : 'border-slate-200 hover:bg-slate-50'}">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="font-semibold text-xs sm:text-sm text-slate-900">${escapeHtml(p.name)}</div>
+                        <span class="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full ${p.stock <= p.reorder ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">${p.stock} qty</span>
+                      </div>
+                      <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                        <span>Landing: <strong class="text-blue-700">${fmtINR(lc)}</strong></span>
+                        <span>ESP: <strong class="text-emerald-700">${fmtINR(p.saleRate)}</strong></span>
+                      </div>
+                    </button>
+                  `;
+                }).join('') : `<div class="py-12 text-center text-xs text-slate-400">No products found. Add items via Purchase Entry or Stock Entry.</div>`}
+              </div>
+            </div>
+
+            <!-- Right: Complete Item Details Window -->
+            <div class="lg:col-span-8 space-y-5">
+              ${selected ? `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+                    <div>
+                      <h2 class="text-lg font-extrabold text-slate-900">${escapeHtml(selected.name)}</h2>
+                      <div class="text-xs text-slate-500 mt-0.5">SKU: <span class="font-mono">${escapeHtml(selected.sku)}</span> · HSN: <span class="font-mono">${escapeHtml(selected.hsn)}</span> · GST: <strong>${selected.gst}%</strong> · Last Supplier: <strong class="text-slate-800">${escapeHtml(lastSup)}</strong></div>
+                    </div>
+                    <span class="px-3 py-1 rounded-full text-xs font-bold ${selected.stock <= selected.reorder ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">Current Stock: ${selected.stock}</span>
+                  </div>
+
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <div class="text-[11px] text-slate-500 font-semibold uppercase">Buy Rate (Taxable)</div>
+                      <div class="mt-1 text-base font-bold text-slate-900">${fmtINR(selected.purchaseRate)}</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                      <div class="text-[11px] text-blue-700 font-semibold uppercase">Landing Cost / Pc</div>
+                      <div class="mt-1 text-base font-bold text-blue-900">${fmtINR(landingCost)}</div>
+                      <div class="text-[10px] text-blue-600">Incl. ${selected.gst}% GST</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <div class="text-[11px] text-emerald-700 font-semibold uppercase">ESP (Selling Price)</div>
+                      <div class="mt-1 text-base font-bold text-emerald-900">${fmtINR(selected.saleRate)}</div>
+                      <div class="text-[10px] ${marginPc >= 0 ? 'text-emerald-700' : 'text-rose-600'} font-semibold">Profit/Pc: ${fmtINR(marginPc)}</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-violet-50 border border-violet-200">
+                      <div class="text-[11px] text-violet-700 font-semibold uppercase">Total Sold</div>
+                      <div class="mt-1 text-base font-bold text-violet-900">${totalSoldQty} qty</div>
+                      <div class="text-[10px] text-violet-700">Rev: ${fmtINR(totalSalesRev)}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Purchase History (Bought From Whom & At What Price) -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-slate-900">Purchase History (Supplier &amp; Landing Cost)</h3>
+                    <span class="text-xs font-semibold text-blue-700">Total Purchased: ${totalPurchasedQty} qty</span>
+                  </div>
+                  ${purHistory.length ? `
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-4 py-2.5">Date</th><th class="px-4 py-2.5">Supplier Name</th><th class="px-4 py-2.5">Bill #</th><th class="px-3 py-2.5 text-center">Qty</th><th class="px-3 py-2.5 text-right">Buy Rate</th><th class="px-3 py-2.5 text-right">Landing/Pc</th><th class="px-4 py-2.5 text-right">Total</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${purHistory.slice().reverse().map(h => `<tr><td class="px-4 py-2.5 text-slate-600">${h.date}</td><td class="px-4 py-2.5 font-semibold text-slate-800">${escapeHtml(h.supplier)}</td><td class="px-4 py-2.5 text-blue-700">${escapeHtml(h.billNo)}</td><td class="px-3 py-2.5 text-center font-bold">${h.qty}</td><td class="px-3 py-2.5 text-right">${fmtINR(h.rate)} (+${h.gst}%)</td><td class="px-3 py-2.5 text-right font-bold text-blue-700">${fmtINR(h.landingPc)}</td><td class="px-4 py-2.5 text-right font-bold">${fmtINR(h.total)}</td></tr>`).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  ` : `<div class="p-6 text-center text-xs text-slate-400">No supplier purchase bills recorded for this item yet.</div>`}
+                </div>
+
+                <!-- Sales History (How Much Sold) -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-slate-900">Sales History</h3>
+                    <span class="text-xs font-semibold text-emerald-700">Total Sold: ${totalSoldQty} qty (${fmtINR(totalSalesRev)})</span>
+                  </div>
+                  ${salesHistory.length ? `
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-4 py-2.5">Date</th><th class="px-4 py-2.5">Invoice #</th><th class="px-4 py-2.5">Customer</th><th class="px-3 py-2.5 text-center">Qty Sold</th><th class="px-3 py-2.5 text-right">Sale Rate</th><th class="px-4 py-2.5 text-right">Amount</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${salesHistory.slice().reverse().map(s => `<tr><td class="px-4 py-2.5 text-slate-600">${s.date}</td><td class="px-4 py-2.5 font-semibold text-emerald-700">${escapeHtml(s.invoiceNo)}</td><td class="px-4 py-2.5 text-slate-800">${escapeHtml(s.customer)}</td><td class="px-3 py-2.5 text-center font-bold">${s.qty}</td><td class="px-3 py-2.5 text-right">${fmtINR(s.rate)}</td><td class="px-4 py-2.5 text-right font-bold">${fmtINR(s.total)}</td></tr>`).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  ` : `<div class="p-6 text-center text-xs text-slate-400">No sales recorded for this item yet.</div>`}
+                </div>
+              ` : `
+                <div class="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+                  <i data-lucide="search-code" class="w-10 h-10 text-slate-300 mx-auto mb-2"></i>
+                  <h3 class="text-sm font-bold text-slate-800">Select or Add a Product</h3>
+                  <p class="text-xs text-slate-500 mt-1">Once you add stock or save a purchase bill, search any product here to view its supplier, landing cost, and total sales.</p>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+
+        const sInp = document.getElementById('item-det-search');
+        sInp.addEventListener('input', e => {
+          itemDetailsSearch = e.target.value;
+          const pos = e.target.selectionStart;
+          renderItemDetails(el, biz);
+          if (window.lucide) lucide.createIcons();
+          const n = document.getElementById('item-det-search');
+          if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+        });
+
+        el.querySelectorAll('[data-select-item]').forEach(btn => btn.addEventListener('click', () => {
+          selectedItemId = btn.dataset.selectItem;
+          renderItemDetails(el, biz);
+          if (window.lucide) lucide.createIcons();
+        }));
+      }
+
+      // ================= 5C. EXPENSES (DAILY, PETTY CASH & GST BILL EXPENSES) =================
+      function renderExpenses(el, biz) {
+        if (!Array.isArray(biz.expenses)) biz.expenses = [];
+        const isGstExp = expenseFormState.expType === 'GST Bill Expense';
+        const filtered = biz.expenses.filter(ex => expenseFormState.filterType === 'ALL' || ex.expType === expenseFormState.filterType).slice().reverse();
+
+        const totalDaily = biz.expenses.filter(x => x.expType === 'Daily Expense').reduce((s, x) => s + x.netAmount, 0);
+        const totalPetty = biz.expenses.filter(x => x.expType === 'Petty Cash').reduce((s, x) => s + x.netAmount, 0);
+        const totalGstExp = biz.expenses.filter(x => x.expType === 'GST Bill Expense').reduce((s, x) => s + x.netAmount, 0);
+        const totalExpItc = biz.expenses.reduce((s, x) => s + (x.gstAmount || 0), 0);
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <!-- Expense Entry Form -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm sm:text-base font-bold text-slate-900">Record New Expense</h2>
+                  <p class="text-xs text-slate-500">Choose Daily Expense, Petty Cash, or GST Bill Expense (with Input Tax Credit).</p>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${['Daily Expense', 'Petty Cash', 'GST Bill Expense'].map(t => `
+                    <button type="button" data-exp-mode="${t}" class="px-3.5 py-2 rounded-xl text-xs font-semibold transition ${expenseFormState.expType === t ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${t}</button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <form id="expense-entry-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Expense Category / Title *</label>
+                  <input name="category" required placeholder="${isGstExp ? 'e.g., Carry Bags, Shop Rent, Internet Bill...' : 'e.g., Tea/Snacks, Auto Fare, Electricity, Cleaning...'}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Book</label>
+                  <select name="book" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                    <option value="Supermarket">Supermarket</option>
+                    <option value="Personal">Personal / Owner</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Paid From</label>
+                  <select name="account" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                    <option value="Cash Counter" ${expenseFormState.expType === 'Petty Cash' ? 'selected' : ''}>Cash Counter / Petty Cash</option>
+                    <option value="Bank / UPI" ${expenseFormState.expType === 'GST Bill Expense' ? 'selected' : ''}>Bank / UPI</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Date</label>
+                  <input name="date" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">${isGstExp ? 'Taxable Amount (₹) *' : 'Amount (₹) *'}</label>
+                  <input id="exp-amount-input" name="amount" type="number" step="0.01" min="0.5" required placeholder="0.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+
+                ${isGstExp ? `
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Vendor / Party Name *</label>
+                    <input name="vendorName" required placeholder="e.g., Kerala Packaging Pvt Ltd" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Vendor GSTIN</label>
+                    <input name="vendorGstin" placeholder="32AA..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-mono" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">GST Bill No</label>
+                    <input name="billNo" placeholder="INV-001" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">GST %</label>
+                    <select id="exp-gst-pct" name="gstPct" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                      ${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${expenseFormState.gstPct === g ? 'selected' : ''}>${g}%</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">GST Type</label>
+                    <select name="taxType" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                      <option value="INTRA">CGST + SGST</option>
+                      <option value="INTER">IGST</option>
+                    </select>
+                  </div>
+                ` : ''}
+
+                <div class="sm:col-span-2 lg:col-span-5">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Notes / Narration</label>
+                  <input name="notes" placeholder="Optional details..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold shadow-sm">Save Expense</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Summary Cards -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Daily Expenses</div><div class="mt-1 text-lg font-bold text-slate-900">${fmtINR(totalDaily)}</div></div>
+              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Petty Cash</div><div class="mt-1 text-lg font-bold text-amber-700">${fmtINR(totalPetty)}</div></div>
+              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">GST Bill Expenses</div><div class="mt-1 text-lg font-bold text-rose-700">${fmtINR(totalGstExp)}</div></div>
+              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Expense GST ITC</div><div class="mt-1 text-lg font-bold text-blue-700">${fmtINR(totalExpItc)}</div></div>
+            </div>
+
+            <!-- Expense Register -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
+                  ${['ALL', 'Daily Expense', 'Petty Cash', 'GST Bill Expense'].map(f => `
+                    <button data-exp-filter="${f}" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${expenseFormState.filterType === f ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${f === 'ALL' ? 'All Expenses' : f}</button>
+                  `).join('')}
+                </div>
+                <button id="export-exp-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export CSV</button>
+              </div>
+              ${filtered.length ? `
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs sm:text-sm">
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Category / Vendor</th><th class="px-4 py-3">Paid From</th><th class="px-4 py-3 text-right">GST ITC</th><th class="px-4 py-3 text-right">Net Total</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${filtered.map(ex => `
+                        <tr>
+                          <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${ex.date}</td>
+                          <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${ex.expType === 'GST Bill Expense' ? 'bg-blue-100 text-blue-700' : ex.expType === 'Petty Cash' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'}">${escapeHtml(ex.expType)}</span></td>
+                          <td class="px-4 py-3">
+                            <div class="font-semibold text-slate-900">${escapeHtml(ex.category)}</div>
+                            <div class="text-[11px] text-slate-400">${ex.vendorName ? escapeHtml(ex.vendorName) + (ex.vendorGstin ? ' · ' + escapeHtml(ex.vendorGstin) : '') : escapeHtml(ex.notes || '')}</div>
+                          </td>
+                          <td class="px-4 py-3 text-slate-600">${escapeHtml(ex.account)}</td>
+                          <td class="px-4 py-3 text-right text-blue-700 font-medium">${ex.gstAmount ? fmtINR(ex.gstAmount) + ' (' + ex.gstPct + '%)' : '-'}</td>
+                          <td class="px-4 py-3 text-right font-bold text-rose-600">${fmtINR(ex.netAmount)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : `<div class="p-10 text-center text-sm text-slate-500">No expenses recorded yet.</div>`}
+            </div>
+          </div>
+        `;
+
+        el.querySelectorAll('[data-exp-mode]').forEach(btn => btn.addEventListener('click', () => {
+          expenseFormState.expType = btn.dataset.expMode;
+          renderExpenses(el, biz);
+          if (window.lucide) lucide.createIcons();
+        }));
+        el.querySelectorAll('[data-exp-filter]').forEach(btn => btn.addEventListener('click', () => {
+          expenseFormState.filterType = btn.dataset.expFilter;
+          renderExpenses(el, biz);
+          if (window.lucide) lucide.createIcons();
+        }));
+
+        document.getElementById('expense-entry-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const amt = Number(fd.get('amount')) || 0;
+          const gstPct = isGstExp ? (Number(fd.get('gstPct')) || 0) : 0;
+          const gstAmount = Number((amt * gstPct / 100).toFixed(2));
+          const netAmount = Number((amt + gstAmount).toFixed(2));
+          const rec = {
+            id: 'exp_' + Date.now(),
+            date: fd.get('date') || todayISO(0),
+            expType: expenseFormState.expType,
+            book: fd.get('book') || 'Supermarket',
+            category: fd.get('category').trim(),
+            account: fd.get('account') || 'Cash Counter',
+            vendorName: isGstExp ? (fd.get('vendorName') || '').trim() : '',
+            vendorGstin: isGstExp ? (fd.get('vendorGstin') || '').trim().toUpperCase() : '',
+            billNo: isGstExp ? (fd.get('billNo') || '').trim() : '',
+            taxableAmount: amt,
+            gstPct,
+            gstAmount,
+            netAmount,
+            notes: (fd.get('notes') || '').trim()
+          };
+          biz.expenses.push(rec);
+          // Also log in Payment & Receipt ledger automatically
+          biz.ledger.push({
+            id: 'l_' + Date.now(),
+            date: rec.date,
+            book: rec.book,
+            type: 'Payment',
+            category: `${rec.expType}: ${rec.category}`,
+            account: rec.account,
+            amount: rec.netAmount,
+            ref: rec.billNo || ('EXP-' + biz.expenses.length),
+            narration: rec.vendorName ? `${rec.vendorName} — ${rec.notes || rec.category}` : (rec.notes || rec.category)
+          });
+          savePlatform(biz.id);
+          showToast(`${rec.expType} saved (${fmtINR(rec.netAmount)})!`);
+          renderRoot();
+        });
+
+        document.getElementById('export-exp-csv').addEventListener('click', () => {
+          const rows = [['Date', 'Type', 'Book', 'Category', 'Vendor', 'GSTIN', 'Bill No', 'Taxable', 'GST%', 'GST ITC', 'Net Total', 'Notes']];
+          filtered.forEach(x => rows.push([x.date, x.expType, x.book, x.category, x.vendorName, x.vendorGstin, x.billNo, x.taxableAmount, x.gstPct, x.gstAmount, x.netAmount, x.notes]));
+          downloadCSV('expenses_register.csv', rows);
         });
       }
 
