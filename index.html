@@ -317,8 +317,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
             state: 'Kerala (32)',
             address: opts.address || '',
             phone: opts.phone || '',
-            invoicePrefix: opts.invoicePrefix || 'INV-26-',
-            salesRules: { blockBelowLandingCost: true, allowNegativeStock: false }
+            invoicePrefix: opts.invoicePrefix || 'INV-26-'
           },
           users: [
             {
@@ -594,7 +593,6 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
                 if (!Array.isArray(b.salesReturns)) b.salesReturns = [];
                 if (!Array.isArray(b.purchaseReturns)) b.purchaseReturns = [];
                 if (!Array.isArray(b.parties)) b.parties = [];
-                if (!b.settings.salesRules) b.settings.salesRules = { blockBelowLandingCost: true, allowNegativeStock: false };
                 if (!Array.isArray(b.accountHeads)) b.accountHeads = [
             { id: 'ah_1', name: 'Shop Rent', group: 'Indirect Expenses' },
             { id: 'ah_2', name: 'Electricity & Water', group: 'Indirect Expenses' },
@@ -2004,70 +2002,6 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
       }
 
       // Multi-keyword matcher: "comfort 40" matches items whose name+mrp+rate+barcode contains BOTH "comfort" AND "40"
-      function getProductBarcodes(p) {
-        if (!p || !p.barcode) return [];
-        return String(p.barcode).split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
-      }
-
-      function getProductLandingCost(p) {
-        if (!p) return 0;
-        if (Number(p.landingCost) > 0) return Number(p.landingCost);
-        return Number(((Number(p.purchaseRate) || 0) * (1 + (Number(p.gst) || 0) / 100)).toFixed(2));
-      }
-
-      function openQuickAddProductModal(prefillName, biz, onCreated) {
-        openModal('Product Not Found — Quick Add to Product Master', `
-          <form id="quick-pm-add-form" class="space-y-3">
-            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              <strong>"${escapeHtml(prefillName)}"</strong> is not in your Product Master yet. Add it with Landing Cost (LC), ESP, and Physical Stock below — it will automatically load back into your Sales Bill!
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Product Name *</label><input name="name" required value="${escapeHtml(prefillName)}" class="w-full px-3 py-2 text-sm border rounded-lg font-semibold" /></div>
-              <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Barcode(s) (Separate multiple barcodes with comma)</label><input name="barcode" placeholder="e.g., 890101, 890102" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
-              <div><label class="block text-xs font-semibold mb-1">HSN Code</label><input name="hsn" placeholder="0000" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
-              <div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
-              <div><label class="block text-xs font-semibold text-blue-700 mb-1">Landing Cost / LC (₹) *</label><input name="landingCost" type="number" step="0.01" min="0" required placeholder="0.00" class="w-full px-3 py-2 text-sm border border-blue-300 rounded-lg font-bold" /></div>
-              <div><label class="block text-xs font-semibold text-emerald-700 mb-1">ESP / Sale Price (₹) *</label><input name="saleRate" type="number" step="0.01" min="0.01" required placeholder="0.00" class="w-full px-3 py-2 text-sm border border-emerald-300 rounded-lg font-bold" /></div>
-              <div><label class="block text-xs font-semibold mb-1">Physical Stock Qty *</label><input name="stock" type="number" step="any" min="0" required value="10" class="w-full px-3 py-2 text-sm border rounded-lg font-bold" /></div>
-              <div><label class="block text-xs font-semibold mb-1">MRP (₹)</label><input name="mrp" type="number" step="0.01" min="0" placeholder="Same as ESP" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-            </div>
-            <div class="flex justify-end gap-2 pt-3 border-t">
-              <button type="button" id="cancel-qpm" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button>
-              <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold">Add to Master &amp; Use in Bill</button>
-            </div>
-          </form>
-        `, 'max-w-lg');
-        document.getElementById('cancel-qpm').addEventListener('click', closeModal);
-        document.getElementById('quick-pm-add-form').addEventListener('submit', e => {
-          e.preventDefault(); const fd = new FormData(e.target);
-          const g = Number(fd.get('gst')) || 0;
-          const lc = Number(fd.get('landingCost')) || 0;
-          const sr = Number(fd.get('saleRate')) || 0;
-          const pr = g > 0 ? Number((lc / (1 + g / 100)).toFixed(2)) : lc;
-          const newProd = {
-            id: 'p_' + Date.now(),
-            sku: '890' + Math.floor(100 + Math.random() * 900),
-            barcode: (fd.get('barcode') || '').trim(),
-            name: fd.get('name').trim(),
-            category: 'Supermarket',
-            hsn: (fd.get('hsn') || '').trim() || '0000',
-            gst: g,
-            purchaseRate: pr,
-            landingCost: lc,
-            saleRate: sr,
-            mrp: Number(fd.get('mrp')) || sr,
-            stock: Number(fd.get('stock')) || 0,
-            reorder: 5,
-            priceTiers: []
-          };
-          biz.products.push(newProd);
-          savePlatform(biz.id);
-          closeModal();
-          showToast(`Added "${newProd.name}" to Product Master!`);
-          if (onCreated) onCreated(newProd);
-        });
-      }
-
       function matchProductsMultiWord(products, query) {
         const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
         if (!tokens.length) return products.slice(0, 12);
@@ -2102,10 +2036,6 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                 <button data-sales-tab="history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${posForm.subTab === 'history' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}">Saved Bills (${biz.sales.length})</button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button type="button" id="pos-rules-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold" title="Configure Landing Cost & Negative Stock Rules">
-                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-                  <span>Rules (${(biz.settings.salesRules && biz.settings.salesRules.blockBelowLandingCost) ? 'LC Guard ON' : 'LC Free'} · ${(biz.settings.salesRules && biz.settings.salesRules.allowNegativeStock) ? 'Minus Stock ON' : 'Strict Stock'})</span>
-                </button>
                 <select id="pos-import-order-sel" class="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
                   <option value="">Import from Quote / Sales Order (${(biz.salesOrders || []).length + (biz.quotations || []).length})</option>
                   ${(biz.salesOrders || []).map(o => `<option value="so:${o.id}">SO: ${escapeHtml(o.refNo)} — ${escapeHtml(o.partyName)} (${fmtINR(o.total)})</option>`).join('')}
@@ -2252,25 +2182,6 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                         <span class="font-extrabold text-sm sm:text-base text-slate-900">${fmtINR(c.total)}</span>
                         <button type="button" data-pos-del="${idx}" class="hidden md:inline-flex text-slate-400 hover:text-rose-600 p-1" title="Remove row"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                       </div>
-                      ${(() => {
-                        const prod = biz.products.find(p => p.id === c.productId);
-                        const rules = biz.settings.salesRules || { blockBelowLandingCost: true, allowNegativeStock: false };
-                        const warns = [];
-                        if (c.name && c.name.trim() && !prod) {
-                          warns.push(`<span class="text-rose-700 font-bold">Not in Product Master!</span> <button type="button" data-qadd-row="${idx}" class="underline text-emerald-700 font-bold ml-1">+ Quick Add to Master</button>`);
-                        }
-                        if (prod) {
-                          const lc = getProductLandingCost(prod);
-                          const effRate = (Number(c.rate) || 0) * (1 - (Number(c.discountPct) || 0) / 100);
-                          if (rules.blockBelowLandingCost && lc > 0 && effRate < lc) {
-                            warns.push(`<span class="text-rose-700 font-bold">⚠ Below Landing Cost (LC: ${fmtINR(lc)}) — Check ESP!</span>`);
-                          }
-                          if (!rules.allowNegativeStock && (Number(c.qty) || 0) > (Number(prod.stock) || 0)) {
-                            warns.push(`<span class="text-rose-700 font-bold">⚠ Insufficient Stock! Available: ${prod.stock}</span>`);
-                          }
-                        }
-                        return warns.length ? `<div class="md:col-span-12 px-2 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] flex flex-wrap gap-3">${warns.join('')}</div>` : '';
-                      })()}
                     </div>
                   `).join('')}
                 </div>
@@ -2391,17 +2302,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               currentMatches = matchProductsMultiWord(biz.products || [], query);
               activeDdIdx = 0;
               if (!currentMatches.length) {
-                if (query && query.trim().length >= 2) {
-                  dd.innerHTML = `<button type="button" data-dd-qadd="${escapeHtml(query.trim())}" class="w-full text-left px-3 py-2.5 text-xs bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold flex items-center justify-between gap-2"><span>"${escapeHtml(query.trim())}" not in Product Master</span><span class="px-2 py-0.5 rounded bg-emerald-600 text-white shrink-0">+ Add to Master</span></button>`;
-                  dd.classList.remove('hidden');
-                  const qBtn = dd.querySelector('[data-dd-qadd]');
-                  if (qBtn) qBtn.addEventListener('mousedown', ev => {
-                    ev.preventDefault();
-                    openQuickAddProductModal(query.trim(), biz, (newProd) => selectProductForRow(idx, newProd));
-                  });
-                } else {
-                  dd.classList.add('hidden');
-                }
+                dd.classList.add('hidden');
                 return;
               }
               dd.innerHTML = currentMatches.map((p, mi) => `
@@ -2428,8 +2329,6 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             });
             inp.addEventListener('input', e => {
               posCart[idx].name = e.target.value;
-              const matched = biz.products.find(p => p.id === posCart[idx].productId && p.name === e.target.value);
-              if (!matched) posCart[idx].productId = '';
               showDropdown(e.target.value);
             });
             inp.addEventListener('blur', () => {
@@ -2447,14 +2346,15 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               } else if (e.key === 'Enter') {
                 e.preventDefault();
                 const q = inp.value.trim().toLowerCase();
-                const exactBarcode = (biz.products || []).find(p => getProductBarcodes(p).includes(q) || (p.sku || '').toLowerCase() === q);
+                const exactBarcode = (biz.products || []).find(p => (p.barcode || '').toLowerCase() === q || (p.sku || '').toLowerCase() === q);
                 if (exactBarcode) {
                   selectProductForRow(idx, exactBarcode);
                 } else if (currentMatches.length && !dd.classList.contains('hidden')) {
                   selectProductForRow(idx, currentMatches[activeDdIdx] || currentMatches[0]);
-                } else if (inp.value.trim()) {
-                  // Strict Product Master rule: prompt Quick Add to Product Master!
-                  openQuickAddProductModal(inp.value.trim(), biz, (newProd) => selectProductForRow(idx, newProd));
+                } else {
+                  // Custom typed item — jump straight to Qty!
+                  const qtyInp = el.querySelector(`[data-pos-idx="${idx}"][data-field="qty"]`);
+                  if (qtyInp) { qtyInp.focus(); qtyInp.select(); }
                 }
               }
             });
@@ -2520,88 +2420,9 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             renderSales(el, biz, { type: 'search', idx: 0 }); if (window.lucide) lucide.createIcons();
           });
 
-          document.getElementById('pos-rules-btn').addEventListener('click', () => {
-            const rules = biz.settings.salesRules || { blockBelowLandingCost: true, allowNegativeStock: false };
-            openModal('Sales Billing Rules & Controls', `
-              <form id="sales-rules-form" class="space-y-4">
-                <label class="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
-                  <div>
-                    <div class="text-sm font-bold text-slate-900">Block Selling Below Landing Cost (LC)</div>
-                    <div class="text-xs text-slate-500 mt-0.5">When ON, bills cannot be saved if an item's selling price (ESP after discount) is lower than its Landing Cost.</div>
-                  </div>
-                  <input type="checkbox" name="blockLC" ${rules.blockBelowLandingCost ? 'checked' : ''} class="mt-1 w-5 h-5 rounded text-emerald-600" />
-                </label>
-                <label class="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
-                  <div>
-                    <div class="text-sm font-bold text-slate-900">Allow Negative / Minus Stock</div>
-                    <div class="text-xs text-slate-500 mt-0.5">When OFF (Recommended), you can only sell up to the available stock quantity. Turn ON only if you want to allow minus stock billing.</div>
-                  </div>
-                  <input type="checkbox" name="allowNeg" ${rules.allowNegativeStock ? 'checked' : ''} class="mt-1 w-5 h-5 rounded text-emerald-600" />
-                </label>
-                <div class="flex justify-end gap-2 pt-2 border-t">
-                  <button type="button" id="cancel-rules-modal" class="px-4 py-2 rounded-lg border text-xs font-semibold">Cancel</button>
-                  <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold">Save Rules</button>
-                </div>
-              </form>
-            `, 'max-w-md');
-            document.getElementById('cancel-rules-modal').addEventListener('click', closeModal);
-            document.getElementById('sales-rules-form').addEventListener('submit', e => {
-              e.preventDefault(); const fd = new FormData(e.target);
-              biz.settings.salesRules = { blockBelowLandingCost: fd.get('blockLC') === 'on', allowNegativeStock: fd.get('allowNeg') === 'on' };
-              savePlatform(biz.id); closeModal(); showToast('Sales billing rules updated!'); renderRoot();
-            });
-          });
-
-          el.querySelectorAll('[data-qadd-row]').forEach(btn => btn.addEventListener('click', () => {
-            const idx = Number(btn.dataset.qaddRow);
-            openQuickAddProductModal(posCart[idx].name.trim(), biz, (newProd) => selectProductForRow(idx, newProd));
-          }));
-
           document.getElementById('pos-save-btn').addEventListener('click', () => {
-            const rules = biz.settings.salesRules || { blockBelowLandingCost: true, allowNegativeStock: false };
-            const nonEmptyRows = computedCart.filter(it => it.name && it.name.trim());
-            if (!nonEmptyRows.length) { showToast('Select at least one product from Product Master', 'error'); return; }
-
-            // 1. STRICT PRODUCT MASTER CHECK
-            const unregistered = nonEmptyRows.find(it => !biz.products.some(p => p.id === it.productId));
-            if (unregistered) {
-              const badIdx = computedCart.findIndex(x => x === unregistered);
-              showToast(`"${unregistered.name}" is not in Product Master! Add it first.`, 'error');
-              openQuickAddProductModal(unregistered.name.trim(), biz, (newProd) => selectProductForRow(badIdx, newProd));
-              return;
-            }
-
-            const validItems = nonEmptyRows.filter(it => Number(it.qty) > 0 && Number(it.rate) > 0);
-            if (!validItems.length) { showToast('Enter valid quantity & rate for items', 'error'); return; }
-
-            // 2. STRICT LANDING COST GUARD CHECK
-            if (rules.blockBelowLandingCost) {
-              for (const it of validItems) {
-                const prod = biz.products.find(p => p.id === it.productId);
-                const lc = getProductLandingCost(prod);
-                const effRate = (Number(it.rate) || 0) * (1 - (Number(it.discountPct) || 0) / 100);
-                if (lc > 0 && effRate < lc) {
-                  showToast(`Blocked! "${it.name}" ESP (${fmtINR(effRate)}) is below Landing Cost (${fmtINR(lc)}). Check ESP!`, 'error');
-                  return;
-                }
-              }
-            }
-
-            // 3. STRICT STOCK QUANTITY CHECK (unless Allow Negative Stock is ON)
-            if (!rules.allowNegativeStock) {
-              const qtyByProd = {};
-              validItems.forEach(it => { qtyByProd[it.productId] = (qtyByProd[it.productId] || 0) + (Number(it.qty) || 0); });
-              const oldSaleForEdit = posForm.editingId ? biz.sales.find(s => s.id === posForm.editingId) : null;
-              for (const pid of Object.keys(qtyByProd)) {
-                const prod = biz.products.find(p => p.id === pid);
-                const restoredQty = oldSaleForEdit ? (oldSaleForEdit.items || []).filter(x => x.productId === pid).reduce((s, x) => s + (Number(x.qty) || 0), 0) : 0;
-                const avail = (Number(prod.stock) || 0) + restoredQty;
-                if (qtyByProd[pid] > avail) {
-                  showToast(`Insufficient Stock! "${prod.name}" has only ${avail} in stock (you entered ${qtyByProd[pid]}).`, 'error');
-                  return;
-                }
-              }
-            }
+            const validItems = computedCart.filter(it => it.name && it.name.trim() && Number(it.qty) > 0 && Number(it.rate) > 0);
+            if (!validItems.length) { showToast('Enter at least one valid item with rate & qty', 'error'); return; }
             const isEdit = !!posForm.editingId;
             let invoiceNo = isEdit ? posForm.editingInvoiceNo : `${biz.settings.invoicePrefix}${biz.nextInvoiceSeq++}`;
 
@@ -2627,7 +2448,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               splitCash: Number(posForm.splitCash) || 0, splitUpi: Number(posForm.splitUpi) || 0, splitBank: Number(posForm.splitBank) || 0,
               grandTotal: Number(netGrandTotal.toFixed(2))
             };
-            validItems.forEach(item => { const prod = biz.products.find(p => p.id === item.productId); if (prod) prod.stock = rules.allowNegativeStock ? Number((prod.stock - item.qty).toFixed(3)) : Math.max(0, Number((prod.stock - item.qty).toFixed(3))); });
+            validItems.forEach(item => { const prod = biz.products.find(p => p.id === item.productId); if (prod) prod.stock = Math.max(0, prod.stock - item.qty); });
             if (isEdit) {
               const idx = biz.sales.findIndex(s => s.id === posForm.editingId);
               if (idx > -1) biz.sales[idx] = saleRecord; else biz.sales.push(saleRecord);
@@ -2853,7 +2674,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                       <tbody class="divide-y divide-slate-100">
                         ${computedLines.map((l, idx) => `
                           <tr>
-                            <td class="px-2 py-2 space-y-1"><input data-pur-idx="${idx}" data-field="name" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full min-w-[150px] px-2 py-1 border border-slate-300 rounded font-medium" /><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
+                            <td class="px-2 py-2 space-y-1"><input data-pur-idx="${idx}" data-field="name" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full min-w-[150px] px-2 py-1 border border-slate-300 rounded font-medium" /><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode (optional)" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="hsn" value="${escapeHtml(l.hsn)}" class="w-22 px-1.5 py-1 border border-slate-300 rounded font-mono text-xs" /></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-24 min-w-[84px] px-2 py-1.5 border border-slate-300 rounded-lg text-center font-bold" /></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-28 min-w-[96px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
@@ -3206,7 +3027,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                 <div><label class="block text-xs font-semibold text-slate-600 mb-1">Sale Rate *</label><input name="saleRate" type="number" step="0.5" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold text-slate-600 mb-1">Stock Qty *</label><input name="stock" type="number" value="10" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold text-slate-600 mb-1">MRP</label><input name="mrp" type="number" step="0.5" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold text-slate-600 mb-1">Barcode</label><input name="barcode" placeholder="Barcode(s) — comma for multiple" class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold text-slate-600 mb-1">Barcode</label><input name="barcode" placeholder="Scan/type barcode" class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" /></div>
                 <div class="sm:col-span-2"><button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold">Add to Stock</button></div>
               </form>
             </div>
@@ -3993,7 +3814,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                       ${list.map(p => `
                         <tr class="hover:bg-slate-50/70">
                           <td class="px-4 py-3 font-bold text-slate-900">${escapeHtml(p.name)}</td>
-                          <td class="px-3 py-3"><div class="flex flex-wrap gap-1">${getProductBarcodes(p).length ? getProductBarcodes(p).map(bc => `<span class="px-1.5 py-0.5 rounded bg-slate-100 border font-mono text-[10px] text-slate-700">${escapeHtml(bc)}</span>`).join('') : '<span class="text-xs text-slate-400">-</span>'}</div></td>
+                          <td class="px-3 py-3 font-mono text-xs text-slate-600">${escapeHtml(p.barcode || '-')}</td>
                           <td class="px-3 py-3 font-mono text-xs">${escapeHtml(p.hsn || '0000')}</td>
                           <td class="px-3 py-3 text-right"><span class="px-2 py-0.5 rounded bg-slate-100 font-bold text-xs">${p.gst}%</span></td>
                           <td class="px-3 py-3 text-right font-bold text-emerald-700">${fmtINR(p.saleRate)}</td>
@@ -4020,7 +3841,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             <form id="pm-form" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Product Name *</label><input name="name" required value="${escapeHtml(p.name)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Barcode(s) — Multiple Barcodes Supported (Comma-separated or use +)</label><div class="flex gap-1.5"><input id="pm-bc-field" name="barcode" value="${escapeHtml(p.barcode || '')}" placeholder="e.g., 890101, 890102, 890103" class="flex-1 px-3 py-2 text-sm font-mono border rounded-lg" /><button type="button" id="pm-add-bc-comma" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border text-xs font-bold" title="Add another barcode">+ Add</button></div></div>
+                <div><label class="block text-xs font-semibold mb-1">Barcode</label><input name="barcode" value="${escapeHtml(p.barcode || '')}" placeholder="Scan or enter barcode" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">HSN Code</label><input name="hsn" value="${escapeHtml(p.hsn || '')}" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">GST Tax Slab (%)</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${p.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></div>
                 <div><label class="block text-xs font-semibold mb-1">Purchase Rate (₹)</label><input name="purchaseRate" type="number" step="0.01" value="${p.purchaseRate}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
@@ -4032,14 +3853,6 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             </form>
           `, 'max-w-lg');
           document.getElementById('cancel-pm').addEventListener('click', closeModal);
-          const addBcBtn = document.getElementById('pm-add-bc-comma');
-          if (addBcBtn) addBcBtn.addEventListener('click', () => {
-            const inp = document.getElementById('pm-bc-field');
-            if (!inp) return;
-            const cur = inp.value.trim().replace(/,+$/, '');
-            inp.value = cur ? cur + ', ' : '';
-            inp.focus();
-          });
           document.getElementById('pm-form').addEventListener('submit', e => {
             e.preventDefault(); const fd = new FormData(e.target);
             const pr = Number(fd.get('purchaseRate')) || 0, g = Number(fd.get('gst')) || 0, sr = Number(fd.get('saleRate')) || 0;
