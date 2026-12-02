@@ -9,6 +9,9 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -748,6 +751,184 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
         showToast(`Exported ${filename}`);
       }
+
+      // ================= UNIVERSAL MULTI-FORMAT EXPORT (PDF, JPG, PNG, EXCEL, CSV, JSON, PRINT) =================
+      function triggerBlobDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      function downloadExcel(filename, sheetName, rows) {
+        try {
+          if (!window.XLSX) throw new Error('Excel library not loaded');
+          const wb = XLSX.utils.book_new();
+          const ws = XLSX.utils.aoa_to_sheet(rows);
+          XLSX.utils.book_append_sheet(wb, ws, (sheetName || 'Report').slice(0, 31));
+          XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : filename + '.xlsx');
+          showToast(`Saved Excel: ${filename}`);
+        } catch (e) {
+          showToast('Excel export fallback to CSV', 'info');
+          downloadCSV(filename.replace(/\.xlsx$/i, '') + '.csv', rows);
+        }
+      }
+
+      function downloadJSON(filename, rows) {
+        const headers = rows.length ? rows[0] : [];
+        const objs = rows.slice(1).map(r => {
+          const o = {};
+          headers.forEach((h, i) => { o[String(h)] = r[i]; });
+          return o;
+        });
+        const blob = new Blob([JSON.stringify(objs, null, 2)], { type: 'application/json' });
+        triggerBlobDownload(blob, filename.endsWith('.json') ? filename : filename + '.json');
+        showToast(`Saved JSON: ${filename}`);
+      }
+
+      async function captureElementCanvas(el) {
+        if (!window.html2canvas) throw new Error('Image capture library unavailable');
+        return await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+      }
+
+      async function saveElementAsImage(el, baseFilename, format) {
+        try {
+          showToast(`Generating ${format.toUpperCase()}...`, 'info');
+          const canvas = await captureElementCanvas(el);
+          const mime = format === 'png' ? 'image/png' : 'image/jpeg';
+          const ext = format === 'png' ? '.png' : '.jpg';
+          const dataUrl = canvas.toDataURL(mime, 0.95);
+          const a = document.createElement('a');
+          a.href = dataUrl; a.download = baseFilename + ext;
+          document.body.appendChild(a); a.click(); a.remove();
+          showToast(`Saved ${baseFilename + ext} to device!`);
+        } catch (e) {
+          showToast('Could not generate image on this device — use Print to PDF', 'error');
+        }
+      }
+
+      async function saveElementAsPDF(el, baseFilename) {
+        try {
+          showToast('Generating PDF file...', 'info');
+          const canvas = await captureElementCanvas(el);
+          const imgData = canvas.toDataURL('image/jpeg', 0.95);
+          const { jsPDF } = window.jspdf || {};
+          if (!jsPDF) throw new Error('jsPDF unavailable');
+          const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+          const pageW = pdf.internal.pageSize.getWidth() - 40;
+          const pageH = pdf.internal.pageSize.getHeight() - 40;
+          const ratio = Math.min(pageW / canvas.width, pageH / canvas.height);
+          const w = canvas.width * ratio;
+          const h = canvas.height * ratio;
+          pdf.addImage(imgData, 'JPEG', 20, 20, w, h);
+          pdf.save(baseFilename + '.pdf');
+          showToast(`Saved ${baseFilename}.pdf to device!`);
+        } catch (e) {
+          showToast('Opening browser Print to PDF...', 'info');
+          const pa = document.getElementById('print-area');
+          pa.innerHTML = el.outerHTML; pa.classList.remove('hidden'); window.print(); pa.classList.add('hidden');
+        }
+      }
+
+      function buildPrintableReportHtml(title, rows) {
+        const biz = getCurrentBusiness();
+        const store = biz ? biz.settings.storeName : 'FreshBooks ERP';
+        const gstin = biz && biz.settings.gstin ? `GSTIN: ${biz.settings.gstin}` : '';
+        const headers = rows.length ? rows[0] : [];
+        const body = rows.slice(1);
+        return `
+          <div id="temp-export-sheet" class="bg-white p-5 text-xs text-slate-800 space-y-3">
+            <div class="border-b pb-2 flex justify-between items-end">
+              <div><div class="text-base font-bold text-slate-900">${escapeHtml(store)}</div><div class="text-[11px] text-slate-500">${escapeHtml(gstin)}</div></div>
+              <div class="text-right"><div class="font-bold text-sm text-emerald-700">${escapeHtml(title)}</div><div class="text-[10px] text-slate-400">Generated: ${todayISO(0)}</div></div>
+            </div>
+            <table class="w-full text-left border-collapse text-[11px]">
+              <thead><tr class="bg-slate-100 border-b">${headers.map(h => `<th class="py-1.5 px-2 font-bold">${escapeHtml(h)}</th>`).join('')}</tr></thead>
+              <tbody>${body.map(r => `<tr class="border-b border-slate-100">${r.map(c => `<td class="py-1.5 px-2">${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      function openMultiExportModal(title, baseFilename, rows) {
+        const previewHtml = buildPrintableReportHtml(title, rows);
+        openModal(`Export / Save As — ${title}`, `
+          <div class="space-y-4">
+            <p class="text-xs text-slate-600">Choose how you want to save or print <strong>${escapeHtml(title)}</strong> on your device:</p>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <button type="button" id="exp-as-xlsx" class="p-3 rounded-xl border-2 border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 text-left transition">
+                <div class="text-xs font-extrabold text-emerald-800">Excel (.xlsx)</div>
+                <div class="text-[10px] text-emerald-700 mt-0.5">Spreadsheet file</div>
+              </button>
+              <button type="button" id="exp-as-csv" class="p-3 rounded-xl border-2 border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition">
+                <div class="text-xs font-extrabold text-slate-800">CSV (.csv)</div>
+                <div class="text-[10px] text-slate-600 mt-0.5">Comma-separated</div>
+              </button>
+              <button type="button" id="exp-as-json" class="p-3 rounded-xl border-2 border-violet-200 bg-violet-50/50 hover:bg-violet-50 text-left transition">
+                <div class="text-xs font-extrabold text-violet-800">JSON (.json)</div>
+                <div class="text-[10px] text-violet-700 mt-0.5">Structured data</div>
+              </button>
+              <button type="button" id="exp-as-pdf" class="p-3 rounded-xl border-2 border-rose-200 bg-rose-50/50 hover:bg-rose-50 text-left transition">
+                <div class="text-xs font-extrabold text-rose-800">PDF (.pdf)</div>
+                <div class="text-[10px] text-rose-700 mt-0.5">Save PDF to device</div>
+              </button>
+              <button type="button" id="exp-as-jpg" class="p-3 rounded-xl border-2 border-blue-200 bg-blue-50/50 hover:bg-blue-50 text-left transition">
+                <div class="text-xs font-extrabold text-blue-800">JPG Image (.jpg)</div>
+                <div class="text-[10px] text-blue-700 mt-0.5">Save photo to device</div>
+              </button>
+              <button type="button" id="exp-as-png" class="p-3 rounded-xl border-2 border-cyan-200 bg-cyan-50/50 hover:bg-cyan-50 text-left transition">
+                <div class="text-xs font-extrabold text-cyan-800">PNG Image (.png)</div>
+                <div class="text-[10px] text-cyan-700 mt-0.5">High-clarity image</div>
+              </button>
+            </div>
+            <div class="flex justify-between items-center pt-2 border-t">
+              <button type="button" id="exp-as-print" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"><i data-lucide="printer" class="w-4 h-4"></i> Print Directly</button>
+              <button type="button" id="exp-close-btn" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-600">Close</button>
+            </div>
+            <div class="border rounded-xl overflow-hidden max-h-56 overflow-y-auto bg-white">${previewHtml}</div>
+          </div>
+        `, 'max-w-2xl');
+
+        const sheetEl = () => document.getElementById('temp-export-sheet');
+        document.getElementById('exp-as-xlsx').addEventListener('click', () => downloadExcel(baseFilename + '.xlsx', title, rows));
+        document.getElementById('exp-as-csv').addEventListener('click', () => downloadCSV(baseFilename + '.csv', rows));
+        document.getElementById('exp-as-json').addEventListener('click', () => downloadJSON(baseFilename + '.json', rows));
+        document.getElementById('exp-as-pdf').addEventListener('click', () => saveElementAsPDF(sheetEl(), baseFilename));
+        document.getElementById('exp-as-jpg').addEventListener('click', () => saveElementAsImage(sheetEl(), baseFilename, 'jpeg'));
+        document.getElementById('exp-as-png').addEventListener('click', () => saveElementAsImage(sheetEl(), baseFilename, 'png'));
+        document.getElementById('exp-as-print').addEventListener('click', () => {
+          const pa = document.getElementById('print-area'); pa.innerHTML = sheetEl().outerHTML;
+          pa.classList.remove('hidden'); window.print(); pa.classList.add('hidden');
+        });
+        document.getElementById('exp-close-btn').addEventListener('click', closeModal);
+      }
+
+      function attachDocExportHandlers(boxId, baseFilename) {
+        const getBox = () => document.getElementById(boxId);
+        const pBtn = document.getElementById('doc-print-btn');
+        const pdfBtn = document.getElementById('doc-pdf-btn');
+        const jpgBtn = document.getElementById('doc-jpg-btn');
+        const pngBtn = document.getElementById('doc-png-btn');
+        if (pBtn) pBtn.addEventListener('click', () => {
+          const pa = document.getElementById('print-area'); pa.innerHTML = getBox().outerHTML;
+          pa.classList.remove('hidden'); window.print(); pa.classList.add('hidden');
+        });
+        if (pdfBtn) pdfBtn.addEventListener('click', () => saveElementAsPDF(getBox(), baseFilename));
+        if (jpgBtn) jpgBtn.addEventListener('click', () => saveElementAsImage(getBox(), baseFilename, 'jpeg'));
+        if (pngBtn) pngBtn.addEventListener('click', () => saveElementAsImage(getBox(), baseFilename, 'png'));
+      }
+
+      const DOC_EXPORT_BAR_HTML = `
+        <div class="mt-5 pt-4 border-t border-slate-200 space-y-2 no-print">
+          <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Print or Save to Device As:</div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="doc-print-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print / Printer</button>
+            <button type="button" id="doc-pdf-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"><i data-lucide="file-text" class="w-3.5 h-3.5"></i> Save as PDF</button>
+            <button type="button" id="doc-jpg-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"><i data-lucide="image" class="w-3.5 h-3.5"></i> Save as JPG</button>
+            <button type="button" id="doc-png-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"><i data-lucide="image" class="w-3.5 h-3.5"></i> Save as PNG</button>
+          </div>
+        </div>`;
 
       // ================= AI VISION + COORDINATE-AWARE INDIAN GST PDF PARSER =================
       function cleanPdfLigatures(str) {
@@ -1904,8 +2085,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               </div>
             ` : `
               <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="px-5 py-4 border-b border-slate-200 flex justify-between"><div class="text-sm font-bold">Saved Sales Invoices</div><button id="export-sales-csv" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Export CSV</button></div>
-                ${biz.sales.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Invoice #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Mode</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Action</th></tr></thead><tbody class="divide-y divide-slate-100">${biz.sales.slice().reverse().map(s => `<tr><td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(s.invoiceNo)}</td><td class="px-4 py-3">${s.date}</td><td class="px-4 py-3">${escapeHtml(s.customerName)}</td><td class="px-4 py-3">${escapeHtml(s.paymentMode)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(s.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-view-invoice="${s.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print</button>${hasPerm('editBills') ? `<button data-edit-sale="${s.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-sale="${s.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">No sales bills recorded yet.</div>`}
+                <div class="px-5 py-4 border-b border-slate-200 flex justify-between"><div class="text-sm font-bold">Saved Sales Invoices</div><button id="export-sales-csv" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Export / Save As</button></div>
+                ${biz.sales.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Invoice #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Mode</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Action</th></tr></thead><tbody class="divide-y divide-slate-100">${biz.sales.slice().reverse().map(s => `<tr><td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(s.invoiceNo)}</td><td class="px-4 py-3">${s.date}</td><td class="px-4 py-3">${escapeHtml(s.customerName)}</td><td class="px-4 py-3">${escapeHtml(s.paymentMode)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(s.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-view-invoice="${s.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-sale="${s.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-sale="${s.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">No sales bills recorded yet.</div>`}
               </div>
             `}
           </div>
@@ -2069,30 +2250,69 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           if (expBtn) expBtn.addEventListener('click', () => {
             const rows = [['Invoice No', 'Date', 'Customer', 'Payment', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total']];
             biz.sales.forEach(s => rows.push([s.invoiceNo, s.date, s.customerName, s.paymentMode, s.taxableTotal, s.cgstTotal, s.sgstTotal, s.igstTotal, s.grandTotal]));
-            downloadCSV('sales_register.csv', rows);
+            openMultiExportModal('Sales Register', 'sales_register', rows);
           });
         }
       }
 
       function openInvoiceModal(inv, biz) {
         const html = `
-          <div id="invoice-preview-box" class="text-xs text-slate-800 space-y-4">
+          <div id="invoice-preview-box" class="bg-white p-4 text-xs text-slate-800 space-y-4">
             <div class="text-center border-b border-dashed border-slate-300 pb-3">
-              <div class="text-base font-bold">${escapeHtml(biz.settings.storeName)}</div>
+              <div class="text-base font-extrabold text-slate-900">${escapeHtml(biz.settings.storeName)}</div>
               <div class="text-slate-600">${escapeHtml(biz.settings.address)}</div>
-              <div class="text-slate-600">${biz.settings.gstin ? 'GSTIN: ' + escapeHtml(biz.settings.gstin) : ''}</div>
+              <div class="text-slate-600">${biz.settings.phone ? 'Ph: ' + escapeHtml(biz.settings.phone) + ' · ' : ''}${biz.settings.gstin ? 'GSTIN: ' + escapeHtml(biz.settings.gstin) : ''}</div>
+              <div class="mt-1 inline-block px-2 py-0.5 rounded bg-slate-100 font-bold uppercase text-[10px]">Tax Invoice</div>
             </div>
-            <div class="flex justify-between"><div><strong>${escapeHtml(inv.invoiceNo)}</strong><br/>Date: ${inv.date}</div><div class="text-right"><strong>${escapeHtml(inv.customerName)}</strong><br/>${escapeHtml(inv.paymentMode)}</div></div>
-            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
-            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable</span><span>${fmtINR(inv.taxableTotal)}</span></div>${inv.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(inv.cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(inv.sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(inv.igstTotal)}</span></div>`}<div class="flex justify-between text-sm font-bold border-t pt-1.5"><span>Grand Total</span><span>${fmtINR(inv.grandTotal)}</span></div></div>
+            <div class="flex justify-between"><div><strong>${escapeHtml(inv.invoiceNo)}</strong><br/>Date: ${inv.date}</div><div class="text-right"><strong>${escapeHtml(inv.customerName)}</strong><br/>Mode: ${escapeHtml(inv.paymentMode)}</div></div>
+            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item (HSN)</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)} <span class="text-slate-400">(${escapeHtml(it.hsn || '0000')})</span></td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
+            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable Value</span><span>${fmtINR(inv.taxableTotal)}</span></div>${inv.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(inv.cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(inv.sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(inv.igstTotal)}</span></div>`}${inv.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount</span><span>-${fmtINR(inv.billDiscount)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Grand Total</span><span>${fmtINR(inv.grandTotal)}</span></div></div>
           </div>
-          <div class="mt-4 flex justify-end no-print"><button id="modal-print-invoice" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Print Invoice</button></div>
+          ${DOC_EXPORT_BAR_HTML}
         `;
-        openModal(`GST Invoice — ${inv.invoiceNo}`, html, 'max-w-lg');
-        document.getElementById('modal-print-invoice').addEventListener('click', () => {
-          const pa = document.getElementById('print-area'); pa.innerHTML = document.getElementById('invoice-preview-box').outerHTML;
-          pa.classList.remove('hidden'); window.print(); pa.classList.add('hidden');
-        });
+        openModal(`Print / Export Sales Bill — ${inv.invoiceNo}`, html, 'max-w-lg');
+        attachDocExportHandlers('invoice-preview-box', `Sales_${inv.invoiceNo.replace(/[^a-z0-9_-]+/gi, '_')}`);
+      }
+
+      function openPurchaseBillModal(pur, biz) {
+        const html = `
+          <div id="purchase-preview-box" class="bg-white p-4 text-xs text-slate-800 space-y-4">
+            <div class="text-center border-b border-dashed border-slate-300 pb-3">
+              <div class="text-base font-extrabold text-slate-900">${escapeHtml(biz.settings.storeName)}</div>
+              <div class="text-[11px] font-bold uppercase text-blue-700 mt-0.5">Purchase Entry Voucher</div>
+            </div>
+            <div class="flex justify-between gap-2">
+              <div><div class="font-bold text-slate-900">${escapeHtml(pur.supplierName)}</div>${pur.supplierGstin ? `<div>GSTIN: ${escapeHtml(pur.supplierGstin)}</div>` : ''}${pur.supplierAddress ? `<div class="text-slate-500">${escapeHtml(pur.supplierAddress)}</div>` : ''}</div>
+              <div class="text-right"><div><strong>Bill #:</strong> ${escapeHtml(pur.billNo)}</div><div>Date: ${pur.date}</div><div>${escapeHtml(pur.paymentStatus)}</div></div>
+            </div>
+            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Total</th></tr></thead><tbody class="divide-y">${(pur.items || []).map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
+            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable</span><span>${fmtINR(pur.taxableTotal)}</span></div><div class="flex justify-between"><span>Input GST (ITC)</span><span>${fmtINR(pur.cgstTotal + pur.sgstTotal + pur.igstTotal)}</span></div><div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Net Purchase Total</span><span>${fmtINR(pur.grandTotal)}</span></div></div>
+          </div>
+          ${DOC_EXPORT_BAR_HTML}
+        `;
+        openModal(`Print / Export Purchase Bill — ${pur.billNo}`, html, 'max-w-lg');
+        attachDocExportHandlers('purchase-preview-box', `Purchase_${pur.billNo.replace(/[^a-z0-9_-]+/gi, '_')}`);
+      }
+
+      function openOrderQuoteModal(doc, label, biz) {
+        const html = `
+          <div id="oq-preview-box" class="bg-white p-4 text-xs text-slate-800 space-y-4">
+            <div class="text-center border-b border-dashed border-slate-300 pb-3">
+              <div class="text-base font-extrabold text-slate-900">${escapeHtml(biz.settings.storeName)}</div>
+              <div class="text-slate-600">${escapeHtml(biz.settings.address)}</div>
+              <div class="mt-1 inline-block px-2 py-0.5 rounded bg-slate-100 font-bold uppercase text-[10px]">${escapeHtml(label)}</div>
+            </div>
+            <div class="flex justify-between">
+              <div><strong>${escapeHtml(doc.partyName)}</strong>${doc.partyPhone ? `<br/>Ph: ${escapeHtml(doc.partyPhone)}` : ''}${doc.partyAddress ? `<br/>${escapeHtml(doc.partyAddress)}` : ''}</div>
+              <div class="text-right"><strong>${escapeHtml(doc.refNo)}</strong><br/>Date: ${doc.date}</div>
+            </div>
+            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y">${(doc.items || []).map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.qty * it.rate)}</td></tr>`).join('')}</tbody></table>
+            <div class="flex justify-between text-sm font-extrabold border-t pt-2"><span>Estimated Total</span><span>${fmtINR(doc.total)}</span></div>
+          </div>
+          ${DOC_EXPORT_BAR_HTML}
+        `;
+        openModal(`Print / Export ${label} — ${doc.refNo}`, html, 'max-w-lg');
+        attachDocExportHandlers('oq-preview-box', `${doc.refNo.replace(/[^a-z0-9_-]+/gi, '_')}`);
       }
 
       // ================= 3. PURCHASE ENTRY =================
@@ -2224,8 +2444,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               </div>
             ` : `
               <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="px-5 py-4 border-b border-slate-200 flex justify-between"><div class="text-sm font-bold">Saved Purchases</div><button id="export-pur-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export CSV</button></div>
-                ${biz.purchases.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Bill No</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Supplier</th><th class="px-4 py-3 text-right">ITC</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-slate-100">${biz.purchases.slice().reverse().map(p => `<tr><td class="px-4 py-3 font-semibold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-4 py-3">${p.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(p.supplierName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(p.supplierGstin || '')}</div></td><td class="px-4 py-3 text-right text-blue-700">${fmtINR(p.cgstTotal + p.sgstTotal + p.igstTotal)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(p.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2">${hasPerm('editBills') ? `<button data-edit-pur="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-pur="${p.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : `<span class="text-[11px] text-slate-400">Locked</span>`}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">No purchases recorded yet.</div>`}
+                <div class="px-5 py-4 border-b border-slate-200 flex justify-between"><div class="text-sm font-bold">Saved Purchases</div><button id="export-pur-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export / Save As</button></div>
+                ${biz.purchases.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Bill No</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Supplier</th><th class="px-4 py-3 text-right">ITC</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-slate-100">${biz.purchases.slice().reverse().map(p => `<tr><td class="px-4 py-3 font-semibold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-4 py-3">${p.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(p.supplierName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(p.supplierGstin || '')}</div></td><td class="px-4 py-3 text-right text-blue-700">${fmtINR(p.cgstTotal + p.sgstTotal + p.igstTotal)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(p.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-print-pur="${p.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-pur="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-pur="${p.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : `<span class="text-[11px] text-slate-400">Locked</span>`}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">No purchases recorded yet.</div>`}
               </div>
             `}
           </div>
@@ -2493,6 +2713,9 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             });
           });
         } else {
+          el.querySelectorAll('[data-print-pur]').forEach(btn => btn.addEventListener('click', () => {
+            const p = biz.purchases.find(x => x.id === btn.dataset.printPur); if (p) openPurchaseBillModal(p, biz);
+          }));
           el.querySelectorAll('[data-edit-pur]').forEach(btn => btn.addEventListener('click', () => {
             if (!hasPerm('editBills')) return;
             const p = biz.purchases.find(x => x.id === btn.dataset.editPur); if (!p) return;
@@ -2524,7 +2747,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           if (expBtn) expBtn.addEventListener('click', () => {
             const rows = [['Bill No', 'Date', 'Supplier', 'GSTIN', 'Address', 'Taxable', 'ITC', 'Total']];
             biz.purchases.forEach(p => rows.push([p.billNo, p.date, p.supplierName, p.supplierGstin || '', p.supplierAddress || '', p.taxableTotal, p.cgstTotal + p.sgstTotal + p.igstTotal, p.grandTotal]));
-            downloadCSV('purchase_register.csv', rows);
+            openMultiExportModal('Purchase Register', 'purchase_register', rows);
           });
         }
       }
@@ -2727,7 +2950,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                     <button data-book-filter="ALL" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'ALL' ? 'bg-slate-800 text-white' : 'bg-slate-100'}">All</button>
                     <button data-book-filter="Supermarket" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'Supermarket' ? 'bg-emerald-600 text-white' : 'bg-slate-100'}">Supermarket</button>
                     <button data-book-filter="Personal" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'Personal' ? 'bg-violet-600 text-white' : 'bg-slate-100'}">Personal</button>
-                    <button id="export-ledger-csv" class="px-3 py-1 rounded-lg border text-xs font-semibold">CSV</button>
+                    <button id="export-ledger-csv" class="px-3 py-1 rounded-lg border text-xs font-semibold">Export / Save As</button>
                   </div>
                 ` : ''}
               </div>
@@ -2901,7 +3124,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         if (expLedBtn) expLedBtn.addEventListener('click', () => {
           const rows = [['Date', 'Book', 'Type', 'Party', 'Category', 'Account', 'Description', 'Amount']];
           filtered.forEach(l => rows.push([l.date, l.book, l.type, l.partyName || '', l.category, l.account, l.narration, (l.type === 'Receipt' || l.type === 'Income') ? l.amount : -l.amount]));
-          downloadCSV('payment_receipt_ledger.csv', rows);
+          openMultiExportModal('Payment & Receipt Ledger', 'payment_receipt_ledger', rows);
         });
       }
 
@@ -3179,7 +3402,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                     <button data-exp-filter="${f}" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${expenseFormState.filterType === f ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${f === 'ALL' ? 'All Expenses' : f}</button>
                   `).join('')}
                 </div>
-                <button id="export-exp-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export CSV</button>
+                <button id="export-exp-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export / Save As</button>
               </div>
               ${filtered.length ? `
                 <div class="overflow-x-auto">
@@ -3308,7 +3531,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         document.getElementById('export-exp-csv').addEventListener('click', () => {
           const rows = [['Date', 'Type', 'Book', 'Category', 'Vendor', 'GSTIN', 'Bill No', 'Taxable', 'GST%', 'GST ITC', 'Net Total', 'Notes']];
           filtered.forEach(x => rows.push([x.date, x.expType, x.book, x.category, x.vendorName, x.vendorGstin, x.billNo, x.taxableAmount, x.gstPct, x.gstAmount, x.netAmount, x.notes]));
-          downloadCSV('expenses_register.csv', rows);
+          openMultiExportModal('Expenses Register', 'expenses_register', rows);
         });
       }
 
@@ -3458,7 +3681,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               ${tabMeta.list.length ? `
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3">Ref #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">${tabMeta.partyLbl} &amp; Address</th><th class="px-4 py-3 text-center">Items</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
-                  <tbody class="divide-y">${tabMeta.list.slice().reverse().map(doc => `<tr><td class="px-4 py-3 font-bold">${escapeHtml(doc.refNo)}</td><td class="px-4 py-3">${doc.date}</td><td class="px-4 py-3"><div class="font-semibold text-slate-900">${escapeHtml(doc.partyName)}</div><div class="text-[11px] text-slate-500">${doc.partyPhone ? 'Ph: ' + escapeHtml(doc.partyPhone) + ' · ' : ''}${escapeHtml(doc.partyAddress || '')}</div></td><td class="px-4 py-3 text-center">${doc.items.length}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(doc.total)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-oq-convert="${doc.id}" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">${tabMeta.convertLbl}</button><button data-oq-del="${doc.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button></td></tr>`).join('')}</tbody></table>
+                  <tbody class="divide-y">${tabMeta.list.slice().reverse().map(doc => `<tr><td class="px-4 py-3 font-bold">${escapeHtml(doc.refNo)}</td><td class="px-4 py-3">${doc.date}</td><td class="px-4 py-3"><div class="font-semibold text-slate-900">${escapeHtml(doc.partyName)}</div><div class="text-[11px] text-slate-500">${doc.partyPhone ? 'Ph: ' + escapeHtml(doc.partyPhone) + ' · ' : ''}${escapeHtml(doc.partyAddress || '')}</div></td><td class="px-4 py-3 text-center">${doc.items.length}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(doc.total)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-oq-print="${doc.id}" class="text-xs font-semibold text-blue-600 hover:underline">Print / Save</button><button data-oq-convert="${doc.id}" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">${tabMeta.convertLbl}</button><button data-oq-del="${doc.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button></td></tr>`).join('')}</tbody></table>
                 </div>
               ` : `<div class="p-8 text-center text-xs text-slate-500">No ${tabMeta.label}s saved yet.</div>`}
             </div>
@@ -3503,6 +3726,9 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           oqState.partyName = ''; oqState.partyPhone = ''; oqState.partyAddress = ''; oqState.notes = ''; oqState.items = [];
           savePlatform(biz.id); showToast(`${tabMeta.label} ${rec.refNo} saved!`); renderRoot();
         });
+        el.querySelectorAll('[data-oq-print]').forEach(btn => btn.addEventListener('click', () => {
+          const doc = tabMeta.list.find(x => x.id === btn.dataset.oqPrint); if (doc) openOrderQuoteModal(doc, tabMeta.label, biz);
+        }));
         el.querySelectorAll('[data-oq-convert]').forEach(btn => btn.addEventListener('click', () => {
           const doc = tabMeta.list.find(x => x.id === btn.dataset.oqConvert); if (!doc) return;
           if (oqState.tab === 'po') {
@@ -3733,7 +3959,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                           <div class="text-xs text-slate-500">${isSup ? 'Sundry Creditor (Supplier)' : 'Sundry Debtor (Customer)'} ${activeParty.gstin ? '· GSTIN: ' + escapeHtml(activeParty.gstin) : ''} ${activeParty.phone ? '· Ph: ' + escapeHtml(activeParty.phone) : ''}</div>
                           ${activeParty.address ? `<div class="text-xs text-slate-400 mt-0.5">${escapeHtml(activeParty.address)}</div>` : ''}
                         </div>
-                        <button id="lv-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50">Export CSV</button>
+                        <button id="lv-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50">Export / Save As</button>
                       </div>
                       <div class="grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b text-xs">
                         <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${isSup ? 'Total Purchases' : 'Total Sales'}</span><strong class="text-sm text-slate-900">${fmtINR(activeParty.totalBilled)}</strong></div>
@@ -3822,7 +4048,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         if (lvExp && activeParty) lvExp.addEventListener('click', () => {
           const rows = [['Date', 'Type', 'Ref', 'Debit', 'Credit', 'Balance']];
           stmtRows.forEach(t => rows.push([t.date, t.type, t.ref, t.debit, t.credit, t.running]));
-          downloadCSV(`${activeParty.name.replace(/[^a-z0-9]+/gi, '_')}_ledger.csv`, rows);
+          openMultiExportModal(`${activeParty.name} — Ledger Statement`, `${activeParty.name.replace(/[^a-z0-9]+/gi, '_')}_ledger`, rows);
         });
       }
 
@@ -4007,7 +4233,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                 <button data-rep-tab="books" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'books' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Books &amp; P&amp;L</button>
                 <button data-rep-tab="stock" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'stock' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Stock Value</button>
               </div>
-              <button id="export-report-csv" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV</button>
+              <button id="export-report-csv" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="download" class="w-3.5 h-3.5"></i> Export / Save As</button>
             </div>
 
             ${reportTab === 'sales' ? `
@@ -4166,19 +4392,19 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           if (reportTab === 'sales') {
             const rows = [['Invoice', 'Date', 'Customer', 'Mode', 'Taxable', 'GST', 'Total']];
             filteredSales.forEach(s => rows.push([s.invoiceNo, s.date, s.customerName, s.paymentMode, s.taxableTotal, s.cgstTotal + s.sgstTotal + s.igstTotal, s.grandTotal]));
-            downloadCSV('sales_report.csv', rows);
+            openMultiExportModal('Sales Report', 'sales_report', rows);
           } else if (reportTab === 'purchase') {
             const rows = [['Bill No', 'Date', 'Supplier', 'Payment', 'Taxable', 'ITC', 'Total']];
             filteredPurchases.forEach(p => rows.push([p.billNo, p.date, p.supplierName, p.paymentStatus, p.taxableTotal, p.cgstTotal + p.sgstTotal + p.igstTotal, p.grandTotal]));
-            downloadCSV('purchase_report.csv', rows);
+            openMultiExportModal('Purchase Report', 'purchase_report', rows);
           } else if (reportTab === 'gst') {
             const rows = [['HSN', 'Description', 'Qty', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total']];
             hsnOutRows.forEach(r => rows.push([r.hsn, r.desc, r.qty, r.taxable, r.cgst, r.sgst, r.igst, r.total]));
-            downloadCSV('gst_hsn_report.csv', rows);
+            openMultiExportModal('GST & HSN Report', 'gst_hsn_report', rows);
           } else {
             const rows = [['Date', 'Ref', 'Category', 'Description', 'Account', 'Amount']];
             dayBookRows.forEach(l => rows.push([l.date, l.ref || '', l.category, l.narration, l.account, l.amount]));
-            downloadCSV('accounting_books.csv', rows);
+            openMultiExportModal('Accounting Books & P&L', 'accounting_books', rows);
           }
         });
       }
