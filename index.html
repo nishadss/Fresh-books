@@ -1020,11 +1020,11 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             const str = cleanPdfLigatures(item.str || '');
             if (!str) return;
             const x = item.transform[4];
-            const y = vp.height - item.transform[5]; // top-down Y
-            tokens.push({ x, y, w: item.width || 0, str });
+            const y = vp.height - item.transform[5];
+            const w = (item.width && item.width > 0) ? item.width : Math.max(str.length * 4.5, 6);
+            tokens.push({ x, x1: x + w, w, y, str });
           });
 
-          // Group tokens into visual rows (within 5pt Y)
           const rows = [];
           tokens.forEach(t => {
             let row = rows.find(r => Math.abs(r.y - t.y) <= 5);
@@ -1052,76 +1052,121 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           return { parsed: parseBillText(rawText, storeGstin), rawText };
         }
 
-        // Coordinate-aware parsing on page 1 header + all pages item tables
+        const MONTHS = { jan:'01', feb:'02', mar:'03', apr:'04', may:'05', jun:'06', jul:'07', aug:'08', sep:'09', oct:'10', nov:'11', dec:'12' };
+        const parseDateStr = (txt) => {
+          if (!txt) return '';
+          let m = txt.match(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/);
+          if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+          m = txt.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/);
+          if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+          m = txt.match(/\b(\d{1,2})[-\s](Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-\s](\d{2,4})\b/i);
+          if (m) {
+            const yr = m[3].length === 2 ? ('20' + m[3]) : m[3];
+            return `${yr}-${MONTHS[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}`;
+          }
+          return '';
+        };
+
+        const isTableHeaderRow = (txt) => {
+          const hasDesc = /descrip|particulars|item\s*name|\bitems\b|product|goods|material/i.test(txt);
+          const hasNum = /hsn|sac|qty|quan|rate|price|mrp|amount|taxable/i.test(txt);
+          return hasDesc && hasNum;
+        };
+
+        // 1. Page 1 Header: Supplier Name, GSTIN, Address, Invoice No, Bill Date
         const p1 = allPagesData[0];
-        const splitX = p1.width * 0.54; // Left side = Supplier block; Right side = Invoice metadata
+        const hdrIdxP1 = p1.rows.findIndex(r => isTableHeaderRow(r.tokens.map(t => t.str).join(' ')));
+        const headerEndY = hdrIdxP1 > -1 ? p1.rows[hdrIdxP1].y : p1.height * 0.45;
+        const topRows = p1.rows.filter(r => r.y < headerEndY);
 
-        // Find where item table header starts on Page 1
-        const tableHeaderIdx = p1.rows.findIndex(r => {
-          const txt = r.tokens.map(t => t.str).join(' ');
-          return (/description|particulars|item|product|goods|material|name/i.test(txt)) && (/hsn|sac|qty|quan|pcs|rate|price|mrp|amount|val|total/i.test(txt));
+        let splitX = p1.width * 0.49;
+        topRows.forEach(r => {
+          r.tokens.forEach((t, idxT) => {
+            const nxtS = idxT + 1 < r.tokens.length ? r.tokens[idxT + 1].str : '';
+            const isInvNoTok = /invoice\s*no/i.test(t.str) || (/^invoice$/i.test(t.str) && /^no\.?$/i.test(nxtS));
+            if (isInvNoTok && t.x >= p1.width * 0.42 && t.x < splitX) {
+              splitX = t.x - 5;
+            }
+          });
         });
-
-        const headerEndY = tableHeaderIdx > -1 ? p1.rows[tableHeaderIdx].y : p1.height * 0.45;
-        const leftHeaderLines = [];
-        const rightHeaderLines = [];
-        p1.rows.forEach(r => {
-          if (r.y >= headerEndY) return;
-          const leftStr = r.tokens.filter(t => t.x < splitX).map(t => t.str).join(' ').trim();
-          const rightStr = r.tokens.filter(t => t.x >= splitX).map(t => t.str).join(' ').trim();
-          if (leftStr) leftHeaderLines.push(leftStr);
-          if (rightStr) rightHeaderLines.push(rightStr);
-        });
-
-        // Stop left header before Consignee / Buyer block so we ONLY read Supplier!
-        const supplierBlock = [];
-        for (const l of leftHeaderLines) {
-          if (/^(consignee|buyer|bill\s*to|ship\s*to|customer|party\s*details)/i.test(l)) break;
-          if (/^(tax\s*invoice|bill\s*of\s*supply|invoice|original|duplicate|cash\s*memo)/i.test(l)) continue;
-          supplierBlock.push(l);
-        }
 
         let supplierName = '';
         let supplierGstin = '';
         const addrParts = [];
-        supplierBlock.forEach(l => {
-          const gMatch = l.match(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/i);
-          if (gMatch) {
-            if (!supplierGstin) supplierGstin = gMatch[1].toUpperCase();
-            return;
-          }
-          if (/^state\s*name|^fssai|^cin\b|^pan\b|^email/i.test(l)) return;
-          if (!supplierName && l.length >= 3) {
-            supplierName = l;
-          } else if (l.length >= 3) {
-            addrParts.push(l);
-          }
-        });
-        const supplierAddress = addrParts.join(', ').replace(/\s+,/g, ',');
 
-        // Extract Invoice No & Date from right header lines (handles Tally/SAP 2-row label-over-value!)
-        const rightText = rightHeaderLines.join('\n');
-        let billNo = '';
-        let billDate = '';
-        const invInline = rightText.match(/(?:Invoice\s*(?:No|Number|#)|Bill\s*(?:No|#)|Inv\.?\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,24})/i);
-        if (invInline && !/^(e-?way|dated|bill|no|number)$/i.test(invInline[1])) {
-          billNo = invInline[1].trim();
+        for (const r of topRows) {
+          const fullTxt = r.tokens.map(t => t.str).join(' ').trim();
+          if (/^(consignee|buyer|bill\s*to|billed\s*to|ship\s*to|shipped\s*to|customer|party\s*details|to\s*:|route\s*name|state\s*code|tax\s*is\s*payable)/i.test(fullTxt)) {
+            break;
+          }
+          const gm = fullTxt.match(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/);
+          if (gm && !supplierGstin) supplierGstin = gm[1].toUpperCase();
+          if (/^(tax\s*invoice|bill\s*of\s*supply|original\s*for|duplicate\s*for|--\s*reprint|cash\s*memo|invoice\b)/i.test(fullTxt)) {
+            continue;
+          }
+
+          const hasFarLeft = r.tokens.some(t => t.x < p1.width * 0.22);
+          if (!hasFarLeft) {
+            const centerTxt = r.tokens
+              .filter(t => t.x < p1.width * 0.78)
+              .map(t => t.str).join(' ')
+              .replace(/(?:GSTIN|PAN|FSSAI)(?:\/UIN)?\s*[:#-]?\s*[0-9A-Z]+/gi, '')
+              .replace(/^[\s,:-]+|[\s,:-]+$/g, '').trim();
+            if (centerTxt.length >= 3 && !/^(tax\s*invoice|bill\s*of\s*supply|original|duplicate|invoice\s*no|dated)/i.test(centerTxt)) {
+              if (!supplierName) supplierName = centerTxt;
+              else addrParts.push(centerTxt);
+            }
+            continue;
+          }
+
+          const leftTxt = r.tokens.filter(t => t.x < splitX).map(t => t.str).join(' ').trim();
+          if (!leftTxt) continue;
+          if (/^(consignee|buyer|bill\s*to|billed\s*to|ship\s*to|shipped\s*to|customer|party\s*details|sold\s*to|route\s*name|state\s*code|tax\s*is\s*payable)/i.test(leftTxt)) {
+            break;
+          }
+          if (/^(tax\s*invoice|bill\s*of\s*supply|original|duplicate|state\s*name|fssai|cin\b|pan\b|email|gstin|e-?mail|website|invoice\s*no|dated|place\s*of)/i.test(leftTxt)) {
+            continue;
+          }
+          const cleanedLeft = leftTxt
+            .replace(/GSTIN(?:\/UIN)?\s*[:#-]?\s*[0-9A-Z]{15}/gi, '')
+            .replace(/PAN\s*(?:Number|No\.?)?\s*[:#-]?\s*[A-Z]{5}\d{4}[A-Z]/gi, '')
+            .replace(/\bPAN\s*$/i, '')
+            .replace(/^[\s,:-]+|[\s,:-]+$/g, '').trim();
+          if (cleanedLeft.length < 3) continue;
+          if (!supplierName) supplierName = cleanedLeft;
+          else addrParts.push(cleanedLeft);
         }
-        if (!billNo) {
-          for (let i = 0; i < rightHeaderLines.length - 1; i++) {
-            if (/invoice\s*no|bill\s*no/i.test(rightHeaderLines[i])) {
-              const valLine = rightHeaderLines[i + 1];
-              const m = valLine.match(/\b([A-Z0-9]{1,8}[\/-][A-Z0-9\/-]{2,20}|[A-Z]{2,5}\d{3,12})\b/i);
-              if (m && !/^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}$/.test(m[1])) { billNo = m[1]; break; }
+
+        let billNo = '';
+        const topText = topRows.map(r => r.tokens.map(t => t.str).join(' ')).join('\n');
+        for (let rIdx = 0; rIdx < topRows.length; rIdx++) {
+          const r = topRows[rIdx];
+          const rowStr = r.tokens.map(t => t.str).join(' ');
+          const m = rowStr.match(/(?:Invoice\s*(?:No\.?|Number|#)|Bill\s*(?:No\.?|#)|Inv\.?\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,24})\b/i);
+          if (m && !/^(e-?way|dated|date|bill|no|number|invoice|mode|terms|ref|reference|order)$/i.test(m[1])) {
+            billNo = m[1].trim();
+            break;
+          }
+          const invTok = r.tokens.find(t => /^inv(oice)?\.?(\s*no\.?)?$/i.test(t.str));
+          if (invTok && /invoice\s*no|inv\.?\s*no/i.test(rowStr)) {
+            for (let nxtI = rIdx + 1; nxtI < Math.min(rIdx + 3, topRows.length); nxtI++) {
+              for (const nt of topRows[nxtI].tokens) {
+                if (Math.abs(nt.x - invTok.x) <= 70) {
+                  if (/^[A-Z0-9][A-Z0-9\/-]{3,24}$/i.test(nt.str) && /\d/.test(nt.str) && !/^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}$/.test(nt.str)) {
+                    billNo = nt.str.trim();
+                    break;
+                  }
+                }
+              }
+              if (billNo) break;
             }
           }
+          if (billNo) break;
         }
-        const isoD = rightText.match(/\b(20\d{2}-\d{2}-\d{2})\b/) || rawText.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-        const dmyD = rightText.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/) || rawText.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/);
-        if (isoD) billDate = isoD[1];
-        else if (dmyD) billDate = `${dmyD[3]}-${dmyD[2].padStart(2, '0')}-${dmyD[1].padStart(2, '0')}`;
 
-        // Detect Invoice-level GST rate & taxType from footer (e.g. CGST 0.00 %, SGST 0.00 %, CGST 2.5%, IGST 18%)
+        const supplierAddress = addrParts.filter(p => !billNo || p !== billNo).join(', ').replace(/\s+,/g, ',');
+        const billDate = parseDateStr(topText) || parseDateStr(rawText);
+
         let taxType = 'INTRA';
         if (supplierGstin && storeGstin && storeGstin.length >= 2 && !supplierGstin.startsWith(storeGstin.slice(0, 2))) {
           taxType = 'INTER';
@@ -1136,108 +1181,220 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           taxType = 'INTER';
           defaultGst = snapGSTSlab(parseFloat(igstM[1]));
         } else if (cgstM || sgstM) {
-          const totalPct = (cgstM ? parseFloat(cgstM[1]) : 0) + (sgstM ? parseFloat(sgstM[1]) : 0);
-          defaultGst = snapGSTSlab(totalPct);
-        } else {
-          defaultGst = 5;
+          defaultGst = snapGSTSlab((cgstM ? parseFloat(cgstM[1]) : 0) + (sgstM ? parseFloat(sgstM[1]) : 0));
         }
 
-        // Coordinate-aware Multi-Page Item Table Extraction (Page 1, Page 2, ...)
+        // 2. Universal Header-Column-Bound Multi-Page Item Table Extraction
         const items = [];
-        let colHsn = null, colQty = null, colRate = null, colGst = null, colAmt = null;
-        let foundAnyHeader = false;
+        let colDefs = [];
 
-        const isTableHeaderRow = (txt) =>
-          (/description|particulars|item|product|goods|material|name/i.test(txt)) &&
-          (/hsn|sac|qty|quan|pcs|rate|price|mrp|amount|val|total/i.test(txt));
+        const groupRowPhrases = (toks) => {
+          const sortedT = [...toks].sort((a, b) => a.x - b.x);
+          const phrases = [];
+          sortedT.forEach(t => {
+            if (phrases.length && (t.x - phrases[phrases.length - 1].x1) >= -2 && (t.x - phrases[phrases.length - 1].x1) <= 4.5) {
+              phrases[phrases.length - 1].str += ' ' + t.str;
+              phrases[phrases.length - 1].x1 = Math.max(phrases[phrases.length - 1].x1, t.x1);
+            } else {
+              phrases.push({ x: t.x, x1: t.x1, y: t.y, str: t.str });
+            }
+          });
+          return phrases;
+        };
 
-        const extractColsFromHeader = (hdrTokens) => {
-          const findColX = (rx) => {
-            const t = hdrTokens.find(tok => rx.test(tok.str));
-            return t ? t.x : null;
-          };
-          colHsn = findColX(/hsn|sac/i) || colHsn;
-          colQty = findColX(/qty|quan|pcs/i) || colQty;
-          colRate = findColX(/^rate|price|mrp/i) || colRate;
-          colGst = findColX(/gst|tax|cgst|sgst/i) || colGst;
-          colAmt = findColX(/amount|total|val|net/i) || colAmt;
-          foundAnyHeader = true;
+        const buildColDefs = (pg, hIdx) => {
+          const baseY = pg.rows[hIdx].y;
+          const mainPhrases = groupRowPhrases(pg.rows[hIdx].tokens);
+          const subPhrases = [];
+          for (let k = 1; k <= 2; k++) {
+            if (hIdx + k < pg.rows.length && (pg.rows[hIdx + k].y - baseY) <= 24) {
+              const nxtTxt = pg.rows[hIdx + k].tokens.map(t => t.str).join(' ');
+              if (/^\d+\s+[A-Za-z0-9]{3,}/.test(nxtTxt) && !/rate|amt|amount|%|cgst|sgst|tax|incl|of|val|no\./i.test(nxtTxt)) break;
+              if (/rate|amt|amount|%|incl|of|tax|val|no\.|qty|hsn|sac|name|disc|gross|net|unit|rupees/i.test(nxtTxt)) {
+                subPhrases.push(...groupRowPhrases(pg.rows[hIdx + k].tokens));
+              }
+            }
+          }
+
+          const colsRaw = mainPhrases.map(mp => {
+            const cx = (mp.x + mp.x1) / 2;
+            const below = subPhrases.filter(sp => sp.x <= mp.x1 + 14 && sp.x1 >= mp.x - 14);
+            const label = mp.str + (below.length ? ' ' + below.map(b => b.str).join(' ') : '');
+            return { x: mp.x, x1: mp.x1, cx, label, main: mp.str, below };
+          });
+
+          const finalCols = [];
+          colsRaw.forEach(c => {
+            const lbl = c.label.toLowerCase();
+            if (/cgst|sgst|utgst|igst|total\s*tax/.test(lbl) && c.below.length >= 2) {
+              const rateSub = c.below.find(b => /rate|%/i.test(b.str));
+              const amtSub = c.below.find(b => /amt|amount/i.test(b.str));
+              if (rateSub) {
+                const k = lbl.includes('cgst') ? 'cgst_rate' : ((lbl.includes('sgst') || lbl.includes('utgst')) ? 'sgst_rate' : 'tax_rate');
+                finalCols.push({ key: k, x: rateSub.x, x1: rateSub.x1, cx: (rateSub.x + rateSub.x1) / 2 });
+              }
+              if (amtSub) {
+                finalCols.push({ key: 'tax_amt', x: amtSub.x, x1: amtSub.x1, cx: (amtSub.x + amtSub.x1) / 2 });
+              }
+              return;
+            }
+
+            let key = null;
+            if (/^(sl\.?|sr\.?|s\.?no\.?|no\.?|#)$/i.test(c.main.trim())) key = 'sl';
+            else if (/hsn|sac/.test(lbl)) key = 'hsn';
+            else if (/disc/.test(lbl)) key = 'disc';
+            else if (/descrip|item\s*name|^items$|particulars|goods|product|material/.test(lbl)) key = 'desc';
+            else if (/\bmrp\b/.test(lbl)) key = 'mrp';
+            else if (/qty|quan|billed/.test(lbl)) key = 'qty';
+            else if (/^(per|uom|unit)$/i.test(c.main.trim())) key = 'uom';
+            else if (/incl/.test(lbl) && /rate|price/.test(lbl)) key = 'rate_incl';
+            else if (/unit\s*amt|rate|price/.test(lbl) && !/tax|cgst|sgst|igst/.test(lbl)) key = 'rate';
+            else if (/gross/.test(lbl)) key = 'gross';
+            else if (/taxable/.test(lbl)) key = 'taxable';
+            else if (/cgst/.test(lbl)) key = 'cgst_rate';
+            else if (/sgst|utgst/.test(lbl)) key = 'sgst_rate';
+            else if (/igst|tax|gst/.test(lbl)) key = 'tax';
+            else if (/net\s*amt|total\s*amt|amount|total/.test(lbl)) key = 'amt';
+
+            if (key) finalCols.push({ key, x: c.x, x1: c.x1, cx: c.cx });
+          });
+
+          finalCols.sort((a, b) => a.cx - b.cx);
+          finalCols.forEach((c, i) => {
+            c.minX = i === 0 ? 0 : (finalCols[i - 1].cx + c.cx) / 2;
+            c.maxX = i === finalCols.length - 1 ? pg.width + 20 : (c.cx + finalCols[i + 1].cx) / 2;
+          });
+
+          finalCols.forEach((c, i) => {
+            if (c.key === 'desc') {
+              if (i > 0) {
+                const prev = finalCols[i - 1];
+                const newMin = prev.x1 + 6;
+                if (newMin < c.minX) { c.minX = newMin; prev.maxX = newMin; }
+              }
+              if (i < finalCols.length - 1) {
+                const nxt = finalCols[i + 1];
+                const newMax = nxt.x - 6;
+                if (newMax > c.maxX) { c.maxX = newMax; nxt.minX = newMax; }
+              }
+            }
+          });
+          return finalCols;
+        };
+
+        const numVal = (s) => {
+          if (!s) return null;
+          const m = String(s).match(/([\d,]+(?:\.\d+)?)/);
+          if (!m) return null;
+          const v = parseFloat(m[1].replace(/,/g, ''));
+          return isNaN(v) ? null : v;
         };
 
         for (let pageIdx = 0; pageIdx < allPagesData.length; pageIdx++) {
           const pg = allPagesData[pageIdx];
-          let startRow = 0;
-          const pgHeaderIdx = pg.rows.findIndex(r => isTableHeaderRow(r.tokens.map(t => t.str).join(' ')));
-          if (pgHeaderIdx > -1) {
-            extractColsFromHeader(pg.rows[pgHeaderIdx].tokens);
-            startRow = pgHeaderIdx + 1;
-          } else if (!foundAnyHeader) {
+          const hIdx = pg.rows.findIndex(r => isTableHeaderRow(r.tokens.map(t => t.str).join(' ')));
+          let startI = 0;
+          if (hIdx > -1) {
+            colDefs = buildColDefs(pg, hIdx);
+            const baseY = pg.rows[hIdx].y;
+            startI = hIdx + 1;
+            while (startI < pg.rows.length && (pg.rows[startI].y - baseY) <= 24) {
+              const tStr = pg.rows[startI].tokens.map(t => t.str).join(' ');
+              if (/^\d+\s+[A-Za-z]/.test(tStr) && !/rate|amt|%|incl|tax/i.test(tStr)) break;
+              if (/rate|amt|amount|%|incl|of|tax|val|no\.|qty|hsn|sac|name|disc|gross|net|unit|rupees/i.test(tStr)) startI++;
+              else break;
+            }
+          } else if (!colDefs.length) {
             continue;
           }
 
-          let hitFinalSummary = false;
-          for (let i = startRow; i < pg.rows.length; i++) {
+          let lastItemY = -999;
+          for (let i = startI; i < pg.rows.length; i++) {
             const r = pg.rows[i];
             const fullLine = r.tokens.map(t => t.str).join(' ').trim();
-            if (/^(no\.?|sl\.?\s*no\.?|continued|carried\s*(?:over|forward)|brought\s*forward|page\s*\d)/i.test(fullLine)) continue;
-            if (/^(cgst|sgst|igst|grand\s*total|net\s*total|amount\s*chargeable|declaration|company'?s\s*bank|round\s*off|tax\s*summary|hsn\s*summary)/i.test(fullLine)) {
-              hitFinalSummary = true;
+            if (/^(total|sub\s*total|grand\s*total|cgst|sgst|igst|round\s*off|taxable\s*amount|amount\s*chargeable|declaration|bank\s*details|received\s*amount|previous\s*balance|current\s*balance|terms\s*and\s*conditions|tax\s*summary|hsn\s*summary|e\.?\s*&\s*o\.?e|for\s+any\s+queries)/i.test(fullLine)) {
               break;
             }
-            if (/^total\b/i.test(fullLine)) {
-              // On page 1 of a multi-page bill, "Total" might be a subtotal/carry-forward; skip row without aborting if more pages exist
-              if (pageIdx === allPagesData.length - 1) { hitFinalSummary = true; break; }
+            if (/^(continued|page\s*\d|carried\s*forward|brought\s*forward)/i.test(fullLine)) continue;
+
+            const buckets = {};
+            r.tokens.forEach(t => {
+              const tx = (t.x + t.x1) / 2;
+              const col = colDefs.find(c => tx >= c.minX && tx < c.maxX);
+              if (col) {
+                if (!buckets[col.key]) buckets[col.key] = [];
+                buckets[col.key].push(t.str);
+              }
+            });
+
+            const hasQty = !!(buckets.qty && numVal(buckets.qty.join(' ')) !== null);
+            const hasRate = !!(buckets.rate && numVal(buckets.rate.join(' ')) !== null);
+            const hasAmt = !!(buckets.amt && numVal(buckets.amt.join(' ')) !== null);
+
+            if (!hasQty && !hasRate && !hasAmt) {
+              if (items.length && lastItemY > 0 && (r.y - lastItemY) <= 22) {
+                const taxSub = (buckets.tax || []).join(' ');
+                const tm = taxSub.match(/\(?(\d+(?:\.\d+)?)\s*%\)?/);
+                if (tm) items[items.length - 1].gst = snapGSTSlab(parseFloat(tm[1]));
+                const descSub = (buckets.desc || []).join(' ').trim();
+                if (descSub && /[A-Za-z]/.test(descSub) && !/^(batch|exp|mfg|mrp|hsn|sac|cgst|sgst|igst|less|add|total)/i.test(descSub)) {
+                  items[items.length - 1].name = (items[items.length - 1].name + ' ' + descSub).trim();
+                  lastItemY = r.y;
+                }
+              }
               continue;
             }
 
-            const numericTokens = r.tokens.filter(t => /^\d+(?:,\d+)*(?:\.\d+)?%?$/.test(t.str));
-            if (numericTokens.length < 2) continue;
+            const name = (buckets.desc || []).join(' ').trim();
+            if (!name || /^(total|sub\s*total|grand\s*total|round\s*off|cgst|sgst|igst)$/i.test(name)) continue;
 
-            const descMaxX = (colHsn || colQty || (pg.width * 0.45)) - 10;
-            const descTokens = r.tokens.filter(t => t.x < descMaxX);
-            if (descTokens.length > 1 && /^\d{1,3}\.?$/.test(descTokens[0].str)) descTokens.shift();
-            const itemName = descTokens.map(t => t.str).join(' ').trim();
-            if (!itemName || /^\d+(?:\.\d+)?$/.test(itemName)) continue;
+            const hsnMatch = (buckets.hsn || []).join(' ').match(/\b(\d{4,8})\b/);
+            const hsn = hsnMatch ? hsnMatch[1] : '0000';
 
-            const nearestNum = (targetX, maxDist = 52) => {
-              if (targetX == null) return null;
-              let best = null, bestD = maxDist;
-              r.tokens.forEach(t => {
-                const clean = t.str.replace(/[,%]/g, '');
-                if (!/^\d+(?:\.\d+)?$/.test(clean)) return;
-                const d = Math.abs(t.x - targetX);
-                if (d < bestD) { bestD = d; best = clean; }
-              });
-              return best;
-            };
+            const qty = numVal((buckets.qty || []).join(' ')) || 0;
+            if (qty <= 0) continue;
 
-            const hsnVal = nearestNum(colHsn, 45) || '0000';
-            const qtyVal = parseFloat(nearestNum(colQty, 50)) || 1;
-            const rateVal = parseFloat(nearestNum(colRate, 50)) || 0;
-            const amtVal = parseFloat(nearestNum(colAmt, 60)) || 0;
-            const gstColVal = nearestNum(colGst, 40);
-            const gstVal = gstColVal != null ? snapGSTSlab(parseFloat(gstColVal)) : defaultGst;
-
-            const finalRate = rateVal > 0 ? rateVal : (amtVal > 0 && qtyVal > 0 ? Number((amtVal / qtyVal).toFixed(2)) : 0);
-            if (itemName.length >= 2 && qtyVal > 0 && finalRate > 0) {
-              items.push({ name: itemName, hsn: hsnVal, qty: qtyVal, rate: finalRate, gst: gstVal });
+            let rate = numVal((buckets.rate || []).join(' ')) || 0;
+            const taxable = numVal((buckets.taxable || []).join(' '));
+            const disc = numVal((buckets.disc || []).join(' ')) || 0;
+            if (disc > 0 && taxable && qty > 0) {
+              rate = Math.round((taxable / qty) * 100) / 100;
+            } else if (rate === 0 && taxable && qty > 0) {
+              rate = Math.round((taxable / qty) * 100) / 100;
+            } else if (rate === 0 && buckets.amt) {
+              const amtV = numVal(buckets.amt.join(' ')) || 0;
+              if (amtV > 0 && qty > 0) rate = Math.round((amtV / qty) * 100) / 100;
             }
+
+            let gst = null;
+            if (buckets.cgst_rate || buckets.sgst_rate) {
+              const cR = numVal((buckets.cgst_rate || []).join(' ')) || 0;
+              const sR = numVal((buckets.sgst_rate || []).join(' ')) || 0;
+              gst = snapGSTSlab(cR + sR);
+            } else if (buckets.tax_rate) {
+              gst = snapGSTSlab(numVal(buckets.tax_rate.join(' ')) || 0);
+            } else if (buckets.tax) {
+              const tm = buckets.tax.join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
+              if (tm) gst = snapGSTSlab(parseFloat(tm[1]));
+            }
+            if (gst === null) gst = defaultGst;
+
+            items.push({ name, hsn, qty, rate, gst });
+            lastItemY = r.y;
           }
-          if (hitFinalSummary && items.length > 0) break;
         }
 
-        // If coordinate table parser found nothing, fall back to regex text parser
         if (items.length === 0) {
-          const fallback = parseBillText(rawText, storeGstin);
+          const fb = parseBillText(rawText, storeGstin);
           return {
             parsed: {
-              supplierName: supplierName || fallback.supplierName,
-              supplierGstin: supplierGstin || fallback.supplierGstin,
-              supplierAddress: supplierAddress || fallback.supplierAddress || '',
-              billNo: billNo || fallback.billNo,
-              billDate: billDate || fallback.billDate,
-              taxType: taxType || fallback.taxType,
-              items: fallback.items
+              supplierName: supplierName || fb.supplierName,
+              supplierGstin: supplierGstin || fb.supplierGstin,
+              supplierAddress: supplierAddress || fb.supplierAddress,
+              billNo: billNo || fb.billNo,
+              billDate: billDate || fb.billDate,
+              taxType: fb.taxType || taxType,
+              items: fb.items
             },
             rawText
           };
@@ -2755,7 +2912,10 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
       }
 
       // ================= 3. PURCHASE ENTRY =================
-      function renderPurchase(el, biz) {
+      function renderPurchase(el, biz, focusTarget = null) {
+        if (purchaseForm.subTab === 'entry' && purchaseCart.length === 0) {
+          purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, rate: 0, gst: 5, esp: 0, priceTiers: [] });
+        }
         let taxableTotal = 0, cgstTotal = 0, sgstTotal = 0, igstTotal = 0, grandTotal = 0;
         const computedLines = purchaseCart.map(item => {
           const calc = computeLineGST(item.qty, item.rate, 0, item.gst, 'EXCLUSIVE', purchaseForm.taxType);
@@ -2830,8 +2990,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Payment Mode</label><select id="pur-payment" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"><option value="Bank / UPI" ${purchaseForm.paymentStatus === 'Bank / UPI' ? 'selected' : ''}>Paid — Bank / UPI</option><option value="Cash Counter" ${purchaseForm.paymentStatus === 'Cash Counter' ? 'selected' : ''}>Paid — Cash Counter</option><option value="Credit (Payable)" ${purchaseForm.paymentStatus === 'Credit (Payable)' ? 'selected' : ''}>Credit (Payable Later)</option></select></div>
                 </div>
 
-                <div class="flex flex-wrap gap-2">
-                  <button id="pur-add-blank-row-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"><i data-lucide="plus" class="w-4 h-4"></i> Add Item Row</button>
+                <div class="text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 rounded-xl px-3 py-2">
+                  <strong>Fast Keyboard Entry:</strong> Type Item Name → press <strong>Enter</strong> (jumps to <strong>Qty</strong>) → <strong>Enter</strong> (jumps to <strong>Buy Rate</strong>) → <strong>Enter</strong> (jumps to <strong>ESP</strong>) → <strong>Enter</strong> (adds next row!).
                 </div>
 
                 <div class="overflow-x-auto">
@@ -2853,7 +3013,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                       <tbody class="divide-y divide-slate-100">
                         ${computedLines.map((l, idx) => `
                           <tr>
-                            <td class="px-2 py-2 space-y-1"><input data-pur-idx="${idx}" data-field="name" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full min-w-[150px] px-2 py-1 border border-slate-300 rounded font-medium" /><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
+                            <td class="px-2 py-2 space-y-1"><input data-pur-idx="${idx}" data-field="name" list="pur-prod-datalist" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full min-w-[150px] px-2 py-1 border border-slate-300 rounded font-medium" /><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="hsn" value="${escapeHtml(l.hsn)}" class="w-22 px-1.5 py-1 border border-slate-300 rounded font-mono text-xs" /></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-24 min-w-[84px] px-2 py-1.5 border border-slate-300 rounded-lg text-center font-bold" /></td>
                             <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-28 min-w-[96px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
@@ -2867,6 +3027,12 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                       </tbody>
                     </table>
                   ` : `<div class="py-8 text-center text-xs text-slate-400 border-2 border-dashed rounded-xl">Upload a PDF/Photo bill above, click Test Sample Bill, or add an item row manually.</div>`}
+                  <datalist id="pur-prod-datalist">${(biz.products || []).map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('')}</datalist>
+                </div>
+                <div>
+                  <button type="button" id="pur-add-blank-row-btn" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border-2 border-dashed border-blue-300 text-blue-800 text-xs sm:text-sm font-bold transition">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i> + Add Next Item Row
+                  </button>
                 </div>
 
                 <div class="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-slate-200">
@@ -3009,16 +3175,66 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           document.getElementById('pur-date').addEventListener('change', e => { purchaseForm.date = e.target.value; });
           document.getElementById('pur-tax-type').addEventListener('change', e => { purchaseForm.taxType = e.target.value; renderPurchase(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pur-payment').addEventListener('change', e => { purchaseForm.paymentStatus = e.target.value; });
-          document.getElementById('pur-add-blank-row-btn').addEventListener('click', () => {
-            purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', hsn: '0000', qty: 1, rate: 0, gst: 0, esp: 0 });
-            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          const addPurchaseRowAndFocus = () => {
+            purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, rate: 0, gst: 5, esp: 0, priceTiers: [] });
+            renderPurchase(el, biz, { idx: purchaseCart.length - 1, field: 'name' });
+            if (window.lucide) lucide.createIcons();
+          };
+
+          document.getElementById('pur-add-blank-row-btn').addEventListener('click', addPurchaseRowAndFocus);
+
+          el.querySelectorAll('[data-pur-idx]').forEach(inp => {
+            const idx = Number(inp.dataset.purIdx), f = inp.dataset.field;
+            const applyChange = (val) => {
+              purchaseCart[idx][f] = (f === 'name' || f === 'hsn' || f === 'barcode') ? val : (Number(val) || 0);
+              if (f === 'name') {
+                const match = (biz.products || []).find(p => p.name.toLowerCase() === String(val || '').trim().toLowerCase());
+                if (match) {
+                  purchaseCart[idx].productId = match.id;
+                  purchaseCart[idx].isNewProduct = false;
+                  purchaseCart[idx].hsn = match.hsn || '0000';
+                  purchaseCart[idx].barcode = match.barcode || '';
+                  purchaseCart[idx].gst = match.gst || 0;
+                  if (!purchaseCart[idx].rate) purchaseCart[idx].rate = match.purchaseRate || 0;
+                  if (!purchaseCart[idx].esp) purchaseCart[idx].esp = match.saleRate || 0;
+                }
+              }
+            };
+
+            inp.addEventListener('change', e => {
+              applyChange(e.target.value);
+              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+            });
+
+            inp.addEventListener('keydown', e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                applyChange(inp.value);
+                if (f === 'name') {
+                  renderPurchase(el, biz, { idx, field: 'qty' });
+                } else if (f === 'qty') {
+                  renderPurchase(el, biz, { idx, field: 'rate' });
+                } else if (f === 'rate') {
+                  renderPurchase(el, biz, { idx, field: 'esp' });
+                } else if (f === 'gst') {
+                  renderPurchase(el, biz, { idx, field: 'esp' });
+                } else if (f === 'esp') {
+                  if (idx === purchaseCart.length - 1) addPurchaseRowAndFocus();
+                  else renderPurchase(el, biz, { idx: idx + 1, field: 'name' });
+                } else {
+                  renderPurchase(el, biz, { idx, field: 'qty' });
+                }
+                if (window.lucide) lucide.createIcons();
+              }
+            });
           });
 
-          el.querySelectorAll('[data-pur-idx]').forEach(inp => inp.addEventListener('change', e => {
-            const idx = Number(inp.dataset.purIdx), f = inp.dataset.field;
-            purchaseCart[idx][f] = (f === 'name' || f === 'hsn' || f === 'barcode') ? e.target.value : (Number(e.target.value) || 0);
-            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-          }));
+          if (focusTarget) {
+            setTimeout(() => {
+              const targetInp = el.querySelector(`[data-pur-idx="${focusTarget.idx}"][data-field="${focusTarget.field}"]`);
+              if (targetInp) { targetInp.focus(); if (targetInp.select) targetInp.select(); }
+            }, 20);
+          }
           const impPoSel = document.getElementById('pur-import-po-sel');
           if (impPoSel) impPoSel.addEventListener('change', e => {
             const po = (biz.purchaseOrders || []).find(x => x.id === e.target.value);
