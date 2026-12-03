@@ -506,7 +506,54 @@ create policy "Allow public access to erp_store"
         'Share (WhatsApp / App)': 'ഷെയർ (WhatsApp / ആപ്പ്)',
         'Save as PDF': 'PDF ആയി സേവ്',
         'Save as JPG': 'JPG ആയി സേവ്',
-        'Save as PNG': 'PNG ആയി സേവ്'
+        'Save as PNG': 'PNG ആയി സേവ്',
+        'Home (Quick Entry)': 'ഹോം (ക്വിക്ക് എൻട്രി)',
+        'Sales / New Bill': 'സെയിൽസ് / പുതിയ ബിൽ',
+        'Product Master': 'പ്രോഡക്റ്റ് മാസ്റ്റർ',
+        'Orders & Quotations': 'ഓർഡറുകൾ & ക്വട്ടേഷൻ',
+        'Returns (Sales / Pur)': 'റിട്ടേൺസ് (സെയിൽസ് / പർച്ചേസ്)',
+        'Counter Management': 'കൗണ്ടർ മാനേജ്മെന്റ്',
+        'Customer & Suppliers': 'കസ്റ്റമർ & സപ്ലയേഴ്സ്',
+        'Ledger Master': 'ലെഡ്ജർ മാസ്റ്റർ',
+        'Ledger View': 'ലെഡ്ജർ വ്യൂ',
+        'Business Reports': 'ബിസിനസ് റിപ്പോർട്ടുകൾ',
+        'GST Filings (GSTR)': 'ജി.എസ്.ടി ഫയലിംഗ് (GSTR)',
+        'Staff & Permissions': 'സ്റ്റാഫ് & പെർമിഷൻസ്',
+        'Settings': 'സെറ്റിംഗ്സ്',
+        'Store Settings': 'സ്റ്റോർ സെറ്റിംഗ്സ്',
+        'Backup & Restore': 'ബാക്കപ്പ് & റീസ്റ്റോർ',
+        'Quotations / Estimates': 'ക്വട്ടേഷൻ / എസ്റ്റിമേറ്റ്',
+        'Sales Orders': 'സെയിൽസ് ഓർഡറുകൾ',
+        'Purchase Orders': 'പർച്ചേസ് ഓർഡറുകൾ',
+        'Sales Return (Credit Note)': 'സെയിൽസ് റിട്ടേൺ (ക്രെഡിറ്റ് നോട്ട്)',
+        'Purchase Return (Debit Note)': 'പർച്ചേസ് റിട്ടേൺ (ഡെബിറ്റ് നോട്ട്)',
+        'Daily Expense': 'ദൈനംദിന ചെലവ്',
+        'Petty Cash': 'പെറ്റി ക്യാഷ്',
+        'GST Bill Expense': 'GST ബിൽ ചെലവ്',
+        'Bill-wise': 'ബിൽ അനുസരിച്ച്',
+        'Daily Summary': 'ദൈനംദിന സംഗ്രഹം',
+        'Monthly Summary': 'മാസാന്ത സംഗ്രഹം',
+        'Item-wise Profit': 'ഐറ്റം തിരിച്ചുള്ള ലാഭം',
+        'Day Book': 'ഡേ ബുക്ക്',
+        'Cash Book': 'ക്യാഷ് ബുക്ക്',
+        'Profit & Loss': 'ലാഭനഷ്ട കണക്ക് (P&L)',
+        'HSN Summary': 'HSN സംഗ്രഹം',
+        'Supplier View': 'സപ്ലയർ വിവരം',
+        'Customer View': 'കസ്റ്റമർ വിവരം',
+        'Account Heads': 'അക്കൗണ്ട് ഹെഡുകൾ',
+        'All Entries': 'എല്ലാ എൻട്രികളും',
+        'Walk-in Customer': 'വോക്ക്-ഇൻ കസ്റ്റമർ',
+        'Cash': 'ക്യാഷ്',
+        'Credit': 'ക്രെഡിറ്റ്',
+        'Partial': 'പകുതി / സ്പ്ലിറ്റ്',
+        'Add Product': 'പുതിയ ഐറ്റം ചേർക്കുക',
+        'Import PO': 'PO ഇംപോർട്ട്',
+        'AI Key': 'AI കീ',
+        'View Extracted Text': 'വായിച്ചെടുത്ത ടെക്സ്റ്റ് കാണുക',
+        '✂ Crop / Rotate': '✂ ക്രോപ്പ് / തിരിക്കുക',
+        'Download Backup (JSON)': 'ബാക്കപ്പ് ഡൗൺലോഡ് (JSON)',
+        'Restore from Backup': 'ബാക്കപ്പ് റീസ്റ്റോർ ചെയ്യുക',
+        'Save Settings': 'സെറ്റിംഗ്സ് സേവ് ചെയ്യുക'
       };
 
       const ML_PLACEHOLDERS = {
@@ -556,6 +603,12 @@ create policy "Allow public access to erp_store"
         return null;
       }
 
+      // Automatic reverse map (Malayalam -> English) so switching back to English NEVER leaves stray Malayalam text!
+      const EN_FROM_ML = {};
+      Object.keys(ML_UI_EXACT).forEach(en => { if (!EN_FROM_ML[ML_UI_EXACT[en]]) EN_FROM_ML[ML_UI_EXACT[en]] = en; });
+      const EN_PH_FROM_ML = {};
+      Object.keys(ML_PLACEHOLDERS).forEach(en => { EN_PH_FROM_ML[ML_PLACEHOLDERS[en]] = en; });
+
       let _mlApplying = false;
       function applyAppLanguageToDOM(root = document.body) {
         if (!root || _mlApplying) return;
@@ -578,9 +631,19 @@ create policy "Allow public access to erp_store"
                 const trail = orig.match(/\s*$/)[0];
                 node.nodeValue = lead + ml + trail;
               }
-            } else if (node._origEn != null) {
-              node.nodeValue = node._origEn;
-              delete node._origEn;
+            } else {
+              if (node._origEn != null) {
+                node.nodeValue = node._origEn;
+                delete node._origEn;
+              } else {
+                const cur = String(node.nodeValue || '');
+                const tr = cur.trim();
+                if (tr && EN_FROM_ML[tr]) {
+                  const lead = cur.match(/^\s*/)[0];
+                  const trail = cur.match(/\s*$/)[0];
+                  node.nodeValue = lead + EN_FROM_ML[tr] + trail;
+                }
+              }
             }
           }
           root.querySelectorAll('input[placeholder], textarea[placeholder]').forEach(inp => {
@@ -590,9 +653,14 @@ create policy "Allow public access to erp_store"
                 if (!inp.dataset.origPh) inp.dataset.origPh = ph;
                 inp.setAttribute('placeholder', ML_PLACEHOLDERS[ph]);
               }
-            } else if (inp.dataset.origPh) {
-              inp.setAttribute('placeholder', inp.dataset.origPh);
-              delete inp.dataset.origPh;
+            } else {
+              if (inp.dataset.origPh) {
+                inp.setAttribute('placeholder', inp.dataset.origPh);
+                delete inp.dataset.origPh;
+              } else {
+                const curPh = inp.getAttribute('placeholder');
+                if (curPh && EN_PH_FROM_ML[curPh]) inp.setAttribute('placeholder', EN_PH_FROM_ML[curPh]);
+              }
             }
           });
         } finally {
@@ -3288,6 +3356,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             appLang = appLang === 'ml' ? 'en' : 'ml';
             localStorage.setItem('fb_erp_lang', appLang);
             renderRoot();
+            applyAppLanguageToDOM(document.body);
           };
         }
         const gstinPill = document.getElementById('header-gstin-pill');
