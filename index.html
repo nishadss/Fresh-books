@@ -261,6 +261,359 @@ create policy "Allow public access to erp_store"
       };
       function trNav(id, fallback) { return appLang === 'ml' && ML_LABELS[id] ? ML_LABELS[id] : fallback; }
 
+      // ================= FULL-APP MALAYALAM LIVE DOM TRANSLATOR =================
+      const ML_UI_EXACT = {
+        // Global / Header / Sidebar / Login
+        'FreshBooks Supermarket ERP': 'ഫ്രഷ്ബുക്സ് സൂപ്പർമാർക്കറ്റ് ERP',
+        'Sign in as Super Admin, Business Owner, or Staff': 'സൂപ്പർ അഡ്മിൻ, ഉടമ, അല്ലെങ്കിൽ സ്റ്റാഫ് ആയി ലോഗിൻ ചെയ്യുക',
+        'Local Device Mode': 'ലോക്കൽ ഡിവൈസ് മോഡ്',
+        'Login ID / Username': 'ലോഗിൻ ഐഡി / യൂസർനെയിം',
+        'Password': 'പാസ്‌വേഡ്',
+        'Sign In': 'ലോഗിൻ ചെയ്യുക',
+        'Billing & Accounts': 'ബില്ലിംഗ് & അക്കൗണ്ട്സ്',
+        'Home (Quick Entry)': 'ഹോം (ക്വിക്ക് എൻട്രി)',
+        'Home': 'ഹോം',
+        '+ New Bill': '+ പുതിയ ബിൽ',
+        'New Bill': 'പുതിയ ബിൽ',
+        'Local': 'ലോക്കൽ',
+        'Cloud Synced': 'ക്ലൗഡ് സിങ്ക്',
+        'Logout': 'ലോഗൗട്ട്',
+        'Change Password': 'പാസ്‌വേഡ് മാറ്റുക',
+        'Back to Home': 'ഹോമിലേക്ക് മടങ്ങുക',
+
+        // Home Hub Cards
+        'Select a module below to record bills, stock, expenses, or close your daily counter.': 'ബില്ലുകൾ, സ്റ്റോക്ക്, ചെലവുകൾ, കൗണ്ടർ ക്ലോസിങ് എന്നിവ രേഖപ്പെടുത്താൻ താഴെ നിന്ന് തിരഞ്ഞെടുക്കുക.',
+        'Sales / New Bill Entry': 'സെയിൽസ് / പുതിയ ബിൽ എൻട്രി',
+        'Create customer GST bills (CGST/SGST or IGST) & print receipts': 'കസ്റ്റമർ GST ബില്ലുകൾ (CGST/SGST അല്ലെങ്കിൽ IGST) തയ്യാറാക്കി പ്രിന്റ് ചെയ്യുക',
+        'Open Sales Billing': 'സെയിൽസ് ബില്ലിംഗ് തുറക്കുക',
+        'Start billing': 'ബില്ലിംഗ് തുടങ്ങുക',
+        'Purchase Entry': 'പർച്ചേസ് എൻട്രി',
+        'Upload a supplier bill to auto-read items & GST, or enter manually': 'സപ്ലയർ ബിൽ അപ്‌ലോഡ് ചെയ്ത് ഓട്ടോ-റീഡ് ചെയ്യുകയോ മാനുവലായി ചേർക്കുകയോ ചെയ്യുക',
+        'Add / Scan Purchase': 'പർച്ചേസ് ചേർക്കുക / സ്കാൻ',
+        'Auto-read bill supported': 'ഓട്ടോ-റീഡ് ബിൽ സൗകര്യം',
+        'Stock Entry': 'സ്റ്റോക്ക് എൻട്രി',
+        'Add new supermarket products, HSN codes, GST slabs & opening stock': 'പുതിയ ഉൽപ്പന്നങ്ങൾ, HSN, GST സ്ലാബ്, സ്റ്റോക്ക് എന്നിവ ചേർക്കുക',
+        'Add / Manage Stock': 'സ്റ്റോക്ക് ചേർക്കുക / നിയന്ത്രിക്കുക',
+        'Add your first item': 'ആദ്യ ഐറ്റം ചേർക്കുക',
+        'Payment & Receipt': 'പേയ്മെന്റ് & റെസീപ്റ്റ്',
+        'Record cash/UPI payments, customer receipts & personal ledger': 'ക്യാഷ്/UPI പേയ്മെന്റുകൾ, കസ്റ്റമർ വരവുകൾ, ലെഡ്ജർ എന്നിവ രേഖപ്പെടുത്തുക',
+        'Record Entry': 'എൻട്രി ചേർക്കുക',
+        'Business & Personal': 'ബിസിനസ് & പേഴ്സണൽ',
+        'Item Details': 'ഐറ്റം ഡീറ്റെയിൽസ്',
+        'Search any product to check supplier, landing cost, purchases & total sold': 'സപ്ലയർ, ലാൻഡിംഗ് കോസ്റ്റ്, പർച്ചേസ് & സെയിൽസ് ഹിസ്റ്ററി പരിശോധിക്കുക',
+        'Check Item History': 'ഐറ്റം ഹിസ്റ്ററി കാണുക',
+        'Product Lookup': 'പ്രോഡക്റ്റ് തിരയുക',
+        'Expenses': 'ചെലവുകൾ (എക്സ്പെൻസ്)',
+        'Enter Daily Expenses, Petty Cash & GST Bill Expenses (with Input Tax)': 'ദൈനംദിന ചെലവുകൾ, പെറ്റി ക്യാഷ്, GST ബിൽ ചെലവുകൾ എന്നിവ രേഖപ്പെടുത്തുക',
+        'Add Expense': 'ചെലവ് ചേർക്കുക',
+        'Daily / Petty / GST': 'ഡെയിലി / പെറ്റി / GST',
+
+        // Smart Alerts
+        'Open Stock / Purchase →': 'സ്റ്റോക്ക് / പർച്ചേസ് തുറക്കുക →',
+        'Collect Receipt →': 'വരവ് രേഖപ്പെടുത്തുക →',
+        'Pay Supplier →': 'സപ്ലയർക്ക് പണം നൽകുക →',
+
+        // Sales POS
+        'New GST Bill (POS)': 'പുതിയ GST ബിൽ (POS)',
+        'Saved Sales Bills': 'സേവ് ചെയ്ത സെയിൽസ് ബില്ലുകൾ',
+        'Customer Name': 'കസ്റ്റമർ പേര്',
+        'Customer Phone / GSTIN': 'കസ്റ്റമർ ഫോൺ / GSTIN',
+        'Bill Date': 'ബിൽ തീയതി',
+        'Payment Mode': 'പേയ്മെന്റ് രീതി',
+        'Tax Type': 'ടാക്സ് രീതി',
+        'Price Mode': 'വില രീതി',
+        'Exclusive': 'എക്സ്ക്ലൂസീവ് (GST പുറമെ)',
+        'Inclusive': 'ഇൻക്ലൂസീവ് (GST ഉൾപ്പെടെ)',
+        'Item Name': 'ഐറ്റത്തിന്റെ പേര്',
+        'Item / Barcode': 'ഐറ്റം / ബാർകോഡ്',
+        'Qty': 'ക്വാണ്ടിറ്റി',
+        'Quantity': 'ക്വാണ്ടിറ്റി',
+        'Rate': 'റേറ്റ്',
+        'Price': 'വില',
+        'Disc %': 'ഡിസ്കൗണ്ട് %',
+        'GST %': 'GST %',
+        'GST%': 'GST %',
+        'Total': 'ആകെ തുക',
+        'Amount': 'തുക',
+        'Taxable Value': 'ടാക്സബിൾ തുക',
+        'Extra Bill Discount': 'അധിക ബിൽ ഡിസ്കൗണ്ട്',
+        'Net Payable': 'ആകെ നൽകേണ്ട തുക',
+        'Grand Total': 'ആകെ തുക',
+        '+ Add Next Item Row': '+ അടുത്ത ഐറ്റം ചേർക്കുക',
+        'Clear': 'ക്ലിയർ ചെയ്യുക',
+        'Generate & Save GST Bill': 'GST ബിൽ സേവ് ചെയ്യുക',
+        'Update Sales Bill': 'സെയിൽസ് ബിൽ അപ്‌ഡേറ്റ് ചെയ്യുക',
+        'Rules': 'നിയമങ്ങൾ',
+        'Sales Billing Rules': 'സെയിൽസ് ബില്ലിംഗ് നിയമങ്ങൾ',
+        'Block Post-Date Sales Bills': 'ഭാവി തീയതിയിലുള്ള സെയിൽസ് ബിൽ തടയുക',
+        'Print / Save': 'പ്രിന്റ് / സേവ്',
+        'Edit': 'എഡിറ്റ്',
+        'Delete': 'ഡിലീറ്റ്',
+        'Del': 'ഡിലീറ്റ്',
+        'Cancel': 'റദ്ദാക്കുക',
+        'Close': 'അടയ്ക്കുക',
+        'Save': 'സേവ് ചെയ്യുക',
+        'Save Changes': 'മാറ്റങ്ങൾ സേവ് ചെയ്യുക',
+        'Actions': 'നടപടികൾ',
+
+        // Purchase Entry
+        'New Purchase Entry': 'പുതിയ പർച്ചേസ് എൻട്രി',
+        'Saved Purchases': 'സേവ് ചെയ്ത പർച്ചേസുകൾ',
+        'Upload PDF / Photo': 'PDF / ഫോട്ടോ അപ്‌ലോഡ്',
+        'Camera Scan': 'ക്യാമറ സ്കാൻ',
+        'Paste Text': 'ടെക്സ്റ്റ് പേസ്റ്റ്',
+        'Test Sample Bill': 'സാമ്പിൾ ബിൽ ടെസ്റ്റ്',
+        'Party / Supplier Name': 'സപ്ലയർ / പാർട്ടി പേര്',
+        'Supplier GSTIN': 'സപ്ലയർ GSTIN',
+        'Supplier Address': 'സപ്ലയർ വിലാസം',
+        'Invoice No': 'ഇൻവോയ്സ് നമ്പർ',
+        'Invoice No.': 'ഇൻവോയ്സ് നമ്പർ',
+        'Payment Status': 'പേയ്മെന്റ് നില',
+        'Buy Rate': 'വാങ്ങിയ വില',
+        'Buy Rate ₹': 'വാങ്ങിയ വില ₹',
+        'MRP ₹': 'MRP ₹',
+        'Landing / Pc': 'ലാൻഡിംഗ് വില',
+        'ESP (Sale ₹)': 'വില്പന വില (ESP ₹)',
+        'Input GST (ITC)': 'ഇൻപുട്ട് GST (ITC)',
+        'Net Purchase Bill': 'ആകെ പർച്ചേസ് തുക',
+        'Confirm & Final Save': 'കൺഫേം & സേവ് ചെയ്യുക',
+        'Confirm & Update Purchase': 'പർച്ചേസ് അപ്‌ഡേറ്റ് ചെയ്യുക',
+        'Go Back & Edit': 'തിരികെ പോയി എഡിറ്റ് ചെയ്യുക',
+        'Confirm & Save to Stock': 'കൺഫേം ചെയ്ത് സ്റ്റോക്കിൽ ചേർക്കുക',
+        'Row Total (incl. GST)': 'വരി തുക (GST ഉൾപ്പെടെ)',
+
+        // Counter Management (Opening & Closing)
+        'Counter Management — Opening & Cash Closing': 'കൗണ്ടർ മാനേജ്മെന്റ് — ഓപ്പണിങ് & ക്യാഷ് ക്ലോസിങ്',
+        'Count cash denominations, reconcile UPI app totals, and review today\'s credit, expenses & purchases.': 'നോട്ടുകൾ എണ്ണി ക്യാഷ് & UPI ടാലി ചെയ്യുകയും ഇന്നത്തെ ക്രെഡിറ്റ്, ചെലവുകൾ, പർച്ചേസ് എന്നിവ പരിശോധിക്കുകയും ചെയ്യുക.',
+        'Print / Save PDF': 'പ്രിന്റ് / PDF സേവ്',
+        'Save Day Closing': 'ക്ലോസിങ് സേവ് ചെയ്യുക',
+        'Save Opening': 'ഓപ്പണിങ് സേവ്',
+        'Cash Denomination Counter': 'ക്യാഷ് നോട്ട് കൗണ്ടർ',
+        'Opening Cash ₹:': 'ഓപ്പണിങ് ക്യാഷ് ₹:',
+        'Denomination': 'നോട്ടിന്റെ മൂല്യം',
+        'No. of Notes': 'നോട്ടുകളുടെ എണ്ണം',
+        'Amount (₹)': 'തുക (₹)',
+        '₹500 Notes': '₹500 നോട്ടുകൾ',
+        '₹200 Notes': '₹200 നോട്ടുകൾ',
+        '₹100 Notes': '₹100 നോട്ടുകൾ',
+        '₹50 Notes': '₹50 നോട്ടുകൾ',
+        '₹20 Notes': '₹20 നോട്ടുകൾ',
+        '₹10 Notes': '₹10 നോട്ടുകൾ',
+        'Coins / Loose Cash (₹)': 'നാണയങ്ങൾ / ചില്ലറ (₹)',
+        'Actual Cash Counted in Counter': 'കൗണ്ടറിൽ എണ്ണിയ ആകെ ക്യാഷ്',
+        'Cash Drawer Tally': 'ക്യാഷ് ബോക്സ് ടാലി',
+        'Opening Cash': 'ഓപ്പണിങ് ക്യാഷ്',
+        '(+) Cash Sales + Credit Receipts': '(+) ക്യാഷ് സെയിൽസ് + ക്രെഡിറ്റ് വരവ്',
+        '(-) Cash Purchases + Expenses + Sup Pay': '(-) ക്യാഷ് പർച്ചേസ് + ചെലവ് + സപ്ലയർ പേയ്മെന്റ്',
+        'System Expected Cash': 'സിസ്റ്റം പ്രകാരമുള്ള ക്യാഷ്',
+        'Actual Counted Cash': 'കയ്യിലുള്ള യഥാർത്ഥ ക്യാഷ്',
+        'Cash Settled / Handed Over (₹):': 'സെറ്റിൽ ചെയ്ത / കൈമാറിയ ക്യാഷ് (₹):',
+        'Remaining Float for Tomorrow': 'നാളത്തേക്ക് ബാക്കിയുള്ള ക്യാഷ്',
+        'UPI App Reconciliation (GPay / PhonePe)': 'UPI ആപ്പ് ടാലി (GPay / PhonePe)',
+        'System UPI (Sales + Receipts)': 'സിസ്റ്റം UPI (സെയിൽസ് + വരവ്)',
+        'Actual Amount Received in UPI App (₹)': 'UPI ആപ്പിൽ ലഭിച്ച യഥാർത്ഥ തുക (₹)',
+        'Closing Remarks / Notes': 'ക്ലോസിങ് കുറിപ്പുകൾ',
+        'Saved Daily Closing History': 'സേവ് ചെയ്ത ക്ലോസിങ് ഹിസ്റ്ററി',
+        'Expected Cash Balance': 'പ്രതീക്ഷിക്കുന്ന ക്യാഷ് ബാലൻസ്',
+        'Total Credit Sales': 'ആകെ ക്രെഡിറ്റ് സെയിൽസ്',
+
+        // Stock Entry, Correction & Physical Stock
+        'Quick Stock Entry': 'ക്വിക്ക് സ്റ്റോക്ക് എൻട്രി',
+        'Stock Correction (+/- & Set Qty)': 'സ്റ്റോക്ക് കറക്ഷൻ (+/- & കൃത്യമായ എണ്ണം)',
+        'Physical Stock Entry (Bulk Audit)': 'ഫിസിക്കൽ സ്റ്റോക്ക് എൻട്രി (ബൾക്ക് ഓഡിറ്റ്)',
+        'Product Name *': 'പ്രോഡക്റ്റ് പേര് *',
+        'Sale Rate *': 'വില്പന വില *',
+        'Opening Stock *': 'ഓപ്പണിങ് സ്റ്റോക്ക് *',
+        'Min Stock Alert': 'മിനിമം സ്റ്റോക്ക് അലേർട്ട്',
+        'Barcode(s)': 'ബാർകോഡ്',
+        '+ Add / Save Stock Item': '+ സ്റ്റോക്ക് ഐറ്റം ചേർക്കുക',
+        'Stock Correction': 'സ്റ്റോക്ക് കറക്ഷൻ',
+        'Select Product *': 'പ്രോഡക്റ്റ് തിരഞ്ഞെടുക്കുക *',
+        'Correction Mode *': 'തിരുത്തൽ രീതി *',
+        'Set Exact Qty (Overwrite Stock)': 'കൃത്യമായ എണ്ണം സെറ്റ് ചെയ്യുക',
+        'Add Stock (+)': 'സ്റ്റോക്ക് കൂട്ടുക (+)',
+        'Reduce Stock (-)': 'സ്റ്റോക്ക് കുറയ്ക്കുക (-)',
+        'Reason': 'കാരണം',
+        'Apply Stock Correction': 'സ്റ്റോക്ക് തിരുത്തൽ സേവ് ചെയ്യുക',
+        'Apply All Physical Counts': 'എല്ലാ ഫിസിക്കൽ സ്റ്റോക്കും അപ്‌ഡേറ്റ് ചെയ്യുക',
+        'System Stock': 'സിസ്റ്റം സ്റ്റോക്ക്',
+        'Physical Count': 'ഫിസിക്കൽ എണ്ണം',
+        'Variance (+/-)': 'വ്യത്യാസം (+/-)',
+        'Value Diff (₹)': 'മൂല്യ വ്യത്യാസം (₹)',
+        'Product': 'പ്രോഡക്റ്റ്',
+        'Stock / Min': 'സ്റ്റോക്ക് / മിനിമം',
+        'Current Stock': 'നിലവിലെ സ്റ്റോക്ക്',
+
+        // Payment & Receipt / Customer & Suppliers / Ledger
+        'Payment (Money Out)': 'പേയ്മെന്റ് (പണം കൊടുത്തു)',
+        'Receipt (Money In)': 'റെസീപ്റ്റ് (പണം വരവ്)',
+        'Record Payment': 'പേയ്മെന്റ് സേവ് ചെയ്യുക',
+        'Record Receipt': 'വരവ് സേവ് ചെയ്യുക',
+        'Block Post-Date Payments': 'ഭാവി തീയതി പേയ്മെന്റ് തടയുക',
+        'Block Post-Date Receipts': 'ഭാവി തീയതി റെസീപ്റ്റ് തടയുക',
+        'Date': 'തീയതി',
+        'Book': 'ബുക്ക്',
+        'Account / Mode': 'അക്കൗണ്ട് / രീതി',
+        'Category': 'വിഭാഗം (കാറ്റഗറി)',
+        'Narration': 'കുറിപ്പ്',
+        'Customers': 'കസ്റ്റമേഴ്സ്',
+        'Suppliers': 'സപ്ലയേഴ്സ്',
+        '+ Pay Supplier Now': '+ സപ്ലയർക്ക് പണം നൽകുക',
+        '+ Collect Receipt Now': '+ വരവ് രേഖപ്പെടുത്തുക',
+        '+ New Purchase': '+ പുതിയ പർച്ചേസ്',
+        '+ New Sale Bill': '+ പുതിയ സെയിൽസ് ബിൽ',
+        'Total Billed': 'ആകെ ബിൽ തുക',
+        'Total Paid': 'ആകെ നൽകിയത്',
+        'Total Received': 'ആകെ ലഭിച്ചത്',
+        'Pending Balance': 'ബാക്കി തുക',
+        'Last Bill': 'അവസാന ബിൽ',
+        '+ Create Customer / Supplier': '+ പുതിയ കസ്റ്റമർ / സപ്ലയർ',
+        '+ Create Account Head': '+ പുതിയ അക്കൗണ്ട് ഹെഡ്',
+        '⚙ Credit Limit / Days': '⚙ ക്രെഡിറ്റ് ലിമിറ്റ് / ദിവസം',
+        '🛡 Admin Settings': '🛡 അഡ്മിൻ സെറ്റിംഗ്സ്',
+        'Export / Save As': 'എക്സ്പോർട്ട് / സേവ്',
+
+        // Reports & GST Filings
+        'Sales Reports': 'സെയിൽസ് റിപ്പോർട്ടുകൾ',
+        'Purchase Reports': 'പർച്ചേസ് റിപ്പോർട്ടുകൾ',
+        'GST & HSN (3B)': 'GST & HSN (3B)',
+        'Books & P&L': 'ബുക്കുകൾ & ലാഭനഷ്ടം',
+        'Stock Value': 'സ്റ്റോക്ക് മൂല്യം',
+        'Stock Movement': 'സ്റ്റോക്ക് മൂവ്മെന്റ്',
+        'GST Slab & Category': 'GST സ്ലാബ് & കാറ്റഗറി',
+        'Voucher Report': 'വൗച്ചർ റിപ്പോർട്ട്',
+        'User & Time Report': 'യൂസർ & ടൈം റിപ്പോർട്ട്',
+        'Bill Edit History': 'ബിൽ എഡിറ്റ് ഹിസ്റ്ററി',
+        'GSTR-3B Summary': 'GSTR-3B സംഗ്രഹം',
+        'GSTR-1 (Outward Sales)': 'GSTR-1 (സെയിൽസ്)',
+        'GSTR-2A / 2B (Purchase ITC)': 'GSTR-2A / 2B (പർച്ചേസ് ITC)',
+        'Export / Print': 'എക്സ്പോർട്ട് / പ്രിന്റ്',
+        'Fast Moving': 'വേഗത്തിൽ വിൽക്കുന്നവ',
+        'Slow Moving': 'കുറച്ചു വിൽക്കുന്നവ',
+        'Non-Moving': 'വിൽക്കാത്തവ (Dead Stock)',
+        'Info': 'വിവരം',
+
+        // Users & Permissions
+        'Add Staff Login': 'പുതിയ സ്റ്റാഫ് ലോഗിൻ',
+        'Sales Module': 'സെയിൽസ് വിഭാഗം',
+        'Purchase & Stock': 'പർച്ചേസ് & സ്റ്റോക്ക്',
+        'Accounts, Counter & Parties': 'അക്കൗണ്ട്സ്, കൗണ്ടർ & പാർട്ടികൾ',
+        'Reports, GST & Admin': 'റിപ്പോർട്ടുകൾ, GST & അഡ്മിൻ',
+
+        // Doc Export Bar
+        'Print or Save to Device As:': 'പ്രിന്റ് / ഷെയർ / സേവ് ചെയ്യുക:',
+        'Print / Printer': 'പ്രിന്റ് ചെയ്യുക',
+        'Share (WhatsApp / App)': 'ഷെയർ (WhatsApp / ആപ്പ്)',
+        'Save as PDF': 'PDF ആയി സേവ്',
+        'Save as JPG': 'JPG ആയി സേവ്',
+        'Save as PNG': 'PNG ആയി സേവ്'
+      };
+
+      const ML_PLACEHOLDERS = {
+        'Enter your Login ID': 'ലോഗിൻ ഐഡി നൽകുക',
+        'Enter password': 'പാസ്‌വേഡ് നൽകുക',
+        'Search item / barcode...': 'ഐറ്റം / ബാർകോഡ് തിരയുക...',
+        'Search party...': 'പാർട്ടിയെ തിരയുക...',
+        'Filter items...': 'ഐറ്റം ഫിൽട്ടർ ചെയ്യുക...',
+        'Type to search supplier...': 'സപ്ലയറെ തിരയാൻ ടൈപ്പ് ചെയ്യുക...',
+        'Type to search customer...': 'കസ്റ്റമറെ തിരയാൻ ടൈപ്പ് ചെയ്യുക...',
+        'Item Name': 'ഐറ്റത്തിന്റെ പേര്',
+        'Barcode(s)': 'ബാർകോഡ്',
+        'Enter Qty': 'ക്വാണ്ടിറ്റി നൽകുക',
+        'Enter GPay / PhonePe total': 'GPay / PhonePe ആകെ തുക നൽകുക',
+        'Optional shift note or shortage reason': 'കുറിപ്പുകൾ ഉണ്ടെങ്കിൽ എഴുതുക'
+      };
+
+      const ML_WORD_MAP = [
+        [/^Total Sales \((\d+)\)$/, 'ആകെ സെയിൽസ് ($1)'],
+        [/^Total Purchases \((\d+)\)$/, 'ആകെ പർച്ചേസ് ($1)'],
+        [/^Daily Expenses \((\d+)\)$/, 'ദൈനംദിന ചെലവുകൾ ($1)'],
+        [/^Customers \((\d+)\)$/, 'കസ്റ്റമേഴ്സ് ($1)'],
+        [/^Suppliers \((\d+)\)$/, 'സപ്ലയേഴ്സ് ($1)'],
+        [/^Current Stock List \((\d+)\)$/, 'നിലവിലെ സ്റ്റോക്ക് പട്ടിക ($1)'],
+        [/^Smart Store Alerts \((\d+)\)$/, 'സ്റ്റോർ അലേർട്ടുകൾ ($1)'],
+        [/^Low Stock \((\d+) items\)$/, 'കുറഞ്ഞ സ്റ്റോക്ക് ($1 ഐറ്റംസ്)'],
+        [/^Customer Credit Overdue \((\d+)\)$/, 'കസ്റ്റമർ ക്രെഡിറ്റ് കുടിശ്ശിക ($1)'],
+        [/^Supplier Payment Due \((\d+)\)$/, 'സപ്ലയർ പേയ്മെന്റ് ബാക്കി ($1)'],
+        [/^(\d+) bills recorded$/, '$1 ബില്ലുകൾ രേഖപ്പെടുത്തി'],
+        [/^(\d+) purchases$/, '$1 പർച്ചേസുകൾ'],
+        [/^(\d+) items in stock$/, '$1 ഐറ്റംസ് സ്റ്റോക്കിൽ'],
+        [/^(\d+) entries$/, '$1 എൻട്രികൾ'],
+        [/^(\d+) products$/, '$1 ഉൽപ്പന്നങ്ങൾ'],
+        [/^(\d+) expenses$/, '$1 ചെലവുകൾ'],
+        [/^Current Stock: (.+)$/, 'നിലവിലെ സ്റ്റോക്ക്: $1'],
+        [/^Cash Difference \((.+)\)$/, 'ക്യാഷ് വ്യത്യാസം ($1)'],
+        [/^UPI Difference \((.+)\)$/, 'UPI വ്യത്യാസം ($1)']
+      ];
+
+      function translateTextToMl(str) {
+        const trimmed = String(str || '').trim();
+        if (!trimmed || trimmed.length < 2) return null;
+        if (ML_UI_EXACT[trimmed]) return ML_UI_EXACT[trimmed];
+        for (const [rx, rep] of ML_WORD_MAP) {
+          if (rx.test(trimmed)) return trimmed.replace(rx, rep);
+        }
+        return null;
+      }
+
+      let _mlApplying = false;
+      function applyAppLanguageToDOM(root = document.body) {
+        if (!root || _mlApplying) return;
+        _mlApplying = true;
+        try {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+          let node;
+          while ((node = walker.nextNode())) {
+            const parent = node.parentElement;
+            if (!parent) continue;
+            const tag = parent.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'OPTION') continue;
+            if (parent.closest && parent.closest('#invoice-preview-box')) continue;
+            if (appLang === 'ml') {
+              const orig = node.nodeValue;
+              const ml = translateTextToMl(orig);
+              if (ml && ml !== orig.trim()) {
+                if (node._origEn == null) node._origEn = orig;
+                const lead = orig.match(/^\s*/)[0];
+                const trail = orig.match(/\s*$/)[0];
+                node.nodeValue = lead + ml + trail;
+              }
+            } else if (node._origEn != null) {
+              node.nodeValue = node._origEn;
+              delete node._origEn;
+            }
+          }
+          root.querySelectorAll('input[placeholder], textarea[placeholder]').forEach(inp => {
+            if (appLang === 'ml') {
+              const ph = inp.getAttribute('placeholder');
+              if (ph && ML_PLACEHOLDERS[ph]) {
+                if (!inp.dataset.origPh) inp.dataset.origPh = ph;
+                inp.setAttribute('placeholder', ML_PLACEHOLDERS[ph]);
+              }
+            } else if (inp.dataset.origPh) {
+              inp.setAttribute('placeholder', inp.dataset.origPh);
+              delete inp.dataset.origPh;
+            }
+          });
+        } finally {
+          _mlApplying = false;
+        }
+      }
+
+      // Auto-translate dynamically opened modals & re-rendered views whenever Malayalam mode is ON!
+      if (typeof MutationObserver !== 'undefined') {
+        let _mlTimer = null;
+        const _mlObs = new MutationObserver(() => {
+          if (appLang !== 'ml' || _mlApplying) return;
+          clearTimeout(_mlTimer);
+          _mlTimer = setTimeout(() => applyAppLanguageToDOM(document.body), 25);
+        });
+        window.addEventListener('DOMContentLoaded', () => {
+          _mlObs.observe(document.body, { childList: true, subtree: true });
+          applyAppLanguageToDOM(document.body);
+        });
+      }
+
       const MANGLISH_DICT = {
         'jaya': 'ജയ', 'ari': 'അരി', 'rice': 'അരി', 'matta': 'മട്ട', 'ponni': 'പൊന്നി', 'puttupodi': 'പുട്ടുപൊടി',
         'puttu': 'പുട്ട്', 'podi': 'പൊടി', 'maida': 'മൈദ', 'atta': 'ആട്ട', 'rava': 'റവ', 'sugar': 'പഞ്ചസാര',
@@ -5857,7 +6210,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                               <td class="px-4 py-3 text-slate-600">${escapeHtml(l.narration)}</td>
                               <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${escapeHtml(l.account)}</td>
                               <td class="px-4 py-3 text-right font-bold whitespace-nowrap ${isIn ? 'text-emerald-700' : 'text-rose-600'}">${isIn ? '+' : '-'}${fmtINR(l.amount)}</td>
-                              <td class="px-4 py-3 text-right">${hasPerm('editBills') ? `<button data-del-led="${l.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button>` : ''}</td>
+                              <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">${hasPerm('editBills') ? `<button type="button" data-edit-led="${l.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button type="button" data-del-led="${l.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button>` : ''}</td>
                             </tr>`;
                         }).join('')}
                       </tbody>
@@ -6026,10 +6379,80 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           if (c) openPartyStatementModal(c, false);
         }));
 
+        el.querySelectorAll('[data-edit-led]').forEach(btn => btn.addEventListener('click', () => {
+          const entry = (biz.ledger || []).find(x => x.id === btn.dataset.editLed);
+          if (!entry) return;
+          openModal(`Edit ${entry.type} Voucher (${entry.ref || ''})`, `
+            <form id="edit-led-form" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div><label class="block text-xs font-semibold mb-1">Date *</label><input name="date" type="date" required value="${escapeHtml(entry.date || todayISO(0))}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Voucher Type</label><select name="type" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="Payment" ${entry.type === 'Payment' ? 'selected' : ''}>Payment (Money Out)</option><option value="Receipt" ${entry.type === 'Receipt' ? 'selected' : ''}>Receipt (Money In)</option></select></div>
+                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Party Name</label><input name="partyName" value="${escapeHtml(entry.partyName || '')}" placeholder="Supplier / Customer Name" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Account / Mode</label><select name="account" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${['Cash Counter', 'Bank / UPI', 'Cheque', 'Other NEFT/RTGS/Bank', 'Personal Cash'].map(a => `<option value="${a}" ${entry.account === a ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
+                <div><label class="block text-xs font-semibold mb-1">Amount (₹) *</label><input name="amount" type="number" step="0.01" min="0.01" required value="${entry.amount || 0}" class="w-full px-3 py-2 text-sm font-bold border rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Book</label><select name="book" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="Supermarket" ${entry.book === 'Supermarket' ? 'selected' : ''}>Supermarket</option><option value="Personal" ${entry.book === 'Personal' ? 'selected' : ''}>Personal / Owner</option></select></div>
+                <div><label class="block text-xs font-semibold mb-1">Category</label><input name="category" value="${escapeHtml(entry.category || '')}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Narration / Notes</label><input name="narration" value="${escapeHtml(entry.narration || '')}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+              </div>
+              <div class="flex justify-end gap-2 pt-3 border-t">
+                <button type="button" id="cancel-edit-led" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button>
+                <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">Save Changes</button>
+              </div>
+            </form>
+          `, 'max-w-lg');
+          document.getElementById('cancel-edit-led').addEventListener('click', closeModal);
+          document.getElementById('edit-led-form').addEventListener('submit', e => {
+            e.preventDefault(); const fd = new FormData(e.target);
+            entry.date = fd.get('date') || entry.date;
+            entry.type = fd.get('type') || entry.type;
+            entry.partyName = (fd.get('partyName') || '').trim();
+            entry.partyType = entry.partyName ? (entry.type === 'Payment' ? 'supplier' : 'customer') : '';
+            entry.account = fd.get('account') || entry.account;
+            entry.amount = Number(fd.get('amount')) || 0;
+            entry.book = fd.get('book') || 'Supermarket';
+            entry.category = (fd.get('category') || '').trim() || entry.type;
+            entry.narration = (fd.get('narration') || '').trim();
+            savePlatform(biz.id); closeModal();
+            showToast('Voucher updated!', 'success');
+            renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+          });
+        }));
+
         el.querySelectorAll('[data-del-led]').forEach(btn => btn.addEventListener('click', () => {
-          if (!hasPerm('editBills')) return;
-          biz.ledger = biz.ledger.filter(x => x.id !== btn.dataset.delLed);
-          savePlatform(biz.id); showToast('Entry deleted', 'info'); renderRoot();
+          const entry = (biz.ledger || []).find(x => x.id === btn.dataset.delLed);
+          if (!entry) return;
+          openModal('Confirm Delete Voucher', `
+            <div class="space-y-4 text-xs sm:text-sm">
+              <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 space-y-1">
+                <div class="font-extrabold text-rose-700">Are you sure you want to delete this ${escapeHtml(entry.type)} voucher?</div>
+                <div><strong>${escapeHtml(entry.partyName || entry.category || entry.type)}</strong> · ${escapeHtml(entry.date)} · <strong>${fmtINR(entry.amount)}</strong> (${escapeHtml(entry.account || '')})</div>
+              </div>
+              <div id="del-led-step1-bar" class="flex justify-end gap-2">
+                <button type="button" id="cancel-del-led" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold text-slate-700">Cancel</button>
+                <button type="button" id="step1-del-led" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold">Yes, Delete</button>
+              </div>
+              <div id="del-led-step2-box" class="hidden p-3 rounded-xl bg-rose-100/80 border-2 border-rose-400 space-y-2">
+                <div class="font-extrabold text-rose-900 text-xs">Final Confirmation (Double Check):</div>
+                <div class="text-xs text-rose-800">This will permanently remove the voucher and update party &amp; cash balances.</div>
+                <div class="flex justify-end gap-2 pt-1">
+                  <button type="button" id="cancel-del-led2" class="px-3.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold">Cancel</button>
+                  <button type="button" id="confirm-del-led" class="px-4 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold">Confirm Permanent Delete</button>
+                </div>
+              </div>
+            </div>
+          `, 'max-w-md');
+          document.getElementById('cancel-del-led').addEventListener('click', closeModal);
+          document.getElementById('cancel-del-led2').addEventListener('click', closeModal);
+          document.getElementById('step1-del-led').addEventListener('click', () => {
+            document.getElementById('del-led-step1-bar').classList.add('hidden');
+            document.getElementById('del-led-step2-box').classList.remove('hidden');
+          });
+          document.getElementById('confirm-del-led').addEventListener('click', () => {
+            biz.ledger = biz.ledger.filter(x => x.id !== entry.id);
+            savePlatform(biz.id); closeModal();
+            showToast('Voucher deleted', 'info');
+            renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+          });
         }));
 
         const expLedBtn = document.getElementById('export-ledger-csv');
