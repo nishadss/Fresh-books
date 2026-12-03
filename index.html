@@ -305,6 +305,14 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         return d.toISOString().slice(0, 10);
       }
 
+      function nowTimeIST() {
+        return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+      }
+      function getCounterLabel() {
+        return window.innerWidth < 768 ? 'Mobile Counter' : 'Desktop Counter';
+      }
+      const DEFAULT_CATEGORIES = ['Groceries', 'Rice & Grains', 'Oil & Ghee', 'Spices & Masala', 'Snacks & Biscuits', 'Beverages', 'Dairy & Bakery', 'Personal Care', 'Cleaning & Home', 'Vegetables & Fruits', 'Supermarket', 'Other'];
+
       function createEmptyBusiness(opts) {
         const bizId = opts.id || ('biz_' + Date.now() + '_' + Math.floor(Math.random() * 999));
         return {
@@ -930,6 +938,31 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         if (pdfBtn) pdfBtn.addEventListener('click', () => saveElementAsPDF(getBox(), baseFilename));
         if (jpgBtn) jpgBtn.addEventListener('click', () => saveElementAsImage(getBox(), baseFilename, 'jpeg'));
         if (pngBtn) pngBtn.addEventListener('click', () => saveElementAsImage(getBox(), baseFilename, 'png'));
+        const shareBtn = document.getElementById('doc-share-btn');
+        if (shareBtn) shareBtn.addEventListener('click', async () => {
+          const box = getBox();
+          if (!box) return;
+          showToast('Preparing bill image for sharing...', 'info');
+          try {
+            const canvas = await captureElementCanvas(box);
+            const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.92));
+            const file = new File([blob], `${baseFilename}.jpg`, { type: 'image/jpeg' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              await navigator.share({ files: [file], title: baseFilename, text: `Bill copy: ${baseFilename}` });
+              showToast('Shared bill successfully!', 'success');
+              return;
+            }
+            if (navigator.share) {
+              await navigator.share({ title: baseFilename, text: `Bill copy: ${baseFilename}` });
+              return;
+            }
+            // Desktop fallback: download JPG + open WhatsApp Web text share
+            saveElementAsImage(box, baseFilename, 'jpeg');
+            showToast('Direct file share works on Mobile — JPG downloaded so you can attach on WhatsApp', 'info');
+          } catch (err) {
+            if (err && err.name !== 'AbortError') showToast('Share cancelled or not supported on this browser', 'info');
+          }
+        });
       }
 
       const DOC_EXPORT_BAR_HTML = `
@@ -937,6 +970,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Print or Save to Device As:</div>
           <div class="flex flex-wrap gap-2">
             <button type="button" id="doc-print-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print / Printer</button>
+            <button type="button" id="doc-share-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"><i data-lucide="share-2" class="w-3.5 h-3.5"></i> Share (WhatsApp / App)</button>
             <button type="button" id="doc-pdf-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"><i data-lucide="file-text" class="w-3.5 h-3.5"></i> Save as PDF</button>
             <button type="button" id="doc-jpg-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"><i data-lucide="image" class="w-3.5 h-3.5"></i> Save as JPG</button>
             <button type="button" id="doc-png-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"><i data-lucide="image" class="w-3.5 h-3.5"></i> Save as PNG</button>
@@ -4243,9 +4277,11 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             const isEdit = !!posForm.editingId;
             let invoiceNo = isEdit ? posForm.editingInvoiceNo : `${biz.settings.invoicePrefix}${biz.nextInvoiceSeq++}`;
 
+            let oldSaleSnapshot = null;
             if (isEdit) {
               const oldSale = biz.sales.find(s => s.id === posForm.editingId);
               if (oldSale) {
+                oldSaleSnapshot = JSON.parse(JSON.stringify(oldSale));
                 (oldSale.items || []).forEach(it => { const prod = biz.products.find(p => p.id === it.productId); if (prod) prod.stock += (Number(it.qty) || 0); });
                 biz.ledger = biz.ledger.filter(l => l.ref !== oldSale.invoiceNo);
               }
@@ -4253,7 +4289,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
 
             const isGstin = /^[0-9]{2}[A-Z0-9]{10,}$/i.test(posForm.customerPhone.trim());
             const saleRecord = {
-              id: isEdit ? posForm.editingId : ('s_' + Date.now()), invoiceNo, date: posForm.date || todayISO(0),
+              id: isEdit ? posForm.editingId : ('s_' + Date.now()), invoiceNo, date: posForm.date || todayISO(0), createdAtTime: nowTimeIST(), createdBy: getActiveUser().name, counterName: getCounterLabel(),
               customerName: posForm.customerName.trim() || 'Walk-in Customer',
               customerPhone: isGstin ? '' : posForm.customerPhone.trim(),
               customerGstin: isGstin ? posForm.customerPhone.trim().toUpperCase() : '',
@@ -4269,6 +4305,26 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             if (isEdit) {
               const idx = biz.sales.findIndex(s => s.id === posForm.editingId);
               if (idx > -1) biz.sales[idx] = saleRecord; else biz.sales.push(saleRecord);
+              if (oldSaleSnapshot) {
+                if (!Array.isArray(biz.salesEditHistory)) biz.salesEditHistory = [];
+                const diffs = [];
+                if (oldSaleSnapshot.customerName !== saleRecord.customerName) diffs.push(`Customer: ${oldSaleSnapshot.customerName} → ${saleRecord.customerName}`);
+                if (oldSaleSnapshot.paymentMode !== saleRecord.paymentMode) diffs.push(`Payment: ${oldSaleSnapshot.paymentMode} → ${saleRecord.paymentMode}`);
+                if ((oldSaleSnapshot.billDiscount || 0) !== (saleRecord.billDiscount || 0)) diffs.push(`Extra Disc: ${fmtINR(oldSaleSnapshot.billDiscount || 0)} → ${fmtINR(saleRecord.billDiscount || 0)}`);
+                const oldMap = {}; (oldSaleSnapshot.items || []).forEach(x => { oldMap[x.name] = x; });
+                const newMap = {}; (saleRecord.items || []).forEach(x => { newMap[x.name] = x; });
+                Object.keys(newMap).forEach(k => {
+                  if (!oldMap[k]) diffs.push(`Added: ${k} (${newMap[k].qty} × ${fmtINR(newMap[k].rate)})`);
+                  else if (oldMap[k].qty !== newMap[k].qty || oldMap[k].rate !== newMap[k].rate) diffs.push(`Changed ${k}: Qty ${oldMap[k].qty}→${newMap[k].qty}, Rate ${oldMap[k].rate}→${newMap[k].rate}`);
+                });
+                Object.keys(oldMap).forEach(k => { if (!newMap[k]) diffs.push(`Removed: ${k} (Qty ${oldMap[k].qty})`); });
+                biz.salesEditHistory.push({
+                  id: 'seh_' + Date.now(), date: todayISO(0), time: nowTimeIST(), invoiceNo: saleRecord.invoiceNo,
+                  action: 'Edited', editedBy: getActiveUser().name, counterName: getCounterLabel(),
+                  oldTotal: oldSaleSnapshot.grandTotal, newTotal: saleRecord.grandTotal,
+                  changes: diffs.length ? diffs.join(' | ') : 'Bill details updated'
+                });
+              }
             } else {
               biz.sales.push(saleRecord);
             }
@@ -4976,7 +5032,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 id: isEdit ? purchaseForm.editingId : ('pur_' + Date.now()), billNo: purchaseForm.billNo.trim(), date: purchaseForm.date || todayISO(0),
                 supplierName: purchaseForm.supplierName.trim(), supplierGstin: purchaseForm.supplierGstin.trim().toUpperCase(),
                 supplierAddress: purchaseForm.supplierAddress.trim(), taxType: purchaseForm.taxType,
-                paymentStatus: purchaseForm.paymentStatus, createdBy: getActiveUser().name, items: validLines,
+                paymentStatus: purchaseForm.paymentStatus, createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel(), items: validLines,
                 taxableTotal: Number(taxableTotal.toFixed(2)), cgstTotal: Number(cgstTotal.toFixed(2)),
                 sgstTotal: Number(sgstTotal.toFixed(2)), igstTotal: Number(igstTotal.toFixed(2)), grandTotal: Number(grandTotal.toFixed(2))
               };
@@ -5450,11 +5506,15 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               </div>
 
               <form id="ledger-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-                <div class="sm:col-span-2">
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">${isPay ? 'Select Supplier / Party' : 'Select Customer / Party'}</label>
+                <div class="sm:col-span-2 space-y-1.5">
+                  <label class="block text-xs font-semibold text-slate-600">${isPay ? 'Search &amp; Select Supplier / Party' : 'Search &amp; Select Customer / Party'}</label>
+                  <input id="acc-party-search" type="text" placeholder="Type to search ${isPay ? 'supplier' : 'customer'}..." class="w-full px-3 py-1.5 text-xs border border-blue-200 rounded-lg bg-blue-50/30" />
                   <select id="acc-party-select" name="partyName" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-medium">
                     <option value="">-- ${isPay ? 'Other / General Payment' : 'Other / General Receipt'} --</option>
-                    ${partyList.map(p => `<option value="${escapeHtml(p.name)}" ${accountsFilter.selectedParty === p.name ? 'selected' : ''}>${escapeHtml(p.name)}${p.balance > 0 ? ` (Due: ${fmtINR(p.balance)})` : ' (Settled)'}</option>`).join('')}
+                    ${partyList.filter(p => {
+                      const cfg = getPartyCreditSettings(biz, p.name, isPay ? 'Sundry Creditor' : 'Sundry Debtor');
+                      return !(cfg.partyObj && cfg.partyObj.disabled);
+                    }).map(p => `<option value="${escapeHtml(p.name)}" ${accountsFilter.selectedParty === p.name ? 'selected' : ''}>${escapeHtml(p.name)}${p.balance > 0 ? ` (Due: ${fmtINR(p.balance)})` : ' (Settled)'}</option>`).join('')}
                   </select>
                 </div>
 
@@ -5634,6 +5694,20 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           });
         }
 
+        const accPSearch = document.getElementById('acc-party-search');
+        const accPSelect = document.getElementById('acc-party-select');
+        if (accPSearch && accPSelect) {
+          const allOpts = Array.from(accPSelect.options).map(o => ({ value: o.value, text: o.textContent }));
+          accPSearch.addEventListener('input', () => {
+            const q = accPSearch.value.trim().toLowerCase();
+            const filtered = allOpts.filter((o, idx) => idx === 0 || !q || o.text.toLowerCase().includes(q));
+            accPSelect.innerHTML = filtered.map(o => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.text)}</option>`).join('');
+            if (q && filtered.length > 1) {
+              accPSelect.value = filtered[1].value;
+              accPSelect.dispatchEvent(new Event('change'));
+            }
+          });
+        }
         document.getElementById('ledger-form').addEventListener('submit', e => {
           e.preventDefault();
           const fd = new FormData(e.target);
@@ -5650,7 +5724,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             account: fd.get('account') || 'Cash Counter',
             amount: Number(fd.get('amount')) || 0,
             ref: (entryType === 'Payment' ? 'PAY-' : 'REC-') + String(biz.ledger.length + 1).padStart(3, '0'),
-            narration: (fd.get('narration') || '').trim()
+            narration: (fd.get('narration') || '').trim(), createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel()
           });
           accountsFilter.selectedParty = '';
           accountsFilter.prefillAmount = '';
@@ -5788,8 +5862,20 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                       <h2 class="text-lg font-extrabold text-slate-900">${escapeHtml(selected.name)}</h2>
                       <div class="text-xs text-slate-500 mt-0.5">SKU: <span class="font-mono">${escapeHtml(selected.sku)}</span> · HSN: <span class="font-mono">${escapeHtml(selected.hsn)}</span> · GST: <strong>${selected.gst}%</strong> · Last Supplier: <strong class="text-slate-800">${escapeHtml(lastSup)}</strong></div>
                     </div>
-                    <span class="px-3 py-1 rounded-full text-xs font-bold ${selected.stock <= selected.reorder ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">Current Stock: ${selected.stock}</span>
+                    <span class="px-3 py-1 rounded-full text-xs font-bold ${(Number(selected.minStock) > 0 && selected.stock <= selected.minStock) ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">Current Stock: ${selected.stock}</span>
                   </div>
+                  <form id="item-det-reorder-form" class="flex flex-wrap items-end gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div>
+                      <label class="block text-[11px] font-bold text-rose-700 mb-1">Reorder / Min Stock Alert Qty</label>
+                      <input name="minStock" type="number" step="any" min="0" value="${selected.minStock || selected.reorder || 0}" class="w-36 px-2.5 py-1.5 text-xs font-bold border border-rose-200 rounded-lg bg-white" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-blue-800 mb-1">Item Category</label>
+                      <input name="category" list="item-cat-datalist" value="${escapeHtml(selected.category || 'Supermarket')}" class="w-44 px-2.5 py-1.5 text-xs font-semibold border border-blue-200 rounded-lg bg-white" />
+                      <datalist id="item-cat-datalist">${DEFAULT_CATEGORIES.map(c => `<option value="${c}"></option>`).join('')}</datalist>
+                    </div>
+                    <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Save Reorder &amp; Category</button>
+                  </form>
 
                   <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
@@ -5875,6 +5961,19 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           renderItemDetails(el, biz);
           if (window.lucide) lucide.createIcons();
         }));
+      
+        const idrForm = document.getElementById('item-det-reorder-form');
+        if (idrForm && selected) {
+          idrForm.addEventListener('submit', e => {
+            e.preventDefault(); const fd = new FormData(e.target);
+            const ms = Math.max(0, Number(fd.get('minStock')) || 0);
+            selected.minStock = ms; selected.reorder = ms;
+            selected.category = (fd.get('category') || '').trim() || 'Supermarket';
+            savePlatform(biz.id);
+            showToast(`Saved Reorder Level (${ms}) & Category (${selected.category})!`, 'success');
+            renderItemDetails(el, biz); if (window.lucide) lucide.createIcons();
+          });
+        }
       }
 
       // ================= 5C. EXPENSES (DAILY, PETTY CASH & GST BILL EXPENSES) =================
@@ -6173,7 +6272,8 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 <div><label class="block text-xs font-semibold mb-1">ESP / Sale Price (₹)</label><input name="saleRate" type="number" step="0.01" value="${p.saleRate}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">MRP (₹)</label><input name="mrp" type="number" step="0.01" value="${p.mrp}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Stock Qty</label><input name="stock" type="number" step="any" value="${p.stock}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div class="sm:col-span-2"><label class="block text-xs font-semibold text-rose-700 mb-1">Minimum Stock Alert Qty (0 = Off)</label><input name="minStock" type="number" step="any" min="0" value="${p.minStock || 0}" placeholder="e.g. 5 or 10" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold text-rose-700 mb-1">Minimum Stock Alert Qty</label><input name="minStock" type="number" step="any" min="0" value="${p.minStock || 0}" placeholder="0 = Off" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold text-blue-800 mb-1">Category</label><input name="category" list="pm-cat-datalist" value="${escapeHtml(p.category || 'Supermarket')}" class="w-full px-3 py-2 text-sm border border-blue-200 rounded-lg" /><datalist id="pm-cat-datalist">${DEFAULT_CATEGORIES.map(c => `<option value="${c}"></option>`).join('')}</datalist></div>
               </div>
               <div class="flex justify-end gap-2 pt-3 border-t"><button type="button" id="cancel-pm" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold">Save Product</button></div>
             </form>
@@ -6193,7 +6293,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             const lc = Number((pr * (1 + g / 100)).toFixed(2));
             if (prod) {
               prod.name = fd.get('name').trim(); prod.barcode = (fd.get('barcode') || '').trim(); prod.hsn = (fd.get('hsn') || '').trim() || '0000';
-              prod.gst = g; prod.purchaseRate = pr; prod.landingCost = lc; prod.saleRate = sr; prod.mrp = Number(fd.get('mrp')) || sr; prod.stock = Number(fd.get('stock')) || 0; prod.minStock = Math.max(0, Number(fd.get('minStock')) || 0);
+              prod.gst = g; prod.purchaseRate = pr; prod.landingCost = lc; prod.saleRate = sr; prod.mrp = Number(fd.get('mrp')) || sr; prod.stock = Number(fd.get('stock')) || 0; prod.minStock = Math.max(0, Number(fd.get('minStock')) || 0); prod.reorder = prod.minStock; prod.category = (fd.get('category') || '').trim() || 'Supermarket';
             } else {
               biz.products.push({ id: 'p_' + Date.now(), sku: '890' + Math.floor(100 + Math.random() * 900), barcode: (fd.get('barcode') || '').trim(), name: fd.get('name').trim(), category: 'Supermarket', hsn: (fd.get('hsn') || '').trim() || '0000', gst: g, purchaseRate: pr, landingCost: lc, saleRate: sr, mrp: Number(fd.get('mrp')) || sr, stock: Number(fd.get('stock')) || 0, reorder: 5, priceTiers: [] , minStock: Math.max(0, Number(fd.get('minStock')) || 0) });
             }
@@ -6549,7 +6649,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                       <div class="p-5 border-b flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <h2 class="text-base font-extrabold text-slate-900">${escapeHtml(activeParty.name)}</h2>
+                          <h2 class="text-base font-extrabold text-slate-900 flex items-center gap-2">${escapeHtml(activeParty.name)}${(() => { const c = getPartyCreditSettings(biz, activeParty.name, isSup ? 'Sundry Creditor' : 'Sundry Debtor'); return (c.partyObj && c.partyObj.disabled) ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">Disabled</span>' : ''; })()}</h2>
                           <div class="text-xs text-slate-500">${isSup ? 'Sundry Creditor (Supplier)' : 'Sundry Debtor (Customer)'} ${activeParty.gstin ? '· GSTIN: ' + escapeHtml(activeParty.gstin) : ''} ${activeParty.phone ? '· Ph: ' + escapeHtml(activeParty.phone) : ''}</div>
                           ${activeParty.address ? `<div class="text-xs text-slate-400 mt-0.5">${escapeHtml(activeParty.address)}</div>` : ''}
                           ${(() => {
@@ -6560,6 +6660,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
                           <button id="lv-edit-credit-btn" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100">⚙ Credit Limit / Days</button>
+                          ${getActiveUser().role === 'Business Owner' || getActiveUser().role === 'Super Admin' || hasPerm('settings') ? `<button id="lv-admin-settings-btn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">🛡 Admin Settings</button>` : ''}
                           <button id="lv-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50">Export / Save As</button>
                         </div>
                       </div>
@@ -6679,6 +6780,73 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               }
               savePlatform(biz.id); closeModal();
               showToast(`Saved Limit (${fmtINR(lim)}) & Alert (${days} days) for ${activeParty.name}`, 'success');
+              renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+            });
+          });
+        }
+        const lvAdmBtn = document.getElementById('lv-admin-settings-btn');
+        if (lvAdmBtn && activeParty) {
+          lvAdmBtn.addEventListener('click', () => {
+            const grp = isSup ? 'Sundry Creditor' : 'Sundry Debtor';
+            const cfg = getPartyCreditSettings(biz, activeParty.name, grp);
+            const po = cfg.partyObj || { name: activeParty.name, group: grp, gstin: activeParty.gstin || '', phone: activeParty.phone || '', address: activeParty.address || '', openingBalance: 0, disabled: false };
+            openModal(`Admin Ledger Settings — ${activeParty.name}`, `
+              <form id="lv-admin-form" class="space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Party Name *</label><input name="name" required value="${escapeHtml(po.name)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold text-blue-800 mb-1">Opening Balance (₹)</label><input name="openingBalance" type="number" step="0.01" value="${po.openingBalance || 0}" class="w-full px-3 py-2 text-sm font-bold border border-blue-300 rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold mb-1">Ledger Status</label><select name="disabled" class="w-full px-3 py-2 text-sm border rounded-lg bg-white font-semibold"><option value="false" ${!po.disabled ? 'selected' : ''}>Active (Enabled)</option><option value="true" ${po.disabled ? 'selected' : ''}>Disabled (Hidden from Billing)</option></select></div>
+                  <div><label class="block text-xs font-semibold mb-1">GSTIN</label><input name="gstin" value="${escapeHtml(po.gstin || '')}" class="w-full px-3 py-2 text-sm font-mono uppercase border rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold mb-1">Phone</label><input name="phone" value="${escapeHtml(po.phone || '')}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                  <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Address</label><input name="address" value="${escapeHtml(po.address || '')}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t">
+                  <button type="button" id="lv-adm-del-step1" class="px-3.5 py-2 rounded-lg bg-rose-50 border border-rose-300 text-rose-700 text-xs font-bold hover:bg-rose-100">Delete Ledger</button>
+                  <div class="flex gap-2">
+                    <button type="button" id="lv-adm-cancel" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button>
+                    <button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold">Save Admin Settings</button>
+                  </div>
+                </div>
+                <div id="lv-adm-del-confirm-box" class="hidden p-3 rounded-xl bg-rose-50 border-2 border-rose-300 space-y-2 text-xs">
+                  <div class="font-extrabold text-rose-800">Double Confirmation Required!</div>
+                  <p class="text-rose-700">Type <strong>DELETE</strong> below to permanently delete <strong>${escapeHtml(activeParty.name)}</strong> from Ledger Master.</p>
+                  <div class="flex gap-2">
+                    <input id="lv-adm-del-word" placeholder="Type DELETE" class="flex-1 px-3 py-1.5 border border-rose-300 rounded-lg font-mono uppercase bg-white" />
+                    <button type="button" id="lv-adm-del-step2" class="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold">Confirm Delete</button>
+                  </div>
+                </div>
+              </form>
+            `, 'max-w-lg');
+            document.getElementById('lv-adm-cancel').addEventListener('click', closeModal);
+            document.getElementById('lv-adm-del-step1').addEventListener('click', () => {
+              document.getElementById('lv-adm-del-confirm-box').classList.remove('hidden');
+            });
+            document.getElementById('lv-adm-del-step2').addEventListener('click', () => {
+              const word = (document.getElementById('lv-adm-del-word').value || '').trim().toUpperCase();
+              if (word !== 'DELETE') { showToast('Please type DELETE to confirm permanent deletion', 'error'); return; }
+              const norm = activeParty.name.trim().toLowerCase();
+              biz.parties = (biz.parties || []).filter(p => !((p.name || '').trim().toLowerCase() === norm && p.group === grp));
+              ledgerViewState.selectedParty = '';
+              savePlatform(biz.id); closeModal();
+              showToast(`Deleted ledger "${activeParty.name}"`, 'info');
+              renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+            });
+            document.getElementById('lv-admin-form').addEventListener('submit', e => {
+              e.preventDefault(); const fd = new FormData(e.target);
+              if (!Array.isArray(biz.parties)) biz.parties = [];
+              const updated = {
+                name: fd.get('name').trim(), group: grp,
+                openingBalance: Number(fd.get('openingBalance')) || 0,
+                disabled: fd.get('disabled') === 'true',
+                gstin: (fd.get('gstin') || '').trim().toUpperCase(),
+                phone: (fd.get('phone') || '').trim(),
+                address: (fd.get('address') || '').trim()
+              };
+              if (cfg.partyObj) { Object.assign(cfg.partyObj, updated); }
+              else { biz.parties.push({ id: 'pt_' + Date.now(), creditLimit: 0, creditDays: 0, ...updated }); }
+              ledgerViewState.selectedParty = updated.name;
+              savePlatform(biz.id); closeModal();
+              showToast('Admin Ledger settings updated!', 'success');
               renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
             });
           });
@@ -6871,6 +7039,10 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 <button data-rep-tab="gst" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'gst' ? 'bg-violet-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GST &amp; HSN (3B)</button>
                 <button data-rep-tab="books" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'books' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Books &amp; P&amp;L</button>
                 <button data-rep-tab="stock" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'stock' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Stock Value</button>
+                <button data-rep-tab="slab_cat" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'slab_cat' ? 'bg-teal-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GST Slab &amp; Category</button>
+                <button data-rep-tab="vouchers" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'vouchers' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Voucher Report</button>
+                <button data-rep-tab="user_wise" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'user_wise' ? 'bg-cyan-700 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">User &amp; Time Report</button>
+                <button data-rep-tab="edit_history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'edit_history' ? 'bg-rose-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Bill Edit History</button>
               </div>
               <button id="export-report-csv" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="download" class="w-3.5 h-3.5"></i> Export / Save As</button>
             </div>
@@ -6999,13 +7171,184 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 </div>
               </div>
 
-            ` : `
+            ` : reportTab === 'stock' ? `
               <div class="bg-white rounded-2xl border p-5"><div class="font-bold text-sm mb-3">Total Stock Valuation: <span class="text-emerald-700">${fmtINR(m.stockValue)}</span></div>${biz.products.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-2">Product</th><th class="px-4 py-2">HSN</th><th class="px-4 py-2 text-right">Qty</th><th class="px-4 py-2 text-right">Landing/Pc</th><th class="px-4 py-2 text-right">Stock Value</th></tr></thead><tbody class="divide-y">${biz.products.map(p => { const lc = p.landingCost || p.purchaseRate; return `<tr><td class="px-4 py-2 font-medium">${escapeHtml(p.name)}</td><td class="px-4 py-2 font-mono text-xs">${escapeHtml(p.hsn)}</td><td class="px-4 py-2 text-right">${p.stock}</td><td class="px-4 py-2 text-right">${fmtINR(lc)}</td><td class="px-4 py-2 text-right font-bold">${fmtINR(p.stock * lc)}</td></tr>`; }).join('')}</tbody></table></div>` : `<p class="text-xs text-slate-500">No stock items yet.</p>`}</div>
-            `}
+            ` : reportTab === 'slab_cat' ? (() => {
+              const slabs = [0, 5, 12, 18, 28];
+              const slabStats = {};
+              slabs.forEach(g => { slabStats[g] = { purItems: 0, purQty: 0, purTaxable: 0, purGst: 0, saleItems: 0, saleQty: 0, saleTaxable: 0, saleGst: 0 }; });
+              (biz.purchases || []).forEach(p => (p.items || []).forEach(it => {
+                const g = snapGSTSlab(it.gst || 0);
+                slabStats[g].purItems++; slabStats[g].purQty += Number(it.qty)||0;
+                const tx = (Number(it.qty)||0) * (Number(it.rate)||0);
+                slabStats[g].purTaxable += tx; slabStats[g].purGst += tx * (g/100);
+              }));
+              (biz.sales || []).forEach(s => (s.items || []).forEach(it => {
+                const g = snapGSTSlab(it.gst || 0);
+                slabStats[g].saleItems++; slabStats[g].saleQty += Number(it.qty)||0;
+                const tx = Number(it.taxable) || ((Number(it.qty)||0) * (Number(it.rate)||0));
+                slabStats[g].saleTaxable += tx; slabStats[g].saleGst += (Number(it.cgst)||0) + (Number(it.sgst)||0) + (Number(it.igst)||0);
+              }));
+              const catMap = {};
+              const ensureCat = (c) => { const k = c || 'Supermarket'; if (!catMap[k]) catMap[k] = { items: 0, stockQty: 0, stockVal: 0, purAmt: 0, saleAmt: 0 }; return catMap[k]; };
+              (biz.products || []).forEach(p => {
+                const c = ensureCat(p.category);
+                c.items++; c.stockQty += Number(p.stock)||0; c.stockVal += (Number(p.stock)||0) * getProductLandingCost(p);
+              });
+              (biz.purchases || []).forEach(p => (p.items || []).forEach(it => {
+                const prod = (biz.products || []).find(x => x.id === it.productId || (x.name||'').toLowerCase() === (it.name||'').toLowerCase());
+                ensureCat(prod ? prod.category : 'Supermarket').purAmt += Number(it.total)||0;
+              }));
+              (biz.sales || []).forEach(s => (s.items || []).forEach(it => {
+                const prod = (biz.products || []).find(x => x.id === it.productId || (x.name||'').toLowerCase() === (it.name||'').toLowerCase());
+                ensureCat(prod ? prod.category : 'Supermarket').saleAmt += Number(it.total)||0;
+              }));
+              return `
+                <div class="space-y-5">
+                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                    <h3 class="text-sm font-extrabold text-slate-900 mb-3">GST Slab-Wise Purchase &amp; Sales Report (0%, 5%, 12%, 18%, 28%)</h3>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th class="px-3 py-2">GST Slab</th><th class="px-3 py-2 text-center">Pur Qty</th><th class="px-3 py-2 text-right">Pur Taxable</th><th class="px-3 py-2 text-right">Input GST</th><th class="px-3 py-2 text-center">Sale Qty</th><th class="px-3 py-2 text-right">Sale Taxable</th><th class="px-3 py-2 text-right">Output GST</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${slabs.map(g => { const d = slabStats[g]; return `<tr><td class="px-3 py-2 font-extrabold text-teal-700">${g}% GST</td><td class="px-3 py-2 text-center">${d.purQty}</td><td class="px-3 py-2 text-right">${fmtINR(d.purTaxable)}</td><td class="px-3 py-2 text-right text-blue-700 font-semibold">${fmtINR(d.purGst)}</td><td class="px-3 py-2 text-center">${d.saleQty}</td><td class="px-3 py-2 text-right">${fmtINR(d.saleTaxable)}</td><td class="px-3 py-2 text-right text-emerald-700 font-bold">${fmtINR(d.saleGst)}</td></tr>`; }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                    <h3 class="text-sm font-extrabold text-slate-900 mb-3">Category-Wise Stock, Purchase &amp; Sales Report</h3>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th class="px-3 py-2">Category</th><th class="px-3 py-2 text-center">Items</th><th class="px-3 py-2 text-center">Stock Qty</th><th class="px-3 py-2 text-right">Stock Value</th><th class="px-3 py-2 text-right">Purchases</th><th class="px-3 py-2 text-right">Sales Turnover</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${Object.keys(catMap).map(k => { const c = catMap[k]; return `<tr><td class="px-3 py-2 font-bold text-slate-900">${escapeHtml(k)}</td><td class="px-3 py-2 text-center">${c.items}</td><td class="px-3 py-2 text-center">${c.stockQty}</td><td class="px-3 py-2 text-right">${fmtINR(c.stockVal)}</td><td class="px-3 py-2 text-right text-blue-700 font-semibold">${fmtINR(c.purAmt)}</td><td class="px-3 py-2 text-right text-emerald-700 font-bold">${fmtINR(c.saleAmt)}</td></tr>`; }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })() : reportTab === 'vouchers' ? (() => {
+              const vType = f.voucherType || 'ALL';
+              const vMode = f.voucherMode || 'ALL';
+              const vUser = f.voucherUser || 'ALL';
+              const allUsers = [...new Set((biz.ledger || []).map(l => l.createdBy || 'Owner'))];
+              const vList = (biz.ledger || []).filter(l => {
+                if (f.fromDate && l.date < f.fromDate) return false;
+                if (f.toDate && l.date > f.toDate) return false;
+                if (vType !== 'ALL' && l.type !== vType) return false;
+                if (vMode !== 'ALL') {
+                  const acc = String(l.account || '').toLowerCase();
+                  if (vMode === 'Cash' && !acc.includes('cash')) return false;
+                  if (vMode === 'UPI' && !acc.includes('upi') && !acc.includes('bank')) return false;
+                  if (vMode === 'Cheque' && !acc.includes('cheque')) return false;
+                }
+                if (vUser !== 'ALL' && (l.createdBy || 'Owner') !== vUser) return false;
+                return true;
+              });
+              const cashPay = vList.filter(l => l.type === 'Payment' && /cash/i.test(l.account||'')).reduce((s,l) => s + (Number(l.amount)||0), 0);
+              const upiPay = vList.filter(l => l.type === 'Payment' && !/cash/i.test(l.account||'')).reduce((s,l) => s + (Number(l.amount)||0), 0);
+              const cashRec = vList.filter(l => l.type === 'Receipt' && /cash/i.test(l.account||'')).reduce((s,l) => s + (Number(l.amount)||0), 0);
+              const upiRec = vList.filter(l => l.type === 'Receipt' && !/cash/i.test(l.account||'')).reduce((s,l) => s + (Number(l.amount)||0), 0);
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap items-end gap-3">
+                    <div><label class="block text-[11px] font-bold text-slate-500 mb-1">Voucher Type</label><select id="rep-v-type" class="px-3 py-1.5 text-xs border rounded-lg bg-white font-semibold"><option value="ALL" ${vType==='ALL'?'selected':''}>All Vouchers</option><option value="Payment" ${vType==='Payment'?'selected':''}>Payment Vouchers</option><option value="Receipt" ${vType==='Receipt'?'selected':''}>Receipt Vouchers</option></select></div>
+                    <div><label class="block text-[11px] font-bold text-slate-500 mb-1">Mode</label><select id="rep-v-mode" class="px-3 py-1.5 text-xs border rounded-lg bg-white font-semibold"><option value="ALL" ${vMode==='ALL'?'selected':''}>All Modes</option><option value="Cash" ${vMode==='Cash'?'selected':''}>Cash</option><option value="UPI" ${vMode==='UPI'?'selected':''}>UPI / Bank</option><option value="Cheque" ${vMode==='Cheque'?'selected':''}>Cheque</option></select></div>
+                    <div><label class="block text-[11px] font-bold text-slate-500 mb-1">User</label><select id="rep-v-user" class="px-3 py-1.5 text-xs border rounded-lg bg-white font-semibold"><option value="ALL" ${vUser==='ALL'?'selected':''}>All Users</option>${allUsers.map(u => `<option value="${escapeHtml(u)}" ${vUser===u?'selected':''}>${escapeHtml(u)}</option>`).join('')}</select></div>
+                  </div>
+                  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div class="p-3 rounded-xl bg-rose-50 border border-rose-200"><div class="text-rose-700 font-bold">Cash Paid</div><div class="text-base font-extrabold text-rose-900">${fmtINR(cashPay)}</div></div>
+                    <div class="p-3 rounded-xl bg-orange-50 border border-orange-200"><div class="text-orange-700 font-bold">UPI / Bank Paid</div><div class="text-base font-extrabold text-orange-900">${fmtINR(upiPay)}</div></div>
+                    <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700 font-bold">Cash Received</div><div class="text-base font-extrabold text-emerald-900">${fmtINR(cashRec)}</div></div>
+                    <div class="p-3 rounded-xl bg-blue-50 border border-blue-200"><div class="text-blue-700 font-bold">UPI / Bank Received</div><div class="text-base font-extrabold text-blue-900">${fmtINR(upiRec)}</div></div>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                        <tr><th class="px-3 py-2">Date / Time</th><th class="px-3 py-2">Type</th><th class="px-3 py-2">Party / Category</th><th class="px-3 py-2">Account / Mode</th><th class="px-3 py-2">User</th><th class="px-3 py-2 text-right">Amount</th></tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${vList.length ? vList.slice().reverse().map(l => `<tr><td class="px-3 py-2 text-xs">${escapeHtml(l.date)} <span class="text-slate-400">${escapeHtml(l.createdAtTime || '')}</span></td><td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${l.type==='Receipt'?'bg-emerald-100 text-emerald-800':'bg-rose-100 text-rose-800'}">${l.type}</span></td><td class="px-3 py-2 font-semibold">${escapeHtml(l.partyName || l.category || '')}<div class="text-[11px] text-slate-400">${escapeHtml(l.narration || '')}</div></td><td class="px-3 py-2 text-xs">${escapeHtml(l.account || '')}</td><td class="px-3 py-2 text-xs font-semibold text-slate-700">${escapeHtml(l.createdBy || 'Owner')}</td><td class="px-3 py-2 text-right font-bold">${fmtINR(l.amount)}</td></tr>`).join('') : `<tr><td colspan="6" class="p-6 text-center text-xs text-slate-400">No vouchers match your filter.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              `;
+            })() : reportTab === 'user_wise' ? (() => {
+              const uMap = {};
+              const ensureU = (u) => { const k = u || 'Owner'; if (!uMap[k]) uMap[k] = { saleCnt: 0, saleAmt: 0, purCnt: 0, purAmt: 0, vCnt: 0 }; return uMap[k]; };
+              (biz.sales || []).forEach(s => { const u = ensureU(s.createdBy); u.saleCnt++; u.saleAmt += Number(s.grandTotal)||0; });
+              (biz.purchases || []).forEach(p => { const u = ensureU(p.createdBy); u.purCnt++; u.purAmt += Number(p.grandTotal)||0; });
+              (biz.ledger || []).forEach(l => { const u = ensureU(l.createdBy); u.vCnt++; });
+              return `
+                <div class="space-y-5">
+                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                    <h3 class="text-sm font-extrabold text-slate-900 mb-3">User-Wise Sales, Purchase &amp; Voucher Summary</h3>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th class="px-3 py-2">User / Staff / Admin</th><th class="px-3 py-2 text-center">Sales Bills</th><th class="px-3 py-2 text-right">Sales Total</th><th class="px-3 py-2 text-center">Purchases</th><th class="px-3 py-2 text-right">Purchase Total</th><th class="px-3 py-2 text-center">Vouchers</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${Object.keys(uMap).map(k => { const d = uMap[k]; return `<tr><td class="px-3 py-2 font-bold text-slate-900">${escapeHtml(k)}</td><td class="px-3 py-2 text-center">${d.saleCnt}</td><td class="px-3 py-2 text-right font-bold text-emerald-700">${fmtINR(d.saleAmt)}</td><td class="px-3 py-2 text-center">${d.purCnt}</td><td class="px-3 py-2 text-right font-bold text-blue-700">${fmtINR(d.purAmt)}</td><td class="px-3 py-2 text-center">${d.vCnt}</td></tr>`; }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                    <h3 class="text-sm font-extrabold text-slate-900 mb-3">Recent Bills — Time, User &amp; Counter Log</h3>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th class="px-3 py-2">Type</th><th class="px-3 py-2">Bill #</th><th class="px-3 py-2">Date &amp; Time</th><th class="px-3 py-2">Party</th><th class="px-3 py-2">User &amp; Counter</th><th class="px-3 py-2 text-right">Amount</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${[
+                            ...(biz.sales || []).map(s => ({ type: 'Sale', no: s.invoiceNo, date: s.date, time: s.createdAtTime || '', party: s.customerName, user: s.createdBy || 'Owner', counter: s.counterName || 'Counter', amt: s.grandTotal })),
+                            ...(biz.purchases || []).map(p => ({ type: 'Purchase', no: p.billNo, date: p.date, time: p.createdAtTime || '', party: p.supplierName, user: p.createdBy || 'Owner', counter: p.counterName || 'Counter', amt: p.grandTotal }))
+                          ].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).slice(0, 50).map(r => `<tr><td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${r.type==='Sale'?'bg-emerald-100 text-emerald-800':'bg-blue-100 text-blue-800'}">${r.type}</span></td><td class="px-3 py-2 font-mono font-bold">${escapeHtml(r.no)}</td><td class="px-3 py-2 text-xs">${escapeHtml(r.date)} <span class="font-semibold text-slate-600">${escapeHtml(r.time)}</span></td><td class="px-3 py-2">${escapeHtml(r.party)}</td><td class="px-3 py-2 text-xs"><strong>${escapeHtml(r.user)}</strong> · <span class="text-slate-500">${escapeHtml(r.counter)}</span></td><td class="px-3 py-2 text-right font-bold">${fmtINR(r.amt)}</td></tr>`).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })() : (() => {
+              const hist = biz.salesEditHistory || [];
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">Sales Bill Edit &amp; Cancellation Audit History (${hist.length})</h3>
+                  ${hist.length ? `
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th class="px-3 py-2">Date &amp; Time</th><th class="px-3 py-2">Bill #</th><th class="px-3 py-2">Action / User</th><th class="px-3 py-2 text-right">Old → New Total</th><th class="px-3 py-2">Exact Changes Made</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${hist.slice().reverse().map(h => `<tr><td class="px-3 py-2 text-xs">${escapeHtml(h.date)} <span class="text-slate-500">${escapeHtml(h.time || '')}</span></td><td class="px-3 py-2 font-mono font-bold">${escapeHtml(h.invoiceNo)}</td><td class="px-3 py-2 text-xs"><span class="px-2 py-0.5 rounded-full font-bold ${h.action==='Deleted'?'bg-rose-100 text-rose-800':'bg-amber-100 text-amber-900'}">${escapeHtml(h.action)}</span> by <strong>${escapeHtml(h.editedBy)}</strong></td><td class="px-3 py-2 text-right font-mono text-xs">${fmtINR(h.oldTotal)} → <strong>${fmtINR(h.newTotal)}</strong></td><td class="px-3 py-2 text-xs text-slate-700">${escapeHtml(h.changes)}</td></tr>`).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  ` : `<p class="text-xs text-slate-500">No sales bills have been edited or deleted yet. Any future edit will be automatically tracked here with before/after details.</p>`}
+                </div>
+              `;
+            })()}
           </div>
         `;
 
         el.querySelectorAll('[data-rep-tab]').forEach(btn => btn.addEventListener('click', () => { reportTab = btn.dataset.repTab; renderRoot(); }));
+        const rvType = document.getElementById('rep-v-type');
+        if (rvType) rvType.addEventListener('change', e => { f.voucherType = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
+        const rvMode = document.getElementById('rep-v-mode');
+        if (rvMode) rvMode.addEventListener('change', e => { f.voucherMode = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
+        const rvUser = document.getElementById('rep-v-user');
+        if (rvUser) rvUser.addEventListener('change', e => { f.voucherUser = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
         el.querySelectorAll('[data-sales-sub]').forEach(btn => btn.addEventListener('click', () => { f.salesSub = btn.dataset.salesSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
         el.querySelectorAll('[data-pur-sub]').forEach(btn => btn.addEventListener('click', () => { f.purSub = btn.dataset.purSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
         el.querySelectorAll('[data-gst-sub]').forEach(btn => btn.addEventListener('click', () => { f.gstSub = btn.dataset.gstSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
