@@ -312,6 +312,24 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         return window.innerWidth < 768 ? 'Mobile Counter' : 'Desktop Counter';
       }
       const DEFAULT_CATEGORIES = ['Groceries', 'Rice & Grains', 'Oil & Ghee', 'Spices & Masala', 'Snacks & Biscuits', 'Beverages', 'Dairy & Bakery', 'Personal Care', 'Cleaning & Home', 'Vegetables & Fruits', 'Supermarket', 'Other'];
+      function stringSimilarity(a, b) {
+        const s1 = String(a || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const s2 = String(b || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (!s1 || !s2) return 0;
+        if (s1 === s2) return 1;
+        const m = s1.length, n = s2.length;
+        const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+        for (let i = 0; i <= m; i++) dp[i][0] = i;
+        for (let j = 0; j <= n; j++) dp[0][j] = j;
+        for (let i = 1; i <= m; i++) {
+          for (let j = 1; j <= n; j++) {
+            const cost = s1[i - 1] === s2[j - 1] ? 0 : 1;
+            dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+          }
+        }
+        return 1 - (dp[m][n] / Math.max(m, n));
+      }
+
 
       function createEmptyBusiness(opts) {
         const bizId = opts.id || ('biz_' + Date.now() + '_' + Math.floor(Math.random() * 999));
@@ -4886,6 +4904,28 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                     el.querySelectorAll(`[data-pur-idx="${idx}"][data-field="${k}"]`).forEach(n => { n.value = purchaseCart[idx][k] || (k === 'gst' ? 0 : ''); });
                   });
                 }
+              } else if (f === 'barcode') {
+                const rawBc = String(val || '').trim().toLowerCase();
+                if (rawBc.length >= 3) {
+                  const bcMatch = (biz.products || []).find(p =>
+                    getProductBarcodes(p).some(b => b.toLowerCase() === rawBc) ||
+                    String(p.sku || '').toLowerCase() === rawBc
+                  );
+                  if (bcMatch) {
+                    purchaseCart[idx].productId = bcMatch.id;
+                    purchaseCart[idx].isNewProduct = false;
+                    purchaseCart[idx].name = bcMatch.name;
+                    purchaseCart[idx].hsn = bcMatch.hsn || '0000';
+                    purchaseCart[idx].gst = bcMatch.gst || 0;
+                    if (!purchaseCart[idx].mrp) purchaseCart[idx].mrp = bcMatch.mrp || 0;
+                    if (!purchaseCart[idx].rate) purchaseCart[idx].rate = bcMatch.purchaseRate || 0;
+                    if (!purchaseCart[idx].esp) purchaseCart[idx].esp = bcMatch.saleRate || 0;
+                    ['name', 'hsn', 'gst', 'mrp', 'rate', 'esp'].forEach(k => {
+                      el.querySelectorAll(`[data-pur-idx="${idx}"][data-field="${k}"]`).forEach(n => { n.value = purchaseCart[idx][k] || (k === 'gst' ? 0 : ''); });
+                    });
+                    showToast(`Loaded "${bcMatch.name}" from Product Master!`, 'success');
+                  }
+                }
               }
               updatePurchaseTotalsInPlace();
             };
@@ -4981,8 +5021,24 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             const supNewBal = supCurBal + grandTotal;
             const supOverLimit = supCfg.creditLimit > 0 && supNewBal > supCfg.creditLimit;
 
-            openModal('Confirm Purchase Bill & Stock Update', `
+            const normInvNo = purchaseForm.billNo.trim().toLowerCase();
+            const normSup = purchaseForm.supplierName.trim().toLowerCase();
+            const dupPurchase = !purchaseForm.editingId ? (biz.purchases || []).find(p => {
+              const pInv = (p.billNo || '').trim().toLowerCase();
+              const pSup = (p.supplierName || '').trim().toLowerCase();
+              const sameAmt = Math.abs((Number(p.grandTotal) || 0) - grandTotal) <= 1.0;
+              return (pInv && pInv === normInvNo && (pSup === normSup || sameAmt));
+            }) : null;
+
+            openModal(dupPurchase ? '⚠ Duplicate Purchase Warning!' : 'Confirm Purchase Bill & Stock Update', `
               <div class="space-y-4 text-xs sm:text-sm">
+                ${dupPurchase ? `
+                  <div class="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-900 space-y-1">
+                    <div class="font-extrabold text-rose-700 text-sm">⚠ Duplicate Purchase Bill Detected!</div>
+                    <div>Invoice <strong>${escapeHtml(dupPurchase.billNo)}</strong> from <strong>${escapeHtml(dupPurchase.supplierName)}</strong> (${fmtINR(dupPurchase.grandTotal)}) was already entered on <strong>${escapeHtml(dupPurchase.date)}</strong>.</div>
+                    <div class="text-[11px] font-semibold">Click <strong>Go Back &amp; Edit</strong> to avoid duplicate stock/balance, or click <strong>Confirm &amp; Save to Stock</strong> only if you intentionally want to add it again.</div>
+                  </div>
+                ` : ''}
                 ${supOverLimit ? `
                   <div class="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-900 space-y-1">
                     <div class="font-extrabold text-rose-700">⚠ Supplier Purchase Limit Exceeded!</div>
@@ -5712,25 +5768,67 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           e.preventDefault();
           const fd = new FormData(e.target);
           const pName = (fd.get('partyName') || '').trim();
+          const searchTyped = (document.getElementById('acc-party-search') ? document.getElementById('acc-party-search').value : '').trim();
           const entryType = accountsFilter.formType;
-          biz.ledger.push({
-            id: 'l_' + Date.now(),
-            date: fd.get('date') || todayISO(0),
-            book: fd.get('book') || 'Supermarket',
-            type: entryType,
-            partyType: pName ? (entryType === 'Payment' ? 'supplier' : 'customer') : '',
-            partyName: pName,
-            category: (fd.get('category') || '').trim() || entryType,
-            account: fd.get('account') || 'Cash Counter',
-            amount: Number(fd.get('amount')) || 0,
-            ref: (entryType === 'Payment' ? 'PAY-' : 'REC-') + String(biz.ledger.length + 1).padStart(3, '0'),
-            narration: (fd.get('narration') || '').trim(), createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel()
-          });
-          accountsFilter.selectedParty = '';
-          accountsFilter.prefillAmount = '';
-          savePlatform(biz.id);
-          showToast(`${entryType} saved${pName ? ' for ' + pName : ''}!`);
-          renderRoot();
+          const enteredAmt = Number(fd.get('amount')) || 0;
+
+          const commitVoucher = (finalPartyName) => {
+            biz.ledger.push({
+              id: 'l_' + Date.now(),
+              date: fd.get('date') || todayISO(0),
+              book: fd.get('book') || 'Supermarket',
+              type: entryType,
+              partyType: finalPartyName ? (entryType === 'Payment' ? 'supplier' : 'customer') : '',
+              partyName: finalPartyName,
+              category: (fd.get('category') || '').trim() || entryType,
+              account: fd.get('account') || 'Cash Counter',
+              amount: enteredAmt,
+              ref: (entryType === 'Payment' ? 'PAY-' : 'REC-') + String(biz.ledger.length + 1).padStart(3, '0'),
+              narration: (fd.get('narration') || '').trim(), createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel()
+            });
+            accountsFilter.selectedParty = '';
+            accountsFilter.prefillAmount = '';
+            savePlatform(biz.id);
+            showToast(`${entryType} saved${finalPartyName ? ' for ' + finalPartyName : ''}!`);
+            renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+          };
+
+          const activeLabel = pName || searchTyped;
+          const selectedObj = pName ? partyList.find(p => p.name.toLowerCase() === pName.toLowerCase()) : null;
+          const hasNoDue = !selectedObj || (Number(selectedObj.balance) || 0) <= 0.5;
+          if (hasNoDue && enteredAmt > 0) {
+            const dueCandidates = partyList.filter(p => (Number(p.balance) || 0) > 0.5 && (!pName || p.name.toLowerCase() !== pName.toLowerCase()));
+            let bestSug = null;
+            dueCandidates.forEach(cand => {
+              const sim = activeLabel ? stringSimilarity(activeLabel, cand.name) : 0;
+              const amtMatch = Math.abs((Number(cand.balance) || 0) - enteredAmt) <= 1.0;
+              const score = sim * 100 + (amtMatch ? 45 : 0);
+              if ((sim >= 0.65) || (amtMatch && (sim >= 0.45 || !pName))) {
+                if (!bestSug || score > bestSug.score) bestSug = { cand, sim, amtMatch, score };
+              }
+            });
+            if (bestSug) {
+              const pct = Math.round(bestSug.sim * 100);
+              openModal('💡 Did You Mean This Ledger?', `
+                <div class="space-y-4 text-xs sm:text-sm">
+                  <div class="p-4 rounded-xl bg-blue-50 border-2 border-blue-300 text-blue-950 space-y-1.5">
+                    <div class="font-extrabold text-sm text-blue-900">Possible Matching ${isPay ? 'Supplier' : 'Customer'} Found!</div>
+                    <div>${pName ? `Selected ledger <strong>${escapeHtml(pName)}</strong> has ₹0 pending balance.` : `No due party selected for ${fmtINR(enteredAmt)}.`}</div>
+                    <div class="pt-1">Matching Ledger: <strong class="text-blue-900">${escapeHtml(bestSug.cand.name)}</strong> (${pct > 0 ? pct + '% name match' : 'exact amount match'})</div>
+                    <div>Pending Balance: <strong class="text-rose-700">${fmtINR(bestSug.cand.balance)}</strong> ${bestSug.amtMatch ? '· <span class="text-emerald-700 font-bold">Matches your amount!</span>' : ''}</div>
+                  </div>
+                  <div class="flex flex-wrap justify-end gap-2">
+                    <button type="button" id="sug-use-match" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">Yes, Post to ${escapeHtml(bestSug.cand.name)}</button>
+                    <button type="button" id="sug-keep-orig" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold">No, Keep as Entered</button>
+                  </div>
+                </div>
+              `, 'max-w-md');
+              document.getElementById('sug-use-match').addEventListener('click', () => { closeModal(); commitVoucher(bestSug.cand.name); });
+              document.getElementById('sug-keep-orig').addEventListener('click', () => { closeModal(); commitVoucher(pName); });
+              return;
+            }
+          }
+          commitVoucher(pName);
         });
 
         el.querySelectorAll('[data-acc-view]').forEach(btn => btn.addEventListener('click', () => {
@@ -6707,11 +6805,58 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           document.getElementById('cancel-np').addEventListener('click', closeModal);
           document.getElementById('new-party-form').addEventListener('submit', e => {
             e.preventDefault(); const fd = new FormData(e.target);
-            if (!Array.isArray(biz.parties)) biz.parties = [];
-            biz.parties.push({ id: 'pt_' + Date.now(), name: fd.get('name').trim(), group: fd.get('group'), gstin: (fd.get('gstin') || '').trim().toUpperCase(), phone: (fd.get('phone') || '').trim(), address: (fd.get('address') || '').trim(), openingBalance: Number(fd.get('openingBalance')) || 0, creditLimit: Number(fd.get('creditLimit')) || 0, creditDays: Number(fd.get('creditDays')) || 0, createdAt: todayISO(0) });
-            ledgerViewState.partyType = fd.get('group') === 'Sundry Creditor' ? 'supplier' : 'customer';
-            ledgerViewState.selectedName = fd.get('name').trim();
-            savePlatform(biz.id); closeModal(); showToast('Party Ledger created!'); renderRoot();
+            const newName = (fd.get('name') || '').trim();
+            const newGroup = fd.get('group');
+            const newEntry = {
+              id: 'pt_' + Date.now(), name: newName, group: newGroup,
+              gstin: (fd.get('gstin') || '').trim().toUpperCase(),
+              phone: (fd.get('phone') || '').trim(),
+              address: (fd.get('address') || '').trim(),
+              openingBalance: Number(fd.get('openingBalance')) || 0,
+              creditLimit: Number(fd.get('creditLimit')) || 0,
+              creditDays: Number(fd.get('creditDays')) || 0,
+              createdAt: todayISO(0)
+            };
+            const commitNewParty = () => {
+              if (!Array.isArray(biz.parties)) biz.parties = [];
+              biz.parties.push(newEntry);
+              ledgerViewState.partyType = newGroup === 'Sundry Creditor' ? 'supplier' : 'customer';
+              ledgerViewState.selectedName = newName;
+              savePlatform(biz.id); closeModal(); showToast('Party Ledger created!'); renderRoot();
+            };
+
+            const ledg = getPartyLedgers(biz);
+            const pool = newGroup === 'Sundry Creditor' ? (ledg.suppliers || []) : (ledg.customers || []);
+            const bestMatch = pool.map(p => ({ p, sim: stringSimilarity(newName, p.name) }))
+              .filter(x => x.sim >= 0.72)
+              .sort((a, b) => b.sim - a.sim)[0];
+
+            if (bestMatch) {
+              const pct = Math.round(bestMatch.sim * 100);
+              openModal('⚠ Duplicate / Similar Ledger Found!', `
+                <div class="space-y-4 text-xs sm:text-sm">
+                  <div class="p-4 rounded-xl bg-amber-50 border-2 border-amber-300 text-amber-950 space-y-1.5">
+                    <div class="font-extrabold text-sm text-amber-900">${pct === 100 ? 'This party already exists!' : `Similar party found (${pct}% name match)!`}</div>
+                    <div>Existing Ledger: <strong>${escapeHtml(bestMatch.p.name)}</strong> (Balance: <strong>${fmtINR(bestMatch.p.balance)}</strong>)</div>
+                    <div>You typed: <strong>${escapeHtml(newName)}</strong></div>
+                    <p class="text-[11px] pt-1">Do you want to open the existing ledger instead of creating a duplicate?</p>
+                  </div>
+                  <div class="flex flex-wrap justify-end gap-2">
+                    <button type="button" id="dup-pt-use-existing" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">Use Existing (${escapeHtml(bestMatch.p.name)})</button>
+                    <button type="button" id="dup-pt-create-anyway" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold">Create New Anyway</button>
+                  </div>
+                </div>
+              `, 'max-w-md');
+              document.getElementById('dup-pt-use-existing').addEventListener('click', () => {
+                ledgerViewState.partyType = newGroup === 'Sundry Creditor' ? 'supplier' : 'customer';
+                ledgerViewState.selectedName = bestMatch.p.name;
+                closeModal(); showToast(`Switched to existing ledger: ${bestMatch.p.name}`, 'info');
+                renderRoot();
+              });
+              document.getElementById('dup-pt-create-anyway').addEventListener('click', commitNewParty);
+              return;
+            }
+            commitNewParty();
           });
         });
 
