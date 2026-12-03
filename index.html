@@ -1379,7 +1379,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             }
             if (gst === null) gst = defaultGst;
 
-            items.push({ name, hsn, qty, rate, gst });
+            const mrp = numVal((buckets.mrp || []).join(' ')) || 0;
+            items.push({ name, hsn, qty, mrp, rate, gst });
             lastItemY = r.y;
           }
         }
@@ -1403,6 +1404,333 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         return {
           parsed: { supplierName, supplierGstin, supplierAddress, billNo, billDate, taxType, items },
           rawText
+        };
+      }
+
+      async function extractStructuredImageOCR(dataUrl, storeGstin, forcedDeg = null, onProgress = null) {
+        if (!window.Tesseract) throw new Error('OCR library unavailable');
+        const img = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = reject;
+          im.src = dataUrl;
+        });
+
+        const renderProcessedCanvas = (deg) => {
+          const rad = (deg * Math.PI) / 180;
+          const swap = deg === 90 || deg === 270;
+          const srcW = swap ? img.naturalHeight : img.naturalWidth;
+          const srcH = swap ? img.naturalWidth : img.naturalHeight;
+          const isMob = window.innerWidth < 768;
+          const maxW = isMob ? 1200 : 1800;
+          const minW = isMob ? 950 : 1400;
+          const targetW = Math.min(maxW, Math.max(srcW, minW));
+          const scale = targetW / Math.max(srcW, 1);
+          const cw = Math.round(srcW * scale);
+          const ch = Math.round(srcH * scale);
+          const canvas = document.createElement('canvas');
+          canvas.width = cw; canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.save();
+          ctx.translate(cw / 2, ch / 2);
+          ctx.rotate(rad);
+          ctx.drawImage(img, -(img.naturalWidth * scale) / 2, -(img.naturalHeight * scale) / 2, img.naturalWidth * scale, img.naturalHeight * scale);
+          ctx.restore();
+
+          const previewUrl = canvas.toDataURL('image/jpeg', 0.72);
+
+          try {
+            const imgData = ctx.getImageData(0, 0, cw, ch);
+            const d = imgData.data;
+            const contrast = 1.55;
+            for (let i = 0; i < d.length; i += 4) {
+              const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+              const adj = Math.max(0, Math.min(255, (gray - 128) * contrast + 128));
+              d[i] = d[i + 1] = d[i + 2] = adj;
+            }
+            ctx.putImageData(imgData, 0, 0);
+          } catch (e) {}
+          return { canvas, previewUrl };
+        };
+
+        const scoreOcrText = (txt) => {
+          const kw = (String(txt || '').match(/\b(tax|invoice|gstin|bill|hsn|sac|qty|quantity|rate|price|mrp|amount|total|cgst|sgst|igst|date|pcs|nos|box|kg|gm|unit|item)\b/gi) || []).length;
+          const words = (String(txt || '').match(/[A-Za-z]{3,}/g) || []).length;
+          return kw * 18 + Math.min(words, 120);
+        };
+
+        const anglesToTry = forcedDeg !== null ? [((forcedDeg % 360) + 360) % 360] : [0, 90, 270, 180];
+        let best = null;
+
+        for (let idx = 0; idx < anglesToTry.length; idx++) {
+          const deg = anglesToTry[idx];
+          if (onProgress) onProgress(forcedDeg !== null ? `Re-scanning photo at ${deg}°...` : (idx === 0 ? 'Scanning bill photo (auto-detecting orientation)...' : `Photo looks rotated — checking ${deg}° orientation...`));
+          const { canvas, previewUrl } = renderProcessedCanvas(deg);
+          const cwTmp = canvas.width, chTmp = canvas.height;
+          const res = await Tesseract.recognize(canvas, 'eng');
+          // Release canvas pixel buffer immediately to prevent Android Chrome low-memory crashes
+          canvas.width = 0; canvas.height = 0;
+          const txt = (res && res.data && res.data.text) ? res.data.text : '';
+          const sc = scoreOcrText(txt);
+          if (!best || sc > best.score) {
+            best = { score: sc, deg, res, txt, width: cwTmp, height: chTmp, previewUrl };
+          }
+          if (forcedDeg !== null || sc >= 165) break;
+        }
+
+        const rawText = best ? best.txt : '';
+        const words = (best && best.res && best.res.data && Array.isArray(best.res.data.words)) ? best.res.data.words : [];
+
+        const tokens = [];
+        words.forEach(w => {
+          const str = cleanPdfLigatures((w.text || '').replace(/^[|¦\[\]]+|[|¦\[\]]+$/g, '').trim());
+          if (!str || !w.bbox) return;
+          const x = w.bbox.x0;
+          const x1 = w.bbox.x1;
+          const y = (w.bbox.y0 + w.bbox.y1) / 2;
+          tokens.push({ x, x1, w: Math.max(x1 - x, 4), y, str });
+        });
+
+        const yTol = Math.max(10, Math.round((best ? best.height : 1500) * 0.011));
+        const rows = [];
+        tokens.forEach(t => {
+          let row = rows.find(r => Math.abs(r.y - t.y) <= yTol);
+          if (!row) { row = { y: t.y, tokens: [] }; rows.push(row); }
+          row.tokens.push(t);
+        });
+        rows.sort((a, b) => a.y - b.y);
+        rows.forEach(r => r.tokens.sort((a, b) => a.x - b.x));
+
+        const pg = { width: best ? best.width : 1500, height: best ? best.height : 2000, rows };
+
+        const MONTHS = { jan:'01', feb:'02', mar:'03', apr:'04', may:'05', jun:'06', jul:'07', aug:'08', sep:'09', oct:'10', nov:'11', dec:'12' };
+        const parseDateStr = (txt) => {
+          if (!txt) return '';
+          let m = txt.match(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/);
+          if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+          m = txt.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/);
+          if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+          m = txt.match(/\b(\d{1,2})[-\s](Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-\s](\d{2,4})\b/i);
+          if (m) {
+            const yr = m[3].length === 2 ? ('20' + m[3]) : m[3];
+            return `${yr}-${MONTHS[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}`;
+          }
+          return '';
+        };
+
+        const isHeaderRow = (txt) =>
+          (/item|name|descrip|particulars|product|goods|material|mem\s*name/i.test(txt)) &&
+          (/hsn|sac|mrp|qty|quan|price|rate|unit|amount|cgst|sgst|tax/i.test(txt));
+
+        const hIdx = pg.rows.findIndex(r => isHeaderRow(r.tokens.map(t => t.str).join(' ')));
+        const headerEndY = hIdx > -1 ? pg.rows[hIdx].y : pg.height * 0.42;
+        const topRows = pg.rows.filter(r => r.y < headerEndY);
+        const topText = topRows.map(r => r.tokens.map(t => t.str).join(' ')).join('\n');
+
+        let supplierName = '';
+        let supplierGstin = '';
+        const addrParts = [];
+        for (const r of topRows) {
+          const line = r.tokens.map(t => t.str).join(' ').trim();
+          if (/^(bill\s*to|billed\s*to|ship\s*to|buyer|consignee|customer)/i.test(line)) break;
+          const gm = line.match(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3})\b/);
+          if (gm && !supplierGstin) supplierGstin = gm[1].toUpperCase();
+          if (/^(tax\s*invoice|bill\s*of\s*supply|original|duplicate|cash\s*memo|invoice\s*details)/i.test(line)) continue;
+          const cleaned = line
+            .replace(/GSTIN(?:\s*[:;#-])?\s*[0-9A-Z]{10,16}/gi, '')
+            .replace(/State\s*[:;#-]?.*$/i, '')
+            .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '').trim();
+          if (cleaned.length < 3) continue;
+          if (!supplierName) supplierName = cleaned;
+          else addrParts.push(cleaned);
+        }
+
+        let billNo = '';
+        const invM = topText.match(/(?:Invoice\s*(?:No\.?|Number|#)|Bill\s*(?:No\.?|#)|Inv\.?\s*No\.?)\s*[:;#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,24})/i);
+        if (invM && !/^(date|dated|details|no|bill)$/i.test(invM[1])) billNo = invM[1].trim();
+        const billDate = parseDateStr(topText) || parseDateStr(rawText);
+
+        let taxType = 'INTRA';
+        if (supplierGstin && storeGstin && storeGstin.length >= 2 && !supplierGstin.startsWith(storeGstin.slice(0, 2))) {
+          taxType = 'INTER';
+        }
+
+        const items = [];
+        if (hIdx > -1) {
+          const baseY = pg.rows[hIdx].y;
+          const hdrToks = [...pg.rows[hIdx].tokens];
+          if (hIdx + 1 < pg.rows.length && (pg.rows[hIdx + 1].y - baseY) <= yTol * 2.5) {
+            const nxt = pg.rows[hIdx + 1].tokens.map(t => t.str).join(' ');
+            if (/sac|amount|rate|%|unit|tax/i.test(nxt) && !/^\d+\s+[A-Za-z]{3,}/.test(nxt)) {
+              hdrToks.push(...pg.rows[hIdx + 1].tokens);
+            }
+          }
+
+          const classify = (s) => {
+            const l = s.toLowerCase();
+            if (/^(#|sl\.?|sr\.?|no\.?)$/.test(l)) return 'sl';
+            if (/hsn|sac/.test(l)) return 'hsn';
+            if (/^mrp$/.test(l)) return 'mrp';
+            if (/qty|quan/.test(l)) return 'qty';
+            if (/^unit$|^uom$|^per$/.test(l)) return 'uom';
+            if (/price|rate/.test(l)) return 'rate';
+            if (/taxable/.test(l)) return 'taxable';
+            if (/cgst/.test(l)) return 'cgst';
+            if (/sgst|utgst/.test(l)) return 'sgst';
+            if (/igst|gst|^tax$/.test(l)) return 'tax';
+            if (/amount|total/.test(l)) return 'amt';
+            if (/item|name|descrip|particulars|goods|product|mem/.test(l)) return 'desc';
+            return null;
+          };
+
+          const colDefs = [];
+          hdrToks.sort((a, b) => a.x - b.x).forEach(t => {
+            const key = classify(t.str);
+            if (!key) return;
+            const cx = (t.x + t.x1) / 2;
+            if (!colDefs.some(c => c.key === key && Math.abs(c.cx - cx) < pg.width * 0.08)) {
+              colDefs.push({ key, x: t.x, x1: t.x1, cx });
+            }
+          });
+          colDefs.sort((a, b) => a.cx - b.cx);
+          colDefs.forEach((c, i) => {
+            c.minX = i === 0 ? 0 : (colDefs[i - 1].cx + c.cx) / 2;
+            c.maxX = i === colDefs.length - 1 ? pg.width + 20 : (c.cx + colDefs[i + 1].cx) / 2;
+          });
+          colDefs.forEach((c, i) => {
+            if (c.key === 'desc') {
+              if (i > 0) { const nm = colDefs[i - 1].x1 + 8; if (nm < c.minX) { c.minX = nm; colDefs[i - 1].maxX = nm; } }
+              if (i < colDefs.length - 1) { const nx = colDefs[i + 1].x - 8; if (nx > c.maxX) { c.maxX = nx; colDefs[i + 1].minX = nx; } }
+            }
+          });
+
+          const cleanNum = (s) => {
+            if (!s) return null;
+            const cleaned = String(s).replace(/[₹£€%&=<>\[\]()]/g, ' ').replace(/(\d),(\d{3})/g, '$1$2');
+            const m = cleaned.match(/(\d+(?:\.\d{1,3})?)/);
+            if (!m) return null;
+            const v = parseFloat(m[1]);
+            return isNaN(v) ? null : v;
+          };
+
+          let startI = hIdx + 1;
+          if (startI < pg.rows.length && (pg.rows[startI].y - baseY) <= yTol * 2.5) {
+            const nxt = pg.rows[startI].tokens.map(t => t.str).join(' ');
+            if (/sac|amount|rate|%/i.test(nxt) && !/^\d+\s+[A-Za-z]{3,}/.test(nxt)) startI++;
+          }
+
+          let lastItemY = -999;
+          for (let i = startI; i < pg.rows.length; i++) {
+            const r = pg.rows[i];
+            const fullLine = r.tokens.map(t => t.str).join(' ').trim();
+            if (/^(amounts|sub\s*total|total|grand\s*total|balance|invoice\s*amount\s*in\s*words|terms\s*and\s*conditions|thanks\s*for|declaration)/i.test(fullLine)) break;
+
+            const buckets = {};
+            r.tokens.forEach(t => {
+              const tx = (t.x + t.x1) / 2;
+              const col = colDefs.find(c => tx >= c.minX && tx < c.maxX);
+              if (col) {
+                if (!buckets[col.key]) buckets[col.key] = [];
+                buckets[col.key].push(t.str);
+              }
+            });
+
+            const hsnMatch = (buckets.hsn || []).join(' ').match(/\b(\d{4,8})\b/);
+            const qtyRaw = cleanNum((buckets.qty || []).join(' '));
+            const rateRaw = cleanNum((buckets.rate || []).join(' '));
+            const taxableRaw = cleanNum((buckets.taxable || []).join(' '));
+            const amtRaw = cleanNum((buckets.amt || []).join(' '));
+            const hasRowNums = (qtyRaw !== null ? 1 : 0) + (rateRaw !== null ? 1 : 0) + (taxableRaw !== null ? 1 : 0) + (amtRaw !== null ? 1 : 0) + (hsnMatch ? 1 : 0);
+
+            if (hasRowNums < 2) {
+              if (items.length && lastItemY > 0 && (r.y - lastItemY) <= yTol * 3.2) {
+                const cgstSub = (buckets.cgst || []).join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
+                const sgstSub = (buckets.sgst || []).join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
+                if (cgstSub || sgstSub) {
+                  const pct = (cgstSub ? parseFloat(cgstSub[1]) : 0) + (sgstSub ? parseFloat(sgstSub[1]) : 0);
+                  if (pct > 0) items[items.length - 1].gst = snapGSTSlab(pct);
+                }
+                const descSub = (buckets.desc || []).join(' ').replace(/^[\d.|\\\/\-]+\s*/, '').trim();
+                if (descSub && /[A-Za-z]{2,}/.test(descSub) && !/^(total|sub\s*total|balance|amounts|terms)/i.test(descSub)) {
+                  items[items.length - 1].name = (items[items.length - 1].name + ' ' + descSub).trim();
+                  lastItemY = r.y;
+                }
+              }
+              continue;
+            }
+
+            let name = (buckets.desc || []).join(' ').replace(/^\d+\s+/, '').replace(/^[^A-Za-z0-9]+/, '').trim();
+            if (!name || name.length < 2) continue;
+
+            let qty = qtyRaw || 0;
+            let rate = rateRaw || 0;
+            const taxable = taxableRaw || 0;
+            const amt = amtRaw || 0;
+
+            if (qty <= 0 && rate > 0 && taxable > 0) {
+              qty = Math.max(1, Math.round(taxable / rate));
+            } else if (qty <= 0 && rate > 0 && amt > 0) {
+              qty = Math.max(1, Math.round(amt / rate));
+            }
+            if (qty <= 0) qty = 1;
+
+            if (taxable > 0 && qty > 0 && (rate <= 0 || Math.abs(rate * qty - taxable) > taxable * 0.25)) {
+              rate = Math.round((taxable / qty) * 100) / 100;
+            } else if (rate <= 0 && amt > 0 && qty > 0) {
+              rate = Math.round((amt / qty) * 100) / 100;
+            }
+
+            let gst = 5;
+            const cgstM = (buckets.cgst || []).join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
+            const sgstM = (buckets.sgst || []).join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
+            const taxM = (buckets.tax || []).join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
+            if (cgstM || sgstM) {
+              gst = snapGSTSlab((cgstM ? parseFloat(cgstM[1]) : 0) + (sgstM ? parseFloat(sgstM[1]) : 0));
+            } else if (taxM) {
+              gst = snapGSTSlab(parseFloat(taxM[1]));
+            } else if (taxable > 0 && amt > taxable) {
+              gst = snapGSTSlab(((amt - taxable) / taxable) * 100);
+            }
+
+            const mrp = cleanNum((buckets.mrp || []).join(' ')) || 0;
+            items.push({ name, hsn: hsnMatch ? hsnMatch[1] : '0000', qty, mrp, rate, gst });
+            lastItemY = r.y;
+          }
+        }
+
+        if (items.length === 0) {
+          const fb = parseBillText(rawText, storeGstin);
+          return {
+            parsed: {
+              supplierName: supplierName || fb.supplierName,
+              supplierGstin: supplierGstin || fb.supplierGstin,
+              supplierAddress: addrParts.join(', ') || fb.supplierAddress,
+              billNo: billNo || fb.billNo,
+              billDate: billDate || fb.billDate,
+              taxType: fb.taxType || taxType,
+              items: fb.items
+            },
+            rawText,
+            rotation: best ? best.deg : 0,
+            previewUrl: best ? best.previewUrl : dataUrl
+          };
+        }
+
+        return {
+          parsed: {
+            supplierName,
+            supplierGstin,
+            supplierAddress: addrParts.join(', '),
+            billNo,
+            billDate,
+            taxType,
+            items
+          },
+          rawText,
+          rotation: best ? best.deg : 0,
+          previewUrl: best ? best.previewUrl : dataUrl
         };
       }
 
@@ -1490,7 +1818,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             productId: pid, isNewProduct: !existingProd,
             name: existingProd ? existingProd.name : item.name,
             hsn: item.hsn && item.hsn !== '0000' ? item.hsn : (existingProd ? existingProd.hsn : '0000'),
-            qty: item.qty, rate: item.rate, gst: item.gst, esp: suggestedEsp
+            qty: item.qty, mrp: Number(item.mrp) || (existingProd ? (existingProd.mrp || 0) : 0), rate: item.rate, gst: item.gst, esp: suggestedEsp
           });
           addedCount++;
         });
@@ -2953,15 +3281,22 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                     </div>
                   </div>
                   <div class="flex flex-wrap gap-2 shrink-0">
-                    <label class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold cursor-pointer shadow-sm"><i data-lucide="file-up" class="w-4 h-4"></i><span>Upload PDF / Bill</span><input id="bill-file-input" type="file" accept=".pdf,application/pdf,image/*,.txt,.csv" class="hidden" /></label>
+                    <label class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold cursor-pointer shadow-sm"><i data-lucide="file-up" class="w-4 h-4"></i><span>Upload PDF / Photo</span><input id="bill-file-input" type="file" accept=".pdf,application/pdf,image/*,.txt,.csv" class="hidden" /></label>
+                    <button id="open-camera-scan-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm"><i data-lucide="camera" class="w-4 h-4"></i><span>Camera Scan</span></button>
                     <button id="open-paste-bill-btn" type="button" class="px-3.5 py-2.5 rounded-xl bg-white border border-blue-200 text-blue-700 text-xs sm:text-sm font-semibold">Paste Text</button>
                     <button id="try-sample-bill-btn" type="button" class="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs sm:text-sm font-semibold">Test Sample Bill</button>
                   </div>
                 </div>
                 ${purchaseForm.scanStatus ? `
                   <div class="mt-3 bg-white rounded-xl border border-blue-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-blue-900">
-                    <span>${escapeHtml(purchaseForm.scanStatus)}</span>
-                    ${purchaseForm.pasteText ? `<button id="view-extracted-text-btn" type="button" class="text-blue-700 underline font-semibold shrink-0">View Extracted Text</button>` : ''}
+                    <div class="flex items-center gap-3 min-w-0">
+                      ${purchaseForm.scanPreviewUrl ? `<img src="${purchaseForm.scanPreviewUrl}" alt="Bill preview" class="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0">` : ''}
+                      <span>${escapeHtml(purchaseForm.scanStatus)}</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      ${purchaseForm.scanRawImage ? `<button id="rotate-rescan-img-btn" type="button" class="px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-300 text-blue-800 font-semibold hover:bg-blue-100">↻ Rotate 90° &amp; Re-Read</button>` : ''}
+                      ${purchaseForm.pasteText ? `<button id="view-extracted-text-btn" type="button" class="text-blue-700 underline font-semibold shrink-0">View Extracted Text</button>` : ''}
+                    </div>
                   </div>
                 ` : ''}
               </div>
@@ -2994,39 +3329,97 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                   <strong>Fast Keyboard Entry:</strong> Type Item Name → press <strong>Enter</strong> (jumps to <strong>Qty</strong>) → <strong>Enter</strong> (jumps to <strong>Buy Rate</strong>) → <strong>Enter</strong> (jumps to <strong>ESP</strong>) → <strong>Enter</strong> (adds next row!).
                 </div>
 
-                <div class="overflow-x-auto">
+                <div>
                   ${computedLines.length ? `
-                    <table class="w-full text-left text-xs sm:text-sm">
-                      <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
-                        <tr>
-                          <th class="px-2 py-2">Item Name</th>
-                          <th class="px-2 py-2 w-24">HSN</th>
-                          <th class="px-2 py-2 w-16">Qty</th>
-                          <th class="px-2 py-2 w-24">Buy Rate</th>
-                          <th class="px-2 py-2 w-20">GST%</th>
-                          <th class="px-2 py-2 w-28 text-blue-700">Landing / Pc</th>
-                          <th class="px-2 py-2 w-28 text-emerald-700">ESP (Sale ₹)</th>
-                          <th class="px-2 py-2 text-right">Total</th>
-                          <th class="px-2 py-2 w-8"></th>
-                        </tr>
-                      </thead>
-                      <tbody class="divide-y divide-slate-100">
-                        ${computedLines.map((l, idx) => `
+                    <!-- Mobile Stacked Cards (No Horizontal Scroll Jump!) -->
+                    <div class="md:hidden space-y-3">
+                      ${computedLines.map((l, idx) => `
+                        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                          <div class="flex items-start gap-2">
+                            <div class="flex-1 space-y-1.5">
+                              <input data-pur-idx="${idx}" data-field="name" enterkeyhint="next" list="pur-prod-datalist" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg font-semibold text-sm" />
+                              <div class="grid grid-cols-2 gap-2">
+                                <input data-pur-idx="${idx}" data-field="barcode" enterkeyhint="next" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s)" class="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-lg text-xs font-mono text-slate-600" />
+                                <input data-pur-idx="${idx}" data-field="hsn" enterkeyhint="next" value="${escapeHtml(l.hsn)}" placeholder="HSN" class="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-lg text-xs font-mono" />
+                              </div>
+                            </div>
+                            <button type="button" data-pur-del="${idx}" class="p-2 text-slate-400 hover:text-rose-600 shrink-0"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                          </div>
+                          <div class="grid grid-cols-3 gap-2">
+                            <div>
+                              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Qty</label>
+                              <input data-pur-idx="${idx}" data-field="qty" enterkeyhint="next" type="number" step="any" min="0.01" value="${l.qty}" class="w-full px-2.5 py-2 border border-slate-300 bg-white rounded-lg text-center font-bold" />
+                            </div>
+                            <div>
+                              <label class="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">MRP ₹</label>
+                              <input data-pur-idx="${idx}" data-field="mrp" enterkeyhint="next" type="number" step="0.01" value="${l.mrp || ''}" placeholder="MRP" class="w-full px-2.5 py-2 border border-purple-200 bg-white rounded-lg text-right font-semibold text-purple-900" />
+                            </div>
+                            <div>
+                              <label class="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Buy Rate ₹</label>
+                              <input data-pur-idx="${idx}" data-field="rate" enterkeyhint="next" type="number" step="0.01" value="${l.rate}" class="w-full px-2.5 py-2 border border-slate-300 bg-white rounded-lg text-right font-semibold" />
+                            </div>
+                          </div>
+                          <div class="grid grid-cols-3 gap-2 items-end">
+                            <div>
+                              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">GST %</label>
+                              <select data-pur-idx="${idx}" data-field="gst" class="w-full px-2 py-2 border border-slate-300 rounded-lg bg-white font-semibold">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select>
+                            </div>
+                            <div>
+                              <label class="block text-[10px] font-bold text-blue-700 uppercase mb-0.5">Landing / Pc</label>
+                              <div data-pur-lc="${idx}" class="px-2 py-2 rounded-lg bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</div>
+                            </div>
+                            <div>
+                              <label class="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">ESP (Sale ₹)</label>
+                              <div class="flex items-center gap-1">
+                                <input data-pur-idx="${idx}" data-field="esp" enterkeyhint="done" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-full min-w-0 px-2 py-2 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" />
+                                <button type="button" data-pur-tier="${idx}" class="px-2 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button>
+                              </div>
+                            </div>
+                          </div>
+                          <div class="flex items-center justify-between pt-1.5 border-t border-slate-200 text-xs">
+                            <span class="text-slate-500 font-medium">Row Total (incl. GST)</span>
+                            <span data-pur-total="${idx}" class="font-bold text-slate-900">${fmtINR(l.total)}</span>
+                          </div>
+                        </div>
+                      `).join('')}
+                    </div>
+
+                    <!-- Desktop / Tablet Excel-Style Table -->
+                    <div class="hidden md:block overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
                           <tr>
-                            <td class="px-2 py-2 space-y-1"><input data-pur-idx="${idx}" data-field="name" list="pur-prod-datalist" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full min-w-[150px] px-2 py-1 border border-slate-300 rounded font-medium" /><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
-                            <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="hsn" value="${escapeHtml(l.hsn)}" class="w-22 px-1.5 py-1 border border-slate-300 rounded font-mono text-xs" /></td>
-                            <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-24 min-w-[84px] px-2 py-1.5 border border-slate-300 rounded-lg text-center font-bold" /></td>
-                            <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-28 min-w-[96px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
-                            <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
-                            <td class="px-2 py-2"><div class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</div></td>
-                            <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-24 min-w-[88px] px-2 py-1.5 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button></div></td>
-                            <td class="px-2 py-2 text-right font-bold">${fmtINR(l.total)}</td>
-                            <td class="px-2 py-2"><button data-pur-del="${idx}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
+                            <th class="px-2 py-2">Item Name</th>
+                            <th class="px-2 py-2 w-24">HSN</th>
+                            <th class="px-2 py-2 w-20">Qty</th>
+                            <th class="px-2 py-2 w-24 text-purple-700">MRP ₹</th>
+                            <th class="px-2 py-2 w-24">Buy Rate</th>
+                            <th class="px-2 py-2 w-20">GST%</th>
+                            <th class="px-2 py-2 w-28 text-blue-700">Landing / Pc</th>
+                            <th class="px-2 py-2 w-32 text-emerald-700">ESP (Sale ₹)</th>
+                            <th class="px-2 py-2 text-right">Total</th>
+                            <th class="px-2 py-2 w-8"></th>
                           </tr>
-                        `).join('')}
-                      </tbody>
-                    </table>
-                  ` : `<div class="py-8 text-center text-xs text-slate-400 border-2 border-dashed rounded-xl">Upload a PDF/Photo bill above, click Test Sample Bill, or add an item row manually.</div>`}
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${computedLines.map((l, idx) => `
+                            <tr>
+                              <td class="px-2 py-2 space-y-1"><input data-pur-idx="${idx}" data-field="name" list="pur-prod-datalist" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full min-w-[150px] px-2 py-1 border border-slate-300 rounded font-medium" /><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
+                              <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="hsn" value="${escapeHtml(l.hsn)}" class="w-22 px-1.5 py-1 border border-slate-300 rounded font-mono text-xs" /></td>
+                              <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-20 min-w-[76px] px-2 py-1.5 border border-slate-300 rounded-lg text-center font-bold" /></td>
+                              <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="mrp" type="number" step="0.01" value="${l.mrp || ''}" placeholder="MRP" class="w-24 min-w-[84px] px-2 py-1.5 border border-purple-200 rounded-lg text-right font-semibold text-purple-900" /></td>
+                              <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-24 min-w-[88px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
+                              <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
+                              <td class="px-2 py-2"><div data-pur-lc="${idx}" class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</div></td>
+                              <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-24 min-w-[84px] px-2 py-1.5 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button></div></td>
+                              <td data-pur-total="${idx}" class="px-2 py-2 text-right font-bold">${fmtINR(l.total)}</td>
+                              <td class="px-2 py-2"><button type="button" data-pur-del="${idx}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
+                            </tr>
+                          `).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  ` : `<div class="py-8 text-center text-xs text-slate-400 border-2 border-dashed rounded-xl">Upload a PDF/Photo bill above, tap Camera Scan, or add an item row manually.</div>`}
                   <datalist id="pur-prod-datalist">${(biz.products || []).map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('')}</datalist>
                 </div>
                 <div>
@@ -3037,9 +3430,9 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
 
                 <div class="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-slate-200">
                   <div class="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5 text-xs space-y-1 min-w-[240px]">
-                    <div class="flex justify-between"><span>Taxable Value</span><span>${fmtINR(taxableTotal)}</span></div>
-                    <div class="flex justify-between"><span>Input GST (ITC)</span><span>${fmtINR(cgstTotal + sgstTotal + igstTotal)}</span></div>
-                    <div class="flex justify-between text-sm font-bold border-t border-blue-200 pt-1"><span>Net Purchase Bill</span><span class="text-blue-700">${fmtINR(grandTotal)}</span></div>
+                    <div class="flex justify-between"><span>Taxable Value</span><span id="pur-taxable-total">${fmtINR(taxableTotal)}</span></div>
+                    <div class="flex justify-between"><span>Input GST (ITC)</span><span id="pur-gst-total">${fmtINR(cgstTotal + sgstTotal + igstTotal)}</span></div>
+                    <div class="flex justify-between text-sm font-bold border-t border-blue-200 pt-1"><span>Net Purchase Bill</span><span id="pur-grand-total" class="text-blue-700">${fmtINR(grandTotal)}</span></div>
                   </div>
                   <div class="flex gap-2">
                     <button id="pur-clear-btn" class="px-4 py-2.5 rounded-xl border text-xs font-semibold">Clear</button>
@@ -3081,6 +3474,27 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         });
 
         if (purchaseForm.subTab === 'entry') {
+          const rotBtn = document.getElementById('rotate-rescan-img-btn');
+          if (rotBtn && purchaseForm.scanRawImage) {
+            rotBtn.addEventListener('click', async () => {
+              const nextDeg = ((purchaseForm.scanRotation || 0) + 90) % 360;
+              purchaseForm.scanRotation = nextDeg;
+              purchaseForm.scanStatus = `Rotating photo to ${nextDeg}° & re-scanning...`;
+              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              try {
+                const ocrOut = await extractStructuredImageOCR(purchaseForm.scanRawImage, biz.settings.gstin, nextDeg);
+                purchaseForm.pasteText = ocrOut.rawText;
+                purchaseForm.scanPreviewUrl = ocrOut.previewUrl || purchaseForm.scanRawImage;
+                const count = applyParsedBillToPurchaseForm(ocrOut.parsed, biz);
+                purchaseForm.scanStatus = count
+                  ? `Re-scanned at ${nextDeg}°! Detected ${ocrOut.parsed.supplierName || 'Party'} & ${count} item(s). Verify & set ESP.`
+                  : `Re-scanned at ${nextDeg}° — no items found at this angle. Tap Rotate 90° again if needed.`;
+              } catch (err) {
+                purchaseForm.scanStatus = 'Could not re-scan rotated image.';
+              }
+              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+            });
+          }
           const viewExtBtn = document.getElementById('view-extracted-text-btn');
           if (viewExtBtn) viewExtBtn.addEventListener('click', () => document.getElementById('open-paste-bill-btn').click());
 
@@ -3127,20 +3541,47 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               }
               renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
             } else if (isImg) {
-              const reader = new FileReader();
-              reader.onload = async ev => {
-                purchaseForm.scanStatus = 'Reading image with OCR... please wait.'; renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              purchaseForm.scanStatus = 'Preparing photo (optimizing memory)... please wait.';
+              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              const objUrl = URL.createObjectURL(file);
+              const tmpImg = new Image();
+              tmpImg.onload = async () => {
+                // Compress huge 12MP–50MP mobile camera photos to lightweight <=1200px JPEG to avoid Android Chrome low-memory errors
+                const maxDim = window.innerWidth < 768 ? 1200 : 1600;
+                const sc = Math.min(1, maxDim / Math.max(tmpImg.naturalWidth || 1, tmpImg.naturalHeight || 1));
+                const c = document.createElement('canvas');
+                c.width = Math.round((tmpImg.naturalWidth || 1000) * sc);
+                c.height = Math.round((tmpImg.naturalHeight || 1000) * sc);
+                c.getContext('2d').drawImage(tmpImg, 0, 0, c.width, c.height);
+                const compressedUrl = c.toDataURL('image/jpeg', 0.80);
+                c.width = 0; c.height = 0;
+                URL.revokeObjectURL(objUrl);
+                const ev = { target: { result: compressedUrl } };
+                purchaseForm.scanRawImage = ev.target.result;
+                purchaseForm.scanPreviewUrl = ev.target.result;
+                purchaseForm.scanRotation = 0;
+                purchaseForm.scanStatus = 'Scanning bill photo (auto-detecting orientation)... please wait.';
+                renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
                 try {
-                  if (!window.Tesseract) throw new Error('OCR unavailable');
-                  const res = await Tesseract.recognize(ev.target.result, 'eng');
-                  const ocrText = (res && res.data && res.data.text) || '';
-                  purchaseForm.pasteText = ocrText;
-                  const count = applyParsedBillToPurchaseForm(parseBillText(ocrText, biz.settings.gstin), biz);
-                  purchaseForm.scanStatus = count ? `Extracted ${count} item(s)! Review, set ESP, and confirm.` : 'Image scanned — click View Extracted Text or add rows below.';
-                } catch (err) { purchaseForm.scanStatus = 'Image attached — use Paste Text or connect AI OCR.'; }
+                  const ocrOut = await extractStructuredImageOCR(ev.target.result, biz.settings.gstin, null, (msg) => {
+                    purchaseForm.scanStatus = msg;
+                    renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+                  });
+                  purchaseForm.pasteText = ocrOut.rawText;
+                  purchaseForm.scanRotation = ocrOut.rotation || 0;
+                  purchaseForm.scanPreviewUrl = ocrOut.previewUrl || ev.target.result;
+                  const count = applyParsedBillToPurchaseForm(ocrOut.parsed, biz);
+                  purchaseForm.scanStatus = count
+                    ? `Photo scanned (${ocrOut.rotation}°)! Detected ${ocrOut.parsed.supplierName || 'Party'} & ${count} item(s). Verify Qty/Rate, set ESP, or tap Rotate 90° if sideways.`
+                    : `Photo scanned (${ocrOut.rotation}°) — if photo looks sideways, tap Rotate 90° & Re-Read or connect a free Gemini AI Key for best camera accuracy.`;
+                  showToast(count ? `Detected ${count} item(s) from photo!` : 'Photo scanned — verify or rotate', count ? 'success' : 'info');
+                } catch (err) {
+                  purchaseForm.scanStatus = 'Image attached — tap Rotate 90° or connect free Gemini AI Key for camera photos.';
+                }
                 renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
               };
-              reader.readAsDataURL(file);
+              tmpImg.onerror = () => { URL.revokeObjectURL(objUrl); purchaseForm.scanStatus = 'Could not open image — try Camera Scan button instead.'; renderPurchase(el, biz); };
+              tmpImg.src = objUrl;
             } else {
               const rawText = await file.text();
               purchaseForm.pasteText = rawText;
@@ -3176,17 +3617,53 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           document.getElementById('pur-tax-type').addEventListener('change', e => { purchaseForm.taxType = e.target.value; renderPurchase(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pur-payment').addEventListener('change', e => { purchaseForm.paymentStatus = e.target.value; });
           const addPurchaseRowAndFocus = () => {
-            purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, rate: 0, gst: 5, esp: 0, priceTiers: [] });
+            purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, mrp: 0, rate: 0, gst: 5, esp: 0, priceTiers: [] });
             renderPurchase(el, biz, { idx: purchaseCart.length - 1, field: 'name' });
             if (window.lucide) lucide.createIcons();
           };
 
           document.getElementById('pur-add-blank-row-btn').addEventListener('click', addPurchaseRowAndFocus);
 
+          const updatePurchaseTotalsInPlace = () => {
+            let taxSum = 0, gstSum = 0, grandSum = 0;
+            purchaseCart.forEach((l, i) => {
+              const qty = Number(l.qty) || 0;
+              const rate = Number(l.rate) || 0;
+              const gst = Number(l.gst) || 0;
+              const base = qty * rate;
+              const taxAmt = base * (gst / 100);
+              const tot = base + taxAmt;
+              const lc = rate * (1 + gst / 100);
+              taxSum += base; gstSum += taxAmt; grandSum += tot;
+              el.querySelectorAll(`[data-pur-lc="${i}"]`).forEach(n => { n.textContent = fmtINR(lc); });
+              el.querySelectorAll(`[data-pur-total="${i}"]`).forEach(n => { n.textContent = fmtINR(tot); });
+            });
+            const tEl = document.getElementById('pur-taxable-total');
+            const gEl = document.getElementById('pur-gst-total');
+            const grEl = document.getElementById('pur-grand-total');
+            if (tEl) tEl.textContent = fmtINR(taxSum);
+            if (gEl) gEl.textContent = fmtINR(gstSum);
+            if (grEl) grEl.textContent = fmtINR(grandSum);
+          };
+
+          const focusVisiblePurField = (idx, field) => {
+            const matches = Array.from(el.querySelectorAll(`[data-pur-idx="${idx}"][data-field="${field}"]`));
+            const targetInp = matches.find(n => n.offsetParent !== null) || matches[0];
+            if (targetInp) {
+              targetInp.focus();
+              if (targetInp.select) targetInp.select();
+            }
+          };
+
           el.querySelectorAll('[data-pur-idx]').forEach(inp => {
             const idx = Number(inp.dataset.purIdx), f = inp.dataset.field;
             const applyChange = (val) => {
-              purchaseCart[idx][f] = (f === 'name' || f === 'hsn' || f === 'barcode') ? val : (Number(val) || 0);
+              const parsedVal = (f === 'name' || f === 'hsn' || f === 'barcode') ? val : (Number(val) || 0);
+              purchaseCart[idx][f] = parsedVal;
+              // Sync sibling mobile/desktop input with same idx & field
+              el.querySelectorAll(`[data-pur-idx="${idx}"][data-field="${f}"]`).forEach(other => {
+                if (other !== inp && other.value !== String(val)) other.value = val;
+              });
               if (f === 'name') {
                 const match = (biz.products || []).find(p => p.name.toLowerCase() === String(val || '').trim().toLowerCase());
                 if (match) {
@@ -3195,45 +3672,130 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                   purchaseCart[idx].hsn = match.hsn || '0000';
                   purchaseCart[idx].barcode = match.barcode || '';
                   purchaseCart[idx].gst = match.gst || 0;
+                  if (!purchaseCart[idx].mrp) purchaseCart[idx].mrp = match.mrp || 0;
                   if (!purchaseCart[idx].rate) purchaseCart[idx].rate = match.purchaseRate || 0;
                   if (!purchaseCart[idx].esp) purchaseCart[idx].esp = match.saleRate || 0;
+                  ['hsn', 'barcode', 'gst', 'mrp', 'rate', 'esp'].forEach(k => {
+                    el.querySelectorAll(`[data-pur-idx="${idx}"][data-field="${k}"]`).forEach(n => { n.value = purchaseCart[idx][k] || (k === 'gst' ? 0 : ''); });
+                  });
                 }
               }
+              updatePurchaseTotalsInPlace();
             };
 
-            inp.addEventListener('change', e => {
-              applyChange(e.target.value);
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-            });
+            inp.addEventListener('input', e => applyChange(e.target.value));
+            inp.addEventListener('change', e => applyChange(e.target.value));
 
             inp.addEventListener('keydown', e => {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 applyChange(inp.value);
-                if (f === 'name') {
-                  renderPurchase(el, biz, { idx, field: 'qty' });
-                } else if (f === 'qty') {
-                  renderPurchase(el, biz, { idx, field: 'rate' });
-                } else if (f === 'rate') {
-                  renderPurchase(el, biz, { idx, field: 'esp' });
-                } else if (f === 'gst') {
-                  renderPurchase(el, biz, { idx, field: 'esp' });
-                } else if (f === 'esp') {
+                if (f === 'name') focusVisiblePurField(idx, 'qty');
+                else if (f === 'qty') focusVisiblePurField(idx, 'mrp');
+                else if (f === 'mrp') focusVisiblePurField(idx, 'rate');
+                else if (f === 'rate') focusVisiblePurField(idx, 'esp');
+                else if (f === 'gst') focusVisiblePurField(idx, 'esp');
+                else if (f === 'esp') {
                   if (idx === purchaseCart.length - 1) addPurchaseRowAndFocus();
-                  else renderPurchase(el, biz, { idx: idx + 1, field: 'name' });
+                  else focusVisiblePurField(idx + 1, 'name');
                 } else {
-                  renderPurchase(el, biz, { idx, field: 'qty' });
+                  focusVisiblePurField(idx, 'qty');
                 }
-                if (window.lucide) lucide.createIcons();
               }
             });
           });
 
           if (focusTarget) {
-            setTimeout(() => {
-              const targetInp = el.querySelector(`[data-pur-idx="${focusTarget.idx}"][data-field="${focusTarget.field}"]`);
-              if (targetInp) { targetInp.focus(); if (targetInp.select) targetInp.select(); }
-            }, 20);
+            setTimeout(() => focusVisiblePurField(focusTarget.idx, focusTarget.field), 20);
+          }
+
+          // In-App Live Camera Scanner (prevents Android Chrome low-memory tab reload!)
+          const camScanBtn = document.getElementById('open-camera-scan-btn');
+          if (camScanBtn) {
+            camScanBtn.addEventListener('click', async () => {
+              if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showToast('Camera access not supported here — use Upload PDF / Photo', 'info');
+                return;
+              }
+              openModal('Camera Bill Scanner', `
+                <div class="space-y-3">
+                  <div class="relative bg-black rounded-xl overflow-hidden aspect-[3/4] max-h-[60vh] flex items-center justify-center">
+                    <video id="live-cam-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                  </div>
+                  <p class="text-[11px] text-slate-500 text-center">Hold phone upright over the bill in good light, then tap <strong>Capture &amp; Scan</strong>.</p>
+                  <div class="flex justify-end gap-2">
+                    <button type="button" id="cam-cancel-btn" class="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
+                    <button type="button" id="cam-capture-btn" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold">Capture &amp; Scan Bill</button>
+                  </div>
+                </div>
+              `, 'max-w-md');
+
+              let stream = null;
+              const stopCam = () => { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } };
+              try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+                const vid = document.getElementById('live-cam-video');
+                if (vid) vid.srcObject = stream;
+              } catch (err) {
+                stopCam(); closeModal();
+                showToast('Camera permission denied — please select photo from Gallery instead', 'error');
+                return;
+              }
+
+              const cancelBtn = document.getElementById('cam-cancel-btn');
+              if (cancelBtn) cancelBtn.addEventListener('click', () => { stopCam(); closeModal(); });
+
+              const capBtn = document.getElementById('cam-capture-btn');
+              if (capBtn) capBtn.addEventListener('click', async () => {
+                const vid = document.getElementById('live-cam-video');
+                if (!vid || !vid.videoWidth) return;
+                const scale = Math.min(1, 1200 / Math.max(vid.videoWidth, vid.videoHeight));
+                const c = document.createElement('canvas');
+                c.width = Math.round(vid.videoWidth * scale);
+                c.height = Math.round(vid.videoHeight * scale);
+                c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
+                const dataUrl = c.toDataURL('image/jpeg', 0.82);
+                c.width = 0; c.height = 0;
+                stopCam(); closeModal();
+
+                const apiKey = (biz.settings && biz.settings.geminiApiKey) ? biz.settings.geminiApiKey.trim() : '';
+                purchaseForm.scanRawImage = dataUrl;
+                purchaseForm.scanPreviewUrl = dataUrl;
+                purchaseForm.scanRotation = 0;
+                if (apiKey) {
+                  purchaseForm.scanStatus = 'AI reading captured bill photo with Gemini Vision...';
+                  renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+                  try {
+                    const blob = await (await fetch(dataUrl)).blob();
+                    const fObj = new File([blob], 'camera-bill.jpg', { type: 'image/jpeg' });
+                    const aiRes = await extractBillWithGeminiAI(fObj, apiKey);
+                    purchaseForm.pasteText = aiRes.rawText;
+                    const count = applyParsedBillToPurchaseForm(aiRes.parsed, biz);
+                    purchaseForm.scanStatus = `AI Scan Complete! Detected ${aiRes.parsed.supplierName || 'Supplier'} & ${count} item(s).`;
+                    showToast(`AI extracted ${count} items!`, 'success');
+                    renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+                    return;
+                  } catch (e) {}
+                }
+                purchaseForm.scanStatus = 'Scanning captured photo... please wait.';
+                renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+                try {
+                  const ocrOut = await extractStructuredImageOCR(dataUrl, biz.settings.gstin, null, (msg) => {
+                    purchaseForm.scanStatus = msg; renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+                  });
+                  purchaseForm.pasteText = ocrOut.rawText;
+                  purchaseForm.scanRotation = ocrOut.rotation || 0;
+                  purchaseForm.scanPreviewUrl = ocrOut.previewUrl || dataUrl;
+                  const count = applyParsedBillToPurchaseForm(ocrOut.parsed, biz);
+                  purchaseForm.scanStatus = count
+                    ? `Photo scanned (${ocrOut.rotation}°)! Detected ${ocrOut.parsed.supplierName || 'Party'} & ${count} item(s). Verify & set ESP.`
+                    : `Photo scanned (${ocrOut.rotation}°) — tap Rotate 90° & Re-Read or connect a free Gemini AI Key.`;
+                } catch (e) {
+                  purchaseForm.scanStatus = 'Could not read photo — try again in brighter light or connect AI Key.';
+                }
+                renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              });
+            });
           }
           const impPoSel = document.getElementById('pur-import-po-sel');
           if (impPoSel) impPoSel.addEventListener('change', e => {
@@ -3272,7 +3834,21 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             if (!purchaseForm.supplierName.trim() || !purchaseForm.billNo.trim()) {
               showToast('Please enter Party / Supplier Name & Invoice No.', 'error'); return;
             }
-            const validLines = computedLines.filter(l => l.name.trim() && l.qty > 0);
+            const liveLines = purchaseCart.map(l => {
+              const qty = Number(l.qty) || 0, rate = Number(l.rate) || 0, gst = Number(l.gst) || 0;
+              const taxable = qty * rate;
+              const taxAmt = taxable * (gst / 100);
+              const cgst = purchaseForm.taxType === 'INTRA' ? taxAmt / 2 : 0;
+              const sgst = purchaseForm.taxType === 'INTRA' ? taxAmt / 2 : 0;
+              const igst = purchaseForm.taxType === 'INTER' ? taxAmt : 0;
+              return { ...l, qty, rate, gst, mrp: Number(l.mrp) || 0, taxable, cgst, sgst, igst, total: taxable + taxAmt };
+            });
+            taxableTotal = liveLines.reduce((s, l) => s + l.taxable, 0);
+            cgstTotal = liveLines.reduce((s, l) => s + l.cgst, 0);
+            sgstTotal = liveLines.reduce((s, l) => s + l.sgst, 0);
+            igstTotal = liveLines.reduce((s, l) => s + l.igst, 0);
+            grandTotal = liveLines.reduce((s, l) => s + l.total, 0);
+            const validLines = liveLines.filter(l => l.name.trim() && l.qty > 0);
             if (!validLines.length) { showToast('Add at least one valid item', 'error'); return; }
 
             openModal('Confirm Purchase Bill & Stock Update', `
@@ -3333,7 +3909,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
                   prod.landingCost = landingCost;
                   prod.lastSupplier = record.supplierName;
                   prod.saleRate = finalEsp;
-                  prod.mrp = Math.max(prod.mrp || 0, finalEsp);
+                  prod.mrp = Number(line.mrp) > 0 ? Number(line.mrp) : Math.max(prod.mrp || 0, finalEsp);
                   prod.gst = line.gst;
                   if (line.barcode) prod.barcode = line.barcode.trim();
                   if (Array.isArray(line.priceTiers) && line.priceTiers.length) prod.priceTiers = line.priceTiers;
