@@ -974,10 +974,10 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
   "billDate": "YYYY-MM-DD format",
   "taxType": "INTRA or INTER",
   "items": [
-    { "name": "Item description", "hsn": "HSN/SAC code or 0000", "qty": 1, "rate": 0, "gst": 0 }
+    { "name": "Exact printed item description", "hsn": "HSN/SAC/H.code or 0000", "qty": 1, "mrp": 0, "rate": 0, "gst": 0 }
   ]
 }
-Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for Bill of Supply / 0% GST). qty and rate must be numbers.`;
+Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/notes). rate must be unit taxable buy rate (if row has item discount and Net/Taxable Amt, use Net Amt / qty). mrp is unit MRP if column exists else 0. gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for Bill of Supply). qty, mrp, and rate must be numbers.`;
 
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
           method: 'POST',
@@ -996,6 +996,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           name: cleanPdfLigatures(it.name || ''),
           hsn: String(it.hsn || '0000').trim(),
           qty: Number(it.qty) || 1,
+          mrp: Number(it.mrp) || 0,
           rate: Number(it.rate) || 0,
           gst: snapGSTSlab(it.gst)
         })).filter(it => it.name && it.qty > 0);
@@ -1385,6 +1386,56 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           }
         }
 
+        // HSN-Anchor Fallback for dense/shaded-header bills (e.g. MAX GAIN AGENCIES where OCR skips shaded table headers!)
+        if (items.length === 0) {
+          const cleanN = (s) => {
+            const m = String(s || '').replace(/[₹£€%&=<>\[\]()]/g, '').replace(/,/g, '.').match(/^(\d+(?:\.\d{1,3})?)$/);
+            return m ? parseFloat(m[1]) : null;
+          };
+          pg.rows.forEach(r => {
+            const lineStr = r.tokens.map(t => t.str).join(' ');
+            if (/^(round\s*off|total|grand\s*total|gst\s*\d|in\s*words|checked|authorised|to\s*:|phone|gstin)/i.test(lineStr)) return;
+            const hsnIdx = r.tokens.findIndex(t => /^\d{6,8}$/.test(t.str.replace(/[^0-9]/g, '')) && t.str.replace(/[^0-9]/g, '').length >= 6 && t.x > pg.width * 0.15 && t.x < pg.width * 0.65);
+            if (hsnIdx === -1) return;
+            const hsn = r.tokens[hsnIdx].str.replace(/[^0-9]/g, '').slice(0, 8);
+            const leftToks = r.tokens.slice(0, hsnIdx);
+            const rightToks = r.tokens.slice(hsnIdx + 1);
+            // Check if token immediately before HSN is GST% (0, 5, 12, 18, 28)
+            let gst = 5;
+            if (leftToks.length) {
+              const lastL = leftToks[leftToks.length - 1].str.replace(/[^0-9]/g, '');
+              if (['0', '5', '12', '18', '28'].includes(lastL)) {
+                gst = Number(lastL);
+                leftToks.pop();
+              }
+            }
+            const name = leftToks.map(t => t.str).join(' ')
+              .replace(/^\(?\d{1,2}\)?[\s.|\/\-]+/, '')
+              .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9%)]+$/g, '').trim();
+            if (!name || name.length < 3 || !/[A-Za-z]{2,}/.test(name)) return;
+            const nums = rightToks.map(t => cleanN(t.str)).filter(v => v !== null);
+            if (nums.length < 2) return;
+            // Typical Indian wholesale order after HSN: [MRP, Price, Qty, Gross, Disc, NetAmt, GstAmt, Total]
+            let mrp = 0, rate = 0, qty = 1;
+            if (nums.length >= 3) {
+              mrp = nums[0];
+              rate = nums[1];
+              qty = nums[2] > 0 && nums[2] <= 5000 ? nums[2] : 1;
+              // If Discount & Net Amt exist (e.g. nums[5] = Net Amt), compute exact net taxable buy rate after discount!
+              if (nums.length >= 6 && nums[5] > 0 && qty > 0) {
+                const netRate = nums[5] / qty;
+                if (netRate > 0 && netRate <= rate * 1.15 && netRate >= rate * 0.5) {
+                  rate = Math.round(netRate * 100) / 100;
+                }
+              }
+            } else {
+              rate = nums[0];
+              qty = nums[1] > 0 ? nums[1] : 1;
+            }
+            if (rate > 0) items.push({ name, hsn, qty, mrp, rate, gst });
+          });
+        }
+
         if (items.length === 0) {
           const fb = parseBillText(rawText, storeGstin);
           return {
@@ -1407,161 +1458,539 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         };
       }
 
-      function openBillPhotoEditorModal(rawDataUrl, el, biz) {
-        const img = new Image();
-        img.onload = () => {
-          let rotDeg = 0;
-          // Normalized crop box [0..1] in current rotated coordinates
-          let crop = { x: 0.02, y: 0.02, w: 0.96, h: 0.96 };
+      function openLiveCameraScannerModal(el, biz, existingPages = []) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Camera access not supported here — use Upload PDF / Photo', 'info');
+          return;
+        }
+        const pages = Array.isArray(existingPages) ? [...existingPages] : [];
+        let stream = null;
+        let videoTrack = null;
+        let hwZoomSupported = false;
+        let zoomVal = 1.0;
+        let zoomMin = 1.0, zoomMax = 3.0;
+        let torchOn = false;
 
-          openModal('Preview, Rotate & Crop Bill Photo', `
-            <div class="space-y-3">
-              <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2">
-                <div class="flex items-center gap-1.5">
-                  <button type="button" id="bpe-rot-left" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs font-bold hover:bg-slate-100">↶ Rotate Left 90°</button>
-                  <button type="button" id="bpe-rot-right" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs font-bold hover:bg-slate-100">↷ Rotate Right 90°</button>
+        openModal('Camera Bill Scanner (Multi-Page)', `
+          <div class="space-y-3">
+            <div id="cam-view-wrap" class="relative bg-black rounded-xl overflow-hidden aspect-[3/4] max-h-[54vh] flex items-center justify-center select-none cursor-crosshair">
+              <video id="live-cam-video" autoplay playsinline muted class="w-full h-full object-cover transition-transform duration-150 origin-center"></video>
+              <div id="cam-focus-ring" class="hidden pointer-events-none absolute w-16 h-16 -ml-8 -mt-8 rounded-full border-2 border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.7)]"></div>
+              <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+                <span class="px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-semibold">Tap screen to Focus</span>
+                <div class="flex items-center gap-1.5 pointer-events-auto">
+                  <button type="button" id="cam-focus-btn" class="px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/80 text-white text-[11px] font-bold border border-white/25">🎯 Focus</button>
+                  <button type="button" id="cam-torch-btn" class="hidden px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/80 text-white text-[11px] font-bold border border-white/25">🔦 Flash</button>
                 </div>
-                <button type="button" id="bpe-reset-crop" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-100">Reset Crop</button>
-              </div>
-
-              <div class="relative bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center p-2 select-none" style="min-height:240px;">
-                <div id="bpe-stage" class="relative inline-block max-w-full" style="touch-action:none;">
-                  <canvas id="bpe-canvas" class="block max-w-full max-h-[52vh] rounded"></canvas>
-                  <div id="bpe-crop-box" class="absolute border-2 border-emerald-400 bg-emerald-400/10 cursor-move" style="box-shadow:0 0 0 9999px rgba(15,23,42,0.52);touch-action:none;">
-                    <div data-handle="tl" class="absolute -top-2.5 -left-2.5 w-6 h-6 rounded-full bg-emerald-500 border-2 border-white shadow cursor-nwse-resize"></div>
-                    <div data-handle="tr" class="absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-emerald-500 border-2 border-white shadow cursor-nesw-resize"></div>
-                    <div data-handle="bl" class="absolute -bottom-2.5 -left-2.5 w-6 h-6 rounded-full bg-emerald-500 border-2 border-white shadow cursor-nesw-resize"></div>
-                    <div data-handle="br" class="absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-emerald-500 border-2 border-white shadow cursor-nwse-resize"></div>
-                  </div>
-                </div>
-              </div>
-
-              <p class="text-[11px] text-slate-500 text-center">Rotate until the bill text is upright, drag the green corners to crop around the bill, then tap <strong>Scan Bill Now</strong>.</p>
-
-              <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" id="bpe-cancel" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-600">Cancel</button>
-                <button type="button" id="bpe-scan-now" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">Scan Bill Now</button>
               </div>
             </div>
-          `, 'max-w-xl');
 
-          const canvas = document.getElementById('bpe-canvas');
-          const cropBox = document.getElementById('bpe-crop-box');
-          if (!canvas || !cropBox) return;
+            <!-- Zoom Slider -->
+            <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              <span class="text-[11px] font-bold text-slate-600 shrink-0">Zoom</span>
+              <button type="button" id="cam-zoom-out" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold text-sm flex items-center justify-center">−</button>
+              <input id="cam-zoom-slider" type="range" min="1" max="3" step="0.1" value="1" class="flex-1 accent-emerald-600" />
+              <button type="button" id="cam-zoom-in" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold text-sm flex items-center justify-center">+</button>
+              <span id="cam-zoom-label" class="text-xs font-mono font-bold text-emerald-700 w-10 text-right">1.0x</span>
+            </div>
 
-          const drawPreview = () => {
-            const swap = rotDeg === 90 || rotDeg === 270;
-            const rw = swap ? img.naturalHeight : img.naturalWidth;
-            const rh = swap ? img.naturalWidth : img.naturalHeight;
-            const maxPreview = 720;
-            const sc = Math.min(1, maxPreview / Math.max(rw, rh));
-            canvas.width = Math.max(1, Math.round(rw * sc));
-            canvas.height = Math.max(1, Math.round(rh * sc));
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.save();
-            ctx.translate(canvas.width / 2, canvas.height / 2);
-            ctx.rotate((rotDeg * Math.PI) / 180);
-            ctx.drawImage(img, -(img.naturalWidth * sc) / 2, -(img.naturalHeight * sc) / 2, img.naturalWidth * sc, img.naturalHeight * sc);
-            ctx.restore();
-            syncCropBox();
-          };
+            <!-- Captured Multi-Page Queue -->
+            <div id="cam-pages-strip" class="flex items-center gap-2 overflow-x-auto py-1"></div>
 
-          const syncCropBox = () => {
-            cropBox.style.left = (crop.x * 100).toFixed(2) + '%';
-            cropBox.style.top = (crop.y * 100).toFixed(2) + '%';
-            cropBox.style.width = (crop.w * 100).toFixed(2) + '%';
-            cropBox.style.height = (crop.h * 100).toFixed(2) + '%';
-          };
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+              <button type="button" id="cam-cancel-btn" class="px-3.5 py-2 rounded-xl border text-xs font-semibold text-slate-600">Cancel</button>
+              <div class="flex items-center gap-2">
+                <button type="button" id="cam-capture-btn" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm">📷 Capture Page ${pages.length + 1}</button>
+                <button type="button" id="cam-done-btn" class="${pages.length ? '' : 'hidden '}px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">Crop &amp; Scan (${pages.length}) →</button>
+              </div>
+            </div>
+          </div>
+        `, 'max-w-md');
 
-          // Touch + Mouse drag for 4 corners and moving crop box
-          let dragMode = null;
-          let startClientX = 0, startClientY = 0;
-          let startCrop = null;
+        const stopCam = () => {
+          if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; videoTrack = null; }
+        };
 
-          const onPointerDown = (e) => {
-            const handle = e.target && e.target.dataset ? e.target.dataset.handle : null;
-            dragMode = handle || 'move';
-            startClientX = e.clientX;
-            startClientY = e.clientY;
-            startCrop = { ...crop };
-            if (e.target && e.target.setPointerCapture) {
-              try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
-            }
-            e.preventDefault();
-          };
-
-          const onPointerMove = (e) => {
-            if (!dragMode || !startCrop) return;
-            const rect = canvas.getBoundingClientRect();
-            if (!rect.width || !rect.height) return;
-            const dx = (e.clientX - startClientX) / rect.width;
-            const dy = (e.clientY - startClientY) / rect.height;
-            const minSize = 0.12;
-            let { x, y, w, h } = startCrop;
-
-            if (dragMode === 'move') {
-              x = Math.max(0, Math.min(1 - w, x + dx));
-              y = Math.max(0, Math.min(1 - h, y + dy));
+        const renderPagesStrip = () => {
+          const strip = document.getElementById('cam-pages-strip');
+          const capBtn = document.getElementById('cam-capture-btn');
+          const doneBtn = document.getElementById('cam-done-btn');
+          if (capBtn) capBtn.textContent = `📷 Capture Page ${pages.length + 1}`;
+          if (doneBtn) {
+            if (pages.length > 0) {
+              doneBtn.classList.remove('hidden');
+              doneBtn.textContent = `Crop & Scan (${pages.length}) →`;
             } else {
-              if (dragMode.includes('l')) {
-                const nx = Math.max(0, Math.min(x + w - minSize, x + dx));
-                w = (x + w) - nx; x = nx;
+              doneBtn.classList.add('hidden');
+            }
+          }
+          if (!strip) return;
+          if (!pages.length) {
+            strip.innerHTML = `<div class="text-[11px] text-slate-400">Capture Page 1, then Page 2, Page 3... for multi-page bills.</div>`;
+            return;
+          }
+          strip.innerHTML = pages.map((p, idx) => `
+            <div class="relative shrink-0">
+              <img src="${p.rawUrl}" class="w-12 h-14 object-cover rounded-lg border-2 border-emerald-500" />
+              <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/70 text-white text-[9px] font-bold">P${idx + 1}</span>
+              <button type="button" data-rm-cam-pg="${idx}" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow">×</button>
+            </div>
+          `).join('');
+          strip.querySelectorAll('[data-rm-cam-pg]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              pages.splice(Number(btn.dataset.rmCamPg), 1);
+              renderPagesStrip();
+            });
+          });
+        };
+
+        const applyZoom = async (val) => {
+          zoomVal = Math.max(zoomMin, Math.min(zoomMax, Number(val) || 1));
+          const slider = document.getElementById('cam-zoom-slider');
+          const lbl = document.getElementById('cam-zoom-label');
+          const vid = document.getElementById('live-cam-video');
+          if (slider) slider.value = String(zoomVal.toFixed(1));
+          if (lbl) lbl.textContent = zoomVal.toFixed(1) + 'x';
+          if (hwZoomSupported && videoTrack) {
+            try {
+              await videoTrack.applyConstraints({ advanced: [{ zoom: zoomVal }] });
+              if (vid) vid.style.transform = '';
+              return;
+            } catch (e) {}
+          }
+          if (vid) vid.style.transform = `scale(${zoomVal.toFixed(2)})`;
+        };
+
+        const triggerFocus = async (normX = 0.5, normY = 0.5, showRing = true) => {
+          const wrap = document.getElementById('cam-view-wrap');
+          const ring = document.getElementById('cam-focus-ring');
+          if (showRing && wrap && ring) {
+            ring.style.left = (normX * 100) + '%';
+            ring.style.top = (normY * 100) + '%';
+            ring.classList.remove('hidden');
+            clearTimeout(ring._t);
+            ring._t = setTimeout(() => ring.classList.add('hidden'), 900);
+          }
+          if (!videoTrack) return;
+          try {
+            const caps = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {};
+            const adv = {};
+            if (caps.focusMode && caps.focusMode.includes('single-shot')) adv.focusMode = 'single-shot';
+            else if (caps.focusMode && caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
+            if (caps.pointsOfInterest) adv.pointsOfInterest = [{ x: normX, y: normY }];
+            if (Object.keys(adv).length) await videoTrack.applyConstraints({ advanced: [adv] });
+            // Re-enable continuous autofocus after single-shot lock
+            if (adv.focusMode === 'single-shot' && caps.focusMode && caps.focusMode.includes('continuous')) {
+              setTimeout(() => {
+                if (videoTrack) videoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+              }, 800);
+            }
+          } catch (e) {}
+        };
+
+        renderPagesStrip();
+
+        (async () => {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+              audio: false
+            });
+            const vid = document.getElementById('live-cam-video');
+            if (vid) vid.srcObject = stream;
+            videoTrack = stream.getVideoTracks()[0] || null;
+            if (videoTrack && videoTrack.getCapabilities) {
+              const caps = videoTrack.getCapabilities();
+              if (caps.zoom) {
+                hwZoomSupported = true;
+                zoomMin = Math.max(1, caps.zoom.min || 1);
+                zoomMax = Math.min(5, caps.zoom.max || 3);
+                const slider = document.getElementById('cam-zoom-slider');
+                if (slider) { slider.min = String(zoomMin); slider.max = String(zoomMax); slider.step = String(caps.zoom.step || 0.1); }
               }
-              if (dragMode.includes('r')) {
-                w = Math.max(minSize, Math.min(1 - x, w + dx));
+              if (caps.torch) {
+                const tBtn = document.getElementById('cam-torch-btn');
+                if (tBtn) tBtn.classList.remove('hidden');
               }
-              if (dragMode.includes('t')) {
-                const ny = Math.max(0, Math.min(y + h - minSize, y + dy));
-                h = (y + h) - ny; y = ny;
-              }
-              if (dragMode.includes('b')) {
-                h = Math.max(minSize, Math.min(1 - y, h + dy));
+              if (caps.focusMode && caps.focusMode.includes('continuous')) {
+                videoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
               }
             }
-            crop = { x, y, w, h };
-            syncCropBox();
+          } catch (err) {
+            stopCam(); closeModal();
+            showToast('Camera permission denied — please select photo from Gallery instead', 'error');
+          }
+        })();
+
+        const wrap = document.getElementById('cam-view-wrap');
+        if (wrap) wrap.addEventListener('click', (e) => {
+          if (e.target && e.target.closest('button')) return;
+          const r = wrap.getBoundingClientRect();
+          const nx = Math.max(0.05, Math.min(0.95, (e.clientX - r.left) / r.width));
+          const ny = Math.max(0.05, Math.min(0.95, (e.clientY - r.top) / r.height));
+          triggerFocus(nx, ny, true);
+        });
+
+        const focusBtn = document.getElementById('cam-focus-btn');
+        if (focusBtn) focusBtn.addEventListener('click', () => triggerFocus(0.5, 0.5, true));
+
+        const torchBtn = document.getElementById('cam-torch-btn');
+        if (torchBtn) torchBtn.addEventListener('click', async () => {
+          if (!videoTrack) return;
+          torchOn = !torchOn;
+          try {
+            await videoTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+            torchBtn.textContent = torchOn ? '🔦 Flash ON' : '🔦 Flash';
+            torchBtn.classList.toggle('bg-amber-500', torchOn);
+          } catch (e) { torchOn = false; }
+        });
+
+        const zSlider = document.getElementById('cam-zoom-slider');
+        if (zSlider) zSlider.addEventListener('input', e => applyZoom(e.target.value));
+        const zOut = document.getElementById('cam-zoom-out');
+        if (zOut) zOut.addEventListener('click', () => applyZoom(zoomVal - 0.3));
+        const zIn = document.getElementById('cam-zoom-in');
+        if (zIn) zIn.addEventListener('click', () => applyZoom(zoomVal + 0.3));
+
+        const cancelBtn = document.getElementById('cam-cancel-btn');
+        if (cancelBtn) cancelBtn.addEventListener('click', () => {
+          stopCam();
+          if (pages.length) openBillPhotoEditorModal(pages, el, biz);
+          else closeModal();
+        });
+
+        const capBtn = document.getElementById('cam-capture-btn');
+        if (capBtn) capBtn.addEventListener('click', () => {
+          const vid = document.getElementById('live-cam-video');
+          if (!vid || !vid.videoWidth) return;
+          const vw = vid.videoWidth, vh = vid.videoHeight;
+          // If using digital zoom fallback, crop center region matching zoomVal!
+          const digZ = (!hwZoomSupported && zoomVal > 1.01) ? zoomVal : 1;
+          const cropW = vw / digZ, cropH = vh / digZ;
+          const cropX = (vw - cropW) / 2, cropY = (vh - cropH) / 2;
+          const scale = Math.min(1, 1300 / Math.max(cropW, cropH));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(cropW * scale));
+          c.height = Math.max(1, Math.round(cropH * scale));
+          c.getContext('2d').drawImage(vid, cropX, cropY, cropW, cropH, 0, 0, c.width, c.height);
+          const dataUrl = c.toDataURL('image/jpeg', 0.85);
+          c.width = 0; c.height = 0;
+
+          pages.push({ rawUrl: dataUrl, rotDeg: 0, crop: { x: 0.02, y: 0.02, w: 0.96, h: 0.96 } });
+          showToast(`Page ${pages.length} captured! Capture next page or tap Crop & Scan.`, 'success');
+          renderPagesStrip();
+        });
+
+        const doneBtn = document.getElementById('cam-done-btn');
+        if (doneBtn) doneBtn.addEventListener('click', () => {
+          stopCam(); closeModal();
+          if (pages.length) openBillPhotoEditorModal(pages, el, biz);
+        });
+      }
+
+      // Pure-JS 3x3 Projective Homography Solver & Bilinear Perspective Warp (CamScanner-style 4-corner straighten!)
+      function computeHomography(srcPts, dstPts) {
+        // Solve A * h = b for 8 unknowns (h0..h7, h8=1) mapping dst -> src
+        const A = [], b = [];
+        for (let i = 0; i < 4; i++) {
+          const sx = srcPts[i].x, sy = srcPts[i].y;
+          const dx = dstPts[i].x, dy = dstPts[i].y;
+          A.push([dx, dy, 1, 0, 0, 0, -sx * dx, -sx * dy]);
+          b.push(sx);
+          A.push([0, 0, 0, dx, dy, 1, -sy * dx, -sy * dy]);
+          b.push(sy);
+        }
+        // Gaussian elimination with partial pivoting
+        const n = 8;
+        for (let col = 0; col < n; col++) {
+          let maxRow = col;
+          for (let r = col + 1; r < n; r++) {
+            if (Math.abs(A[r][col]) > Math.abs(A[maxRow][col])) maxRow = r;
+          }
+          [A[col], A[maxRow]] = [A[maxRow], A[col]];
+          [b[col], b[maxRow]] = [b[maxRow], b[col]];
+          const piv = A[col][col] || 1e-12;
+          for (let j = col; j < n; j++) A[col][j] /= piv;
+          b[col] /= piv;
+          for (let r = 0; r < n; r++) {
+            if (r === col) continue;
+            const f = A[r][col];
+            for (let j = col; j < n; j++) A[r][j] -= f * A[col][j];
+            b[r] -= f * b[col];
+          }
+        }
+        return [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], 1];
+      }
+
+      function warpPerspectiveCanvas(srcCanvas, quadNorm, maxOutDim) {
+        const sw = srcCanvas.width, sh = srcCanvas.height;
+        const pts = quadNorm.map(p => ({ x: p.x * sw, y: p.y * sh }));
+        const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+        const topW = dist(pts[0], pts[1]), botW = dist(pts[3], pts[2]);
+        const leftH = dist(pts[0], pts[3]), rightH = dist(pts[1], pts[2]);
+        let outW = Math.max(80, Math.round(Math.max(topW, botW)));
+        let outH = Math.max(80, Math.round(Math.max(leftH, rightH)));
+        const sc = Math.min(1, maxOutDim / Math.max(outW, outH));
+        outW = Math.max(60, Math.round(outW * sc));
+        outH = Math.max(60, Math.round(outH * sc));
+
+        const dstPts = [
+          { x: 0, y: 0 },
+          { x: outW - 1, y: 0 },
+          { x: outW - 1, y: outH - 1 },
+          { x: 0, y: outH - 1 }
+        ];
+        const H = computeHomography(pts, dstPts);
+
+        const srcData = srcCanvas.getContext('2d').getImageData(0, 0, sw, sh).data;
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = outW; outCanvas.height = outH;
+        const outCtx = outCanvas.getContext('2d');
+        const outImg = outCtx.createImageData(outW, outH);
+        const dst = outImg.data;
+
+        for (let y = 0; y < outH; y++) {
+          for (let x = 0; x < outW; x++) {
+            const denom = H[6] * x + H[7] * y + 1;
+            const sx = (H[0] * x + H[1] * y + H[2]) / denom;
+            const sy = (H[3] * x + H[4] * y + H[5]) / denom;
+            const oIdx = (y * outW + x) * 4;
+            if (sx >= 0 && sx < sw - 1 && sy >= 0 && sy < sh - 1) {
+              const x0 = sx | 0, y0 = sy | 0;
+              const fx = sx - x0, fy = sy - y0;
+              const i00 = (y0 * sw + x0) * 4;
+              const i10 = i00 + 4;
+              const i01 = i00 + sw * 4;
+              const i11 = i01 + 4;
+              const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+              dst[oIdx]     = srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11;
+              dst[oIdx + 1] = srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11;
+              dst[oIdx + 2] = srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11;
+              dst[oIdx + 3] = 255;
+            } else {
+              dst[oIdx] = dst[oIdx + 1] = dst[oIdx + 2] = 255;
+              dst[oIdx + 3] = 255;
+            }
+          }
+        }
+        outCtx.putImageData(outImg, 0, 0);
+        return outCanvas;
+      }
+
+      function defaultQuad() {
+        return [
+          { x: 0.03, y: 0.03 }, // TL
+          { x: 0.97, y: 0.03 }, // TR
+          { x: 0.97, y: 0.97 }, // BR
+          { x: 0.03, y: 0.97 }  // BL
+        ];
+      }
+
+      function openBillPhotoEditorModal(pagesOrUrl, el, biz) {
+        const normalizePg = (p) => {
+          if (typeof p === 'string') return { rawUrl: p, rotDeg: 0, quad: defaultQuad() };
+          return {
+            rawUrl: p.rawUrl,
+            rotDeg: p.rotDeg || 0,
+            quad: Array.isArray(p.quad) && p.quad.length === 4 ? p.quad.map(pt => ({ x: pt.x, y: pt.y })) : defaultQuad()
           };
+        };
+        const pages = Array.isArray(pagesOrUrl) ? pagesOrUrl.map(normalizePg) : [normalizePg(pagesOrUrl)];
+        let activeIdx = 0;
+        let currentImg = null;
+        const hasAiKey = !!(biz.settings && biz.settings.geminiApiKey && biz.settings.geminiApiKey.trim());
 
-          const onPointerUp = () => { dragMode = null; startCrop = null; };
+        openModal('Preview, Rotate & 4-Corner Crop', `
+          <div class="space-y-3">
+            <!-- Multi-Page Tabs + Add Page Buttons -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-blue-50/70 border border-blue-200 rounded-xl p-2">
+              <div id="bpe-page-tabs" class="flex flex-wrap items-center gap-1.5"></div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="bpe-add-cam-page" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">+ Camera Page</button>
+                <label class="px-2.5 py-1 rounded-lg bg-white border border-blue-300 text-blue-800 text-[11px] font-bold cursor-pointer hover:bg-blue-50">+ File Page<input id="bpe-add-file-input" type="file" accept="image/*" class="hidden" /></label>
+              </div>
+            </div>
 
-          cropBox.addEventListener('pointerdown', onPointerDown);
-          window.addEventListener('pointermove', onPointerMove);
-          window.addEventListener('pointerup', onPointerUp);
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2">
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="bpe-rot-left" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs font-bold hover:bg-slate-100">↶ Left 90°</button>
+                <button type="button" id="bpe-rot-right" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs font-bold hover:bg-slate-100">↷ Right 90°</button>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="bpe-reset-crop" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-100">Reset Corners</button>
+                <button type="button" id="bpe-del-page" class="hidden px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-100">Remove</button>
+              </div>
+            </div>
 
-          const cleanupEvents = () => {
-            window.removeEventListener('pointermove', onPointerMove);
-            window.removeEventListener('pointerup', onPointerUp);
+            <div class="relative bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center p-3 select-none" style="min-height:240px;">
+              <div id="bpe-stage" class="relative inline-block max-w-full" style="touch-action:none;">
+                <canvas id="bpe-canvas" class="block max-w-full max-h-[50vh] rounded"></canvas>
+                <svg id="bpe-quad-svg" class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+                  <polygon id="bpe-quad-poly" points="3,3 97,3 97,97 3,97" fill="rgba(16,185,129,0.12)" stroke="#34d399" stroke-width="0.9" vector-effect="non-scaling-stroke" />
+                </svg>
+                <div data-corner="0" class="absolute w-7 h-7 -ml-3.5 -mt-3.5 rounded-full bg-emerald-500 border-2 border-white shadow-lg flex items-center justify-center text-[9px] font-bold text-white cursor-grab" style="touch-action:none;">1</div>
+                <div data-corner="1" class="absolute w-7 h-7 -ml-3.5 -mt-3.5 rounded-full bg-emerald-500 border-2 border-white shadow-lg flex items-center justify-center text-[9px] font-bold text-white cursor-grab" style="touch-action:none;">2</div>
+                <div data-corner="2" class="absolute w-7 h-7 -ml-3.5 -mt-3.5 rounded-full bg-emerald-500 border-2 border-white shadow-lg flex items-center justify-center text-[9px] font-bold text-white cursor-grab" style="touch-action:none;">3</div>
+                <div data-corner="3" class="absolute w-7 h-7 -ml-3.5 -mt-3.5 rounded-full bg-emerald-500 border-2 border-white shadow-lg flex items-center justify-center text-[9px] font-bold text-white cursor-grab" style="touch-action:none;">4</div>
+              </div>
+            </div>
+
+            <p class="text-[11px] text-slate-500 text-center">Drag each green corner dot (<strong>1–4</strong>) freely to the 4 exact corners of the paper bill — it will automatically straighten angled photos before scanning!</p>
+            ${!hasAiKey ? `<div class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-center justify-between gap-2"><span><strong>Tip:</strong> For dense 15–20 item paper bills with pen marks, connect a free <strong>Gemini AI Key</strong> for 99% accuracy.</span></div>` : `<div class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 text-center font-semibold">✨ Gemini AI Vision Active — High-Accuracy Reading Enabled</div>`}
+
+            <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" id="bpe-cancel" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-600">Cancel</button>
+              <button type="button" id="bpe-scan-now" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">Scan ${pages.length > 1 ? `All ${pages.length} Pages` : 'Bill Now'}</button>
+            </div>
+          </div>
+        `, 'max-w-xl');
+
+        const canvas = document.getElementById('bpe-canvas');
+        const stage = document.getElementById('bpe-stage');
+        const poly = document.getElementById('bpe-quad-poly');
+        if (!canvas || !stage || !poly) return;
+
+        const cornerEls = [0, 1, 2, 3].map(i => stage.querySelector(`[data-corner="${i}"]`));
+
+        const syncQuadOverlay = () => {
+          const q = pages[activeIdx].quad;
+          poly.setAttribute('points', q.map(p => `${(p.x * 100).toFixed(2)},${(p.y * 100).toFixed(2)}`).join(' '));
+          q.forEach((p, i) => {
+            if (cornerEls[i]) {
+              cornerEls[i].style.left = (p.x * 100).toFixed(2) + '%';
+              cornerEls[i].style.top = (p.y * 100).toFixed(2) + '%';
+            }
+          });
+        };
+
+        const renderPageTabs = () => {
+          const tabs = document.getElementById('bpe-page-tabs');
+          const delBtn = document.getElementById('bpe-del-page');
+          const scanBtn = document.getElementById('bpe-scan-now');
+          if (delBtn) delBtn.classList.toggle('hidden', pages.length <= 1);
+          if (scanBtn) scanBtn.textContent = pages.length > 1 ? `Scan All ${pages.length} Pages` : 'Scan Bill Now';
+          if (!tabs) return;
+          tabs.innerHTML = pages.map((p, idx) => `
+            <button type="button" data-bpe-tab="${idx}" class="px-2.5 py-1 rounded-lg text-xs font-bold ${idx === activeIdx ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'}">Page ${idx + 1}</button>
+          `).join('');
+          tabs.querySelectorAll('[data-bpe-tab]').forEach(btn => {
+            btn.addEventListener('click', () => { activeIdx = Number(btn.dataset.bpeTab); loadActivePage(); });
+          });
+        };
+
+        const drawPreview = () => {
+          if (!currentImg) return;
+          const pg = pages[activeIdx];
+          const swap = pg.rotDeg === 90 || pg.rotDeg === 270;
+          const rw = swap ? currentImg.naturalHeight : currentImg.naturalWidth;
+          const rh = swap ? currentImg.naturalWidth : currentImg.naturalHeight;
+          const maxPreview = 720;
+          const sc = Math.min(1, maxPreview / Math.max(rw, rh));
+          canvas.width = Math.max(1, Math.round(rw * sc));
+          canvas.height = Math.max(1, Math.round(rh * sc));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.save();
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate((pg.rotDeg * Math.PI) / 180);
+          ctx.drawImage(currentImg, -(currentImg.naturalWidth * sc) / 2, -(currentImg.naturalHeight * sc) / 2, currentImg.naturalWidth * sc, currentImg.naturalHeight * sc);
+          ctx.restore();
+          syncQuadOverlay();
+        };
+
+        const loadActivePage = () => {
+          renderPageTabs();
+          const im = new Image();
+          im.onload = () => { currentImg = im; drawPreview(); };
+          im.src = pages[activeIdx].rawUrl;
+        };
+
+        let activeCorner = -1;
+        cornerEls.forEach((dot, idx) => {
+          if (!dot) return;
+          dot.addEventListener('pointerdown', (e) => {
+            activeCorner = idx;
+            if (dot.setPointerCapture) { try { dot.setPointerCapture(e.pointerId); } catch (err) {} }
+            e.preventDefault();
+          });
+        });
+
+        const onPointerMove = (e) => {
+          if (activeCorner < 0) return;
+          const rect = canvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+          pages[activeIdx].quad[activeCorner] = { x: nx, y: ny };
+          syncQuadOverlay();
+        };
+        const onPointerUp = () => { activeCorner = -1; };
+
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
+        const cleanupEvents = () => {
+          window.removeEventListener('pointermove', onPointerMove);
+          window.removeEventListener('pointerup', onPointerUp);
+        };
+
+        document.getElementById('bpe-rot-left').addEventListener('click', () => {
+          pages[activeIdx].rotDeg = (pages[activeIdx].rotDeg + 270) % 360;
+          pages[activeIdx].quad = defaultQuad();
+          drawPreview();
+        });
+        document.getElementById('bpe-rot-right').addEventListener('click', () => {
+          pages[activeIdx].rotDeg = (pages[activeIdx].rotDeg + 90) % 360;
+          pages[activeIdx].quad = defaultQuad();
+          drawPreview();
+        });
+        document.getElementById('bpe-reset-crop').addEventListener('click', () => {
+          pages[activeIdx].quad = defaultQuad();
+          syncQuadOverlay();
+        });
+        document.getElementById('bpe-del-page').addEventListener('click', () => {
+          if (pages.length <= 1) return;
+          pages.splice(activeIdx, 1);
+          activeIdx = Math.max(0, activeIdx - 1);
+          loadActivePage();
+        });
+        document.getElementById('bpe-add-cam-page').addEventListener('click', () => {
+          cleanupEvents(); closeModal();
+          openLiveCameraScannerModal(el, biz, pages);
+        });
+        const addFileInp = document.getElementById('bpe-add-file-input');
+        if (addFileInp) addFileInp.addEventListener('change', (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const objUrl = URL.createObjectURL(f);
+          const ti = new Image();
+          ti.onload = () => {
+            const maxDim = window.innerWidth < 768 ? 1600 : 2200;
+            const sc = Math.min(1, maxDim / Math.max(ti.naturalWidth || 1, ti.naturalHeight || 1));
+            const c = document.createElement('canvas');
+            c.width = Math.round((ti.naturalWidth || 1000) * sc);
+            c.height = Math.round((ti.naturalHeight || 1000) * sc);
+            c.getContext('2d').drawImage(ti, 0, 0, c.width, c.height);
+            const dataUrl = c.toDataURL('image/jpeg', 0.88);
+            c.width = 0; c.height = 0;
+            URL.revokeObjectURL(objUrl);
+            pages.push({ rawUrl: dataUrl, rotDeg: 0, quad: defaultQuad() });
+            activeIdx = pages.length - 1;
+            loadActivePage();
           };
+          ti.src = objUrl;
+        });
 
-          document.getElementById('bpe-rot-left').addEventListener('click', () => {
-            rotDeg = (rotDeg + 270) % 360;
-            crop = { x: 0.02, y: 0.02, w: 0.96, h: 0.96 };
-            drawPreview();
-          });
-          document.getElementById('bpe-rot-right').addEventListener('click', () => {
-            rotDeg = (rotDeg + 90) % 360;
-            crop = { x: 0.02, y: 0.02, w: 0.96, h: 0.96 };
-            drawPreview();
-          });
-          document.getElementById('bpe-reset-crop').addEventListener('click', () => {
-            crop = { x: 0.02, y: 0.02, w: 0.96, h: 0.96 };
-            syncCropBox();
-          });
-          document.getElementById('bpe-cancel').addEventListener('click', () => {
-            cleanupEvents(); closeModal();
-          });
+        document.getElementById('bpe-cancel').addEventListener('click', () => { cleanupEvents(); closeModal(); });
 
-          document.getElementById('bpe-scan-now').addEventListener('click', async () => {
-            cleanupEvents();
-            // Render exact rotated + cropped bill image at crisp OCR resolution (memory-safe on mobile)
-            const swap = rotDeg === 90 || rotDeg === 270;
-            const fullW = swap ? img.naturalHeight : img.naturalWidth;
-            const fullH = swap ? img.naturalWidth : img.naturalHeight;
-            const maxDim = window.innerWidth < 768 ? 1300 : 1800;
+        const renderStraightenedPageDataUrl = (pg) => new Promise((resolve) => {
+          const im = new Image();
+          im.onload = () => {
+            const swap = pg.rotDeg === 90 || pg.rotDeg === 270;
+            const fullW = swap ? im.naturalHeight : im.naturalWidth;
+            const fullH = swap ? im.naturalWidth : im.naturalHeight;
+            const maxDim = window.innerWidth < 768 ? 1600 : 2200;
             const baseScale = Math.min(1, maxDim / Math.max(fullW, fullH));
-
             const rotC = document.createElement('canvas');
             rotC.width = Math.max(1, Math.round(fullW * baseScale));
             rotC.height = Math.max(1, Math.round(fullH * baseScale));
@@ -1570,66 +1999,92 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             rctx.fillRect(0, 0, rotC.width, rotC.height);
             rctx.save();
             rctx.translate(rotC.width / 2, rotC.height / 2);
-            rctx.rotate((rotDeg * Math.PI) / 180);
-            rctx.drawImage(img, -(img.naturalWidth * baseScale) / 2, -(img.naturalHeight * baseScale) / 2, img.naturalWidth * baseScale, img.naturalHeight * baseScale);
+            rctx.rotate((pg.rotDeg * Math.PI) / 180);
+            rctx.drawImage(im, -(im.naturalWidth * baseScale) / 2, -(im.naturalHeight * baseScale) / 2, im.naturalWidth * baseScale, im.naturalHeight * baseScale);
             rctx.restore();
 
-            const sx = Math.round(crop.x * rotC.width);
-            const sy = Math.round(crop.y * rotC.height);
-            const sw = Math.max(20, Math.round(crop.w * rotC.width));
-            const sh = Math.max(20, Math.round(crop.h * rotC.height));
-
-            const outC = document.createElement('canvas');
-            outC.width = sw; outC.height = sh;
-            outC.getContext('2d').drawImage(rotC, sx, sy, sw, sh, 0, 0, sw, sh);
-            const croppedDataUrl = outC.toDataURL('image/jpeg', 0.85);
+            // Apply 4-corner perspective warp to straighten tilted bills into a flat rectangle!
+            const outC = warpPerspectiveCanvas(rotC, pg.quad, maxDim);
+            const outUrl = outC.toDataURL('image/jpeg', 0.90);
             rotC.width = 0; rotC.height = 0;
             outC.width = 0; outC.height = 0;
-            closeModal();
+            resolve(outUrl);
+          };
+          im.src = pg.rawUrl;
+        });
 
-            purchaseForm.scanRawImage = rawDataUrl;
-            purchaseForm.scanPreviewUrl = croppedDataUrl;
-            purchaseForm.scanRotation = rotDeg;
+        document.getElementById('bpe-scan-now').addEventListener('click', async () => {
+          cleanupEvents();
+          closeModal();
 
-            const apiKey = (biz.settings && biz.settings.geminiApiKey) ? biz.settings.geminiApiKey.trim() : '';
+          purchaseForm.scanPages = pages;
+          purchaseForm.scanRawImage = pages[0].rawUrl;
+
+          const apiKey = (biz.settings && biz.settings.geminiApiKey) ? biz.settings.geminiApiKey.trim() : '';
+          let totalItemsAdded = 0;
+          const allRawTexts = [];
+          let firstSupplier = '';
+
+          for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+            purchaseForm.scanStatus = `Straightening & Scanning Page ${pIdx + 1} of ${pages.length}... please wait.`;
+            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+
+            const straightenedUrl = await renderStraightenedPageDataUrl(pages[pIdx]);
+            if (pIdx === 0) purchaseForm.scanPreviewUrl = straightenedUrl;
+
+            let parsedPage = null;
+            let rawPageText = '';
+
             if (apiKey) {
-              purchaseForm.scanStatus = 'AI reading cropped bill photo with Gemini Vision...';
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
               try {
-                const blob = await (await fetch(croppedDataUrl)).blob();
-                const fObj = new File([blob], 'bill-cropped.jpg', { type: 'image/jpeg' });
+                const blob = await (await fetch(straightenedUrl)).blob();
+                const fObj = new File([blob], `bill-page-${pIdx + 1}.jpg`, { type: 'image/jpeg' });
                 const aiRes = await extractBillWithGeminiAI(fObj, apiKey);
-                purchaseForm.pasteText = aiRes.rawText;
-                const count = applyParsedBillToPurchaseForm(aiRes.parsed, biz);
-                purchaseForm.scanStatus = `AI Scan Complete! Detected ${aiRes.parsed.supplierName || 'Supplier'} & ${count} item(s). Verify & set ESP.`;
-                showToast(`AI extracted ${count} items!`, 'success');
-                renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-                return;
+                parsedPage = aiRes.parsed;
+                rawPageText = aiRes.rawText;
               } catch (err) {
-                showToast('AI scan failed — using built-in OCR', 'info');
+                if (pIdx === 0) showToast('AI scan failed — using built-in OCR', 'info');
               }
             }
 
-            purchaseForm.scanStatus = 'Reading cropped bill photo... please wait.';
-            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-            try {
-              // User already visually oriented the bill upright, so scan cleanly at 0° in a single fast pass!
-              const ocrOut = await extractStructuredImageOCR(croppedDataUrl, biz.settings.gstin, 0);
-              purchaseForm.pasteText = ocrOut.rawText;
-              const count = applyParsedBillToPurchaseForm(ocrOut.parsed, biz);
-              purchaseForm.scanStatus = count
-                ? `Bill photo scanned! Detected ${ocrOut.parsed.supplierName || 'Party'} & ${count} item(s). Verify Qty/Rate/MRP & set ESP.`
-                : 'Photo scanned — tap Crop / Rotate to tighten the crop around the items table, or connect a free Gemini AI Key.';
-              showToast(count ? `Detected ${count} item(s)!` : 'Scan finished — verify or adjust crop', count ? 'success' : 'info');
-            } catch (err) {
-              purchaseForm.scanStatus = 'Could not read photo — tap Crop / Rotate or try brighter lighting.';
+            if (!parsedPage) {
+              try {
+                const ocrOut = await extractStructuredImageOCR(straightenedUrl, biz.settings.gstin, 0);
+                parsedPage = ocrOut.parsed;
+                rawPageText = ocrOut.rawText;
+              } catch (err) {
+                continue;
+              }
             }
-            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-          });
 
-          drawPreview();
-        };
-        img.src = rawDataUrl;
+            if (rawPageText) allRawTexts.push(`--- PAGE ${pIdx + 1} ---\n${rawPageText}`);
+            if (pIdx === 0 && parsedPage.supplierName) firstSupplier = parsedPage.supplierName;
+
+            if (pIdx > 0) {
+              const mergeObj = {
+                supplierName: purchaseForm.supplierName ? '' : parsedPage.supplierName,
+                supplierGstin: purchaseForm.supplierGstin ? '' : parsedPage.supplierGstin,
+                supplierAddress: purchaseForm.supplierAddress ? '' : parsedPage.supplierAddress,
+                billNo: purchaseForm.billNo ? '' : parsedPage.billNo,
+                billDate: purchaseForm.date ? '' : parsedPage.billDate,
+                taxType: purchaseForm.taxType || parsedPage.taxType,
+                items: parsedPage.items || []
+              };
+              totalItemsAdded += applyParsedBillToPurchaseForm(mergeObj, biz);
+            } else {
+              totalItemsAdded += applyParsedBillToPurchaseForm(parsedPage, biz);
+            }
+          }
+
+          purchaseForm.pasteText = allRawTexts.join('\n\n');
+          purchaseForm.scanStatus = totalItemsAdded
+            ? `Scanned ${pages.length} page(s)! Detected ${firstSupplier || purchaseForm.supplierName || 'Party'} & ${totalItemsAdded} item(s). Verify Qty/Rate/MRP & set ESP.`
+            : `Scanned ${pages.length} page(s) — tap Crop / Rotate to align the 4 corners tightly, or connect a free Gemini AI Key for dense/creased paper bills.`;
+          showToast(totalItemsAdded ? `Detected ${totalItemsAdded} item(s) across ${pages.length} page(s)!` : 'Scan finished — verify or adjust corners', totalItemsAdded ? 'success' : 'info');
+          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+        });
+
+        loadActivePage();
       }
 
       async function extractStructuredImageOCR(dataUrl, storeGstin, forcedDeg = null, onProgress = null) {
@@ -1647,7 +2102,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           const srcW = swap ? img.naturalHeight : img.naturalWidth;
           const srcH = swap ? img.naturalWidth : img.naturalHeight;
           const isMob = window.innerWidth < 768;
-          const maxW = isMob ? 1200 : 1800;
+          const maxW = isMob ? 1600 : 2000;
           const minW = isMob ? 950 : 1400;
           const targetW = Math.min(maxW, Math.max(srcW, minW));
           const scale = targetW / Math.max(srcW, 1);
@@ -1746,8 +2201,8 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         };
 
         const isHeaderRow = (txt) =>
-          (/item|name|descrip|particulars|product|goods|material|mem\s*name/i.test(txt)) &&
-          (/hsn|sac|mrp|qty|quan|price|rate|unit|amount|cgst|sgst|tax/i.test(txt));
+          (/item|name|descrip|particulars|product|goods|material|mem\s*name|commodity/i.test(txt)) &&
+          (/hsn|sac|h\.?code|mrp|qty|quan|price|rate|unit|amount|amt|cgst|sgst|tax|gst/i.test(txt));
 
         const hIdx = pg.rows.findIndex(r => isHeaderRow(r.tokens.map(t => t.str).join(' ')));
         const headerEndY = hIdx > -1 ? pg.rows[hIdx].y : pg.height * 0.42;
@@ -1773,7 +2228,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         }
 
         let billNo = '';
-        const invM = topText.match(/(?:Invoice\s*(?:No\.?|Number|#)|Bill\s*(?:No\.?|#)|Inv\.?\s*No\.?)\s*[:;#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,24})/i);
+        const invM = topText.match(/(?:Invoice\s*(?:No\.?|Number|#)|Bill\s*(?:No\.?|#)|Inv\.?\s*No\.?|\bNO\s*:)\s*[:;#-]?\s*([A-Z]{0,4}\s*[0-9][A-Z0-9\/-]{2,20})/i);
         if (invM && !/^(date|dated|details|no|bill)$/i.test(invM[1])) billNo = invM[1].trim();
         const billDate = parseDateStr(topText) || parseDateStr(rawText);
 
@@ -1796,7 +2251,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
           const classify = (s) => {
             const l = s.toLowerCase();
             if (/^(#|sl\.?|sr\.?|no\.?)$/.test(l)) return 'sl';
-            if (/hsn|sac/.test(l)) return 'hsn';
+            if (/hsn|sac|h\.?code|hcode/.test(l)) return 'hsn';
             if (/^mrp$/.test(l)) return 'mrp';
             if (/qty|quan/.test(l)) return 'qty';
             if (/^unit$|^uom$|^per$/.test(l)) return 'uom';
@@ -1806,7 +2261,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             if (/sgst|utgst/.test(l)) return 'sgst';
             if (/igst|gst|^tax$/.test(l)) return 'tax';
             if (/amount|total/.test(l)) return 'amt';
-            if (/item|name|descrip|particulars|goods|product|mem/.test(l)) return 'desc';
+            if (/item|name|descrip|particulars|goods|product|mem|commodity/.test(l)) return 'desc';
             return null;
           };
 
@@ -3701,7 +4156,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
         if (purchaseForm.subTab === 'entry') {
           const rotBtn = document.getElementById('rotate-rescan-img-btn');
           if (rotBtn && purchaseForm.scanRawImage) {
-            rotBtn.addEventListener('click', () => openBillPhotoEditorModal(purchaseForm.scanRawImage, el, biz));
+            rotBtn.addEventListener('click', () => openBillPhotoEditorModal((purchaseForm.scanPages && purchaseForm.scanPages.length) ? purchaseForm.scanPages : purchaseForm.scanRawImage, el, biz));
           }
           const viewExtBtn = document.getElementById('view-extracted-text-btn');
           if (viewExtBtn) viewExtBtn.addEventListener('click', () => document.getElementById('open-paste-bill-btn').click());
@@ -3755,7 +4210,7 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
               const tmpImg = new Image();
               tmpImg.onload = async () => {
                 // Compress huge 12MP–50MP mobile camera photos to lightweight <=1200px JPEG to avoid Android Chrome low-memory errors
-                const maxDim = window.innerWidth < 768 ? 1200 : 1600;
+                const maxDim = window.innerWidth < 768 ? 1600 : 2200;
                 const sc = Math.min(1, maxDim / Math.max(tmpImg.naturalWidth || 1, tmpImg.naturalHeight || 1));
                 const c = document.createElement('canvas');
                 c.width = Math.round((tmpImg.naturalWidth || 1000) * sc);
@@ -3898,60 +4353,12 @@ Note: gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for
             setTimeout(() => focusVisiblePurField(focusTarget.idx, focusTarget.field), 20);
           }
 
-          // In-App Live Camera Scanner (prevents Android Chrome low-memory tab reload!)
+          // In-App Live Camera Scanner (Zoom, Tap-to-Focus, Flash & Multi-Page!)
           const camScanBtn = document.getElementById('open-camera-scan-btn');
           if (camScanBtn) {
-            camScanBtn.addEventListener('click', async () => {
-              if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                showToast('Camera access not supported here — use Upload PDF / Photo', 'info');
-                return;
-              }
-              openModal('Camera Bill Scanner', `
-                <div class="space-y-3">
-                  <div class="relative bg-black rounded-xl overflow-hidden aspect-[3/4] max-h-[60vh] flex items-center justify-center">
-                    <video id="live-cam-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
-                  </div>
-                  <p class="text-[11px] text-slate-500 text-center">Hold phone upright over the bill in good light, then tap <strong>Capture &amp; Scan</strong>.</p>
-                  <div class="flex justify-end gap-2">
-                    <button type="button" id="cam-cancel-btn" class="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
-                    <button type="button" id="cam-capture-btn" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold">Capture &amp; Scan Bill</button>
-                  </div>
-                </div>
-              `, 'max-w-md');
-
-              let stream = null;
-              const stopCam = () => { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } };
-              try {
-                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
-                const vid = document.getElementById('live-cam-video');
-                if (vid) vid.srcObject = stream;
-              } catch (err) {
-                stopCam(); closeModal();
-                showToast('Camera permission denied — please select photo from Gallery instead', 'error');
-                return;
-              }
-
-              const cancelBtn = document.getElementById('cam-cancel-btn');
-              if (cancelBtn) cancelBtn.addEventListener('click', () => { stopCam(); closeModal(); });
-
-              const capBtn = document.getElementById('cam-capture-btn');
-              if (capBtn) capBtn.addEventListener('click', async () => {
-                const vid = document.getElementById('live-cam-video');
-                if (!vid || !vid.videoWidth) return;
-                const scale = Math.min(1, 1200 / Math.max(vid.videoWidth, vid.videoHeight));
-                const c = document.createElement('canvas');
-                c.width = Math.round(vid.videoWidth * scale);
-                c.height = Math.round(vid.videoHeight * scale);
-                c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
-                const dataUrl = c.toDataURL('image/jpeg', 0.82);
-                c.width = 0; c.height = 0;
-                stopCam(); closeModal();
-                purchaseForm.scanRawImage = dataUrl;
-                purchaseForm.scanPreviewUrl = dataUrl;
-                openBillPhotoEditorModal(dataUrl, el, biz);
-              });
-            });
+            camScanBtn.addEventListener('click', () => openLiveCameraScannerModal(el, biz, []));
           }
+
           const impPoSel = document.getElementById('pur-import-po-sel');
           if (impPoSel) impPoSel.addEventListener('change', e => {
             const po = (biz.purchaseOrders || []).find(x => x.id === e.target.value);
