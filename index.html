@@ -5830,76 +5830,7 @@ STRICT RULES:
 
           document.getElementById('bill-file-input').addEventListener('change', async e => {
             const file = e.target.files && e.target.files[0]; if (!file) return;
-            const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-            const isImg = file.type.startsWith('image/');
-            const apiKey = getGeminiKey();
-
-            // Clear previous scanned items before loading a brand-new bill so user reviews cleanly
-            purchaseCart = [];
-            purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
-
-            if (apiKey && isPdf) {
-              purchaseForm.scanStatus = `AI reading "${file.name}" with Gemini Vision...`;
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-              try {
-                const aiRes = await extractBillWithGeminiAI(file, apiKey);
-                purchaseForm.pasteText = aiRes.rawText;
-                const count = applyParsedBillToPurchaseForm(aiRes.parsed, biz);
-                purchaseForm.scanStatus = `AI Scan Complete! Detected ${aiRes.parsed.supplierName || 'Supplier'} & ${count} item(s). Verify details, set ESP, and confirm to save.`;
-                showToast(`AI extracted ${count} items! Review & set ESP.`);
-                renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-                return;
-              } catch (err) {
-                showToast('AI scan failed — falling back to built-in PDF parser', 'info');
-              }
-            }
-
-            if (isPdf) {
-              purchaseForm.scanStatus = `Reading PDF "${file.name}"...`;
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-              try {
-                const { parsed, rawText } = await extractStructuredPDF(file, biz.settings.gstin);
-                purchaseForm.pasteText = rawText;
-                const count = applyParsedBillToPurchaseForm(parsed, biz);
-                purchaseForm.scanStatus = count
-                  ? `PDF "${file.name}" read! Detected Party (${parsed.supplierName || 'Check below'}) & ${count} item(s). Please verify, set ESP, and click Confirm & Final Save.`
-                  : `PDF "${file.name}" read — Supplier detected (${parsed.supplierName || 'None'}), please verify or add item rows below.`;
-                showToast(count ? `Detected ${count} item(s)! Verify & set ESP.` : 'PDF read — please verify fields', count ? 'success' : 'info');
-              } catch (err) {
-                purchaseForm.scanStatus = `Could not read PDF "${file.name}". Try Paste Text or connect AI OCR.`;
-                showToast('PDF read failed', 'error');
-              }
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-            } else if (isImg) {
-              purchaseForm.scanStatus = 'Preparing photo (optimizing memory)... please wait.';
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-              const objUrl = URL.createObjectURL(file);
-              const tmpImg = new Image();
-              tmpImg.onload = async () => {
-                // Compress huge 12MP–50MP mobile camera photos to lightweight <=1200px JPEG to avoid Android Chrome low-memory errors
-                const maxDim = window.innerWidth < 768 ? 1600 : 2200;
-                const sc = Math.min(1, maxDim / Math.max(tmpImg.naturalWidth || 1, tmpImg.naturalHeight || 1));
-                const c = document.createElement('canvas');
-                c.width = Math.round((tmpImg.naturalWidth || 1000) * sc);
-                c.height = Math.round((tmpImg.naturalHeight || 1000) * sc);
-                c.getContext('2d').drawImage(tmpImg, 0, 0, c.width, c.height);
-                const compressedUrl = c.toDataURL('image/jpeg', 0.80);
-                c.width = 0; c.height = 0;
-                URL.revokeObjectURL(objUrl);
-                purchaseForm.scanRawImage = compressedUrl;
-                purchaseForm.scanPreviewUrl = compressedUrl;
-                purchaseForm.scanStatus = 'Photo loaded — rotate upright & crop around the bill, then tap Scan Bill Now.';
-                openBillPhotoEditorModal(compressedUrl, el, biz);
-              };
-              tmpImg.onerror = () => { URL.revokeObjectURL(objUrl); purchaseForm.scanStatus = 'Could not open image — try Camera Scan button instead.'; renderPurchase(el, biz); };
-              tmpImg.src = objUrl;
-            } else {
-              const rawText = await file.text();
-              purchaseForm.pasteText = rawText;
-              const count = applyParsedBillToPurchaseForm(parseBillText(rawText, biz.settings.gstin), biz);
-              purchaseForm.scanStatus = `Read ${file.name}: extracted ${count} item(s). Review & set ESP.`;
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-            }
+            await processPurchaseBillFile(file, el, biz);
           });
 
           document.getElementById('open-paste-bill-btn').addEventListener('click', () => {
@@ -9623,13 +9554,91 @@ STRICT RULES:
         } catch (e) {}
       })();
 
+      async function processPurchaseBillFile(file, el, biz) {
+        if (!file || !el || !biz) return;
+        const isPdf = file.type === 'application/pdf' || String(file.name || '').toLowerCase().endsWith('.pdf');
+        const isImg = String(file.type || '').startsWith('image/') || /\.(jpg|jpeg|png|webp|heic)$/i.test(String(file.name || ''));
+        const apiKey = getGeminiKey();
+
+        purchaseCart = [];
+        purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
+
+        if (apiKey && isPdf) {
+          purchaseForm.scanStatus = `AI reading "${file.name}" with Gemini Vision...`;
+          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          try {
+            const aiRes = await extractBillWithGeminiAI(file, apiKey);
+            purchaseForm.pasteText = aiRes.rawText;
+            const count = applyParsedBillToPurchaseForm(aiRes.parsed, biz);
+            purchaseForm.scanStatus = `AI Scan Complete! Detected ${aiRes.parsed.supplierName || 'Supplier'} & ${count} item(s). Verify details, set ESP, and confirm to save.`;
+            showToast(`AI extracted ${count} items! Review & set ESP.`);
+            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+            return;
+          } catch (err) {
+            showToast('AI scan failed — falling back to built-in PDF parser', 'info');
+          }
+        }
+
+        if (isPdf) {
+          purchaseForm.scanStatus = `Reading PDF "${file.name}"...`;
+          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          try {
+            const { parsed, rawText } = await extractStructuredPDF(file, biz.settings.gstin);
+            purchaseForm.pasteText = rawText;
+            const count = applyParsedBillToPurchaseForm(parsed, biz);
+            purchaseForm.scanStatus = count
+              ? `PDF "${file.name}" read! Detected Party (${parsed.supplierName || 'Check below'}) & ${count} item(s). Please verify, set ESP, and click Confirm & Final Save.`
+              : `PDF "${file.name}" read — Supplier detected (${parsed.supplierName || 'None'}), please verify or add item rows below.`;
+            showToast(count ? `Detected ${count} item(s)! Verify & set ESP.` : 'PDF read — please verify fields', count ? 'success' : 'info');
+          } catch (err) {
+            purchaseForm.scanStatus = `Could not read PDF "${file.name}". Try Paste Text or connect AI OCR.`;
+            showToast('PDF read failed', 'error');
+          }
+          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+        } else if (isImg) {
+          purchaseForm.scanStatus = 'Preparing photo (optimizing memory)... please wait.';
+          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          const objUrl = URL.createObjectURL(file);
+          const tmpImg = new Image();
+          tmpImg.onload = async () => {
+            const maxDim = window.innerWidth < 768 ? 1600 : 2200;
+            const sc = Math.min(1, maxDim / Math.max(tmpImg.naturalWidth || 1, tmpImg.naturalHeight || 1));
+            const c = document.createElement('canvas');
+            c.width = Math.round((tmpImg.naturalWidth || 1000) * sc);
+            c.height = Math.round((tmpImg.naturalHeight || 1000) * sc);
+            c.getContext('2d').drawImage(tmpImg, 0, 0, c.width, c.height);
+            const compressedUrl = c.toDataURL('image/jpeg', 0.80);
+            c.width = 0; c.height = 0;
+            URL.revokeObjectURL(objUrl);
+            purchaseForm.scanRawImage = compressedUrl;
+            purchaseForm.scanPreviewUrl = compressedUrl;
+            purchaseForm.scanStatus = 'Photo loaded — rotate upright & crop around the bill, then tap Scan Bill Now.';
+            openBillPhotoEditorModal(compressedUrl, el, biz);
+          };
+          tmpImg.onerror = () => { URL.revokeObjectURL(objUrl); purchaseForm.scanStatus = 'Could not open image — try Camera Scan button instead.'; renderPurchase(el, biz); };
+          tmpImg.src = objUrl;
+        } else {
+          const rawText = await file.text();
+          purchaseForm.pasteText = rawText;
+          const count = applyParsedBillToPurchaseForm(parseBillText(rawText, biz.settings.gstin), biz);
+          purchaseForm.scanStatus = `Read ${file.name}: extracted ${count} item(s). Review & set ESP.`;
+          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+        }
+      }
+
       let __sharedBillBusy = false;
       async function checkAndConsumeSharedBill() {
         if (__sharedBillBusy || !('caches' in window)) return;
         const hasFlag = window.location.search.includes('shared_bill=1');
         try {
           const cache = await caches.open('freshbooks-shared-bills');
-          const metaRes = await cache.match('./__shared_bill_meta');
+          const origin = window.location.origin;
+          let metaRes = await cache.match(origin + '/__shared_bill_meta') || await cache.match('./__shared_bill_meta');
+          if (!metaRes) {
+            const allKeys = await cache.keys();
+            const metaKey = allKeys.find(k => k.url.includes('__shared_bill_meta'));
+            if (metaKey) metaRes = await cache.match(metaKey);
+          }
           if (!metaRes) {
             if (hasFlag) {
               try { history.replaceState({}, '', window.location.pathname + window.location.hash); } catch (e) {}
@@ -9640,75 +9649,91 @@ STRICT RULES:
           const meta = await metaRes.json();
           const files = [];
           for (const fMeta of (meta.files || [])) {
-            const fRes = await cache.match(`./__shared_bill_${fMeta.idx}`);
+            const fRes = await cache.match(origin + '/__shared_bill_' + fMeta.idx) || await cache.match('./__shared_bill_' + fMeta.idx);
             if (!fRes) continue;
             const blob = await fRes.blob();
             files.push(new File([blob], fMeta.name || `shared_bill_${fMeta.idx + 1}`, { type: fMeta.type || blob.type || 'application/octet-stream' }));
           }
-          // Clean up temporary shared cache & URL param immediately
           const keys = await cache.keys();
           await Promise.all(keys.map(k => cache.delete(k)));
           try { history.replaceState({}, '', window.location.pathname + window.location.hash); } catch (e) {}
 
           if (!files.length && !meta.text) { __sharedBillBusy = false; return; }
 
-          // Switch directly to Purchase Entry & auto-import the shared bill!
-          currentView = 'purchase';
-          purchaseForm.subTab = 'entry';
-          renderTenantShell();
-          if (window.lucide) lucide.createIcons();
+          const fileListHtml = files.length
+            ? files.map(f => `<div class="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900 flex items-center justify-between gap-2"><span class="truncate">${escapeHtml(f.name)}</span><span class="shrink-0 text-[10px] uppercase px-1.5 py-0.5 rounded bg-blue-600 text-white">${f.type.includes('pdf') || f.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Photo'}</span></div>`).join('')
+            : `<div class="px-3 py-2 rounded-lg bg-slate-50 border text-xs text-slate-700">${escapeHtml(meta.text.slice(0, 140))}</div>`;
 
-          const biz = getCurrentBiz();
-          const contentEl = document.getElementById('main-content');
-          if (!biz || !contentEl) { __sharedBillBusy = false; return; }
+          openModal('Shared Purchase Bill Received', `
+            <div class="space-y-4">
+              <p class="text-xs sm:text-sm text-slate-600">You shared <strong>${files.length || 1} bill file(s)</strong> from WhatsApp / another app. Import directly into <strong>Purchase Entry</strong> and scan items now?</p>
+              <div class="space-y-1.5">${fileListHtml}</div>
+              <div class="flex justify-end gap-2 pt-3 border-t">
+                <button type="button" id="shared-bill-cancel-btn" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-600">Cancel</button>
+                <button type="button" id="shared-bill-import-btn" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">Import to Purchase Entry</button>
+              </div>
+            </div>
+          `, 'max-w-md');
 
-          if (files.length === 1) {
-            showToast(`Imported "${files[0].name}" from Share — reading bill...`, 'success');
-            const inp = document.getElementById('bill-file-input');
-            if (inp && typeof DataTransfer !== 'undefined') {
-              const dt = new DataTransfer();
-              dt.items.add(files[0]);
-              inp.files = dt.files;
-              inp.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-          } else if (files.length > 1) {
-            const pdfFile = files.find(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
-            if (pdfFile) {
-              showToast(`Imported "${pdfFile.name}" from Share — reading PDF...`, 'success');
-              const inp = document.getElementById('bill-file-input');
-              if (inp && typeof DataTransfer !== 'undefined') {
-                const dt = new DataTransfer();
-                dt.items.add(pdfFile);
-                inp.files = dt.files;
-                inp.dispatchEvent(new Event('change', { bubbles: true }));
-              }
-            } else {
-              // Multiple shared bill photos -> open Multi-Page Crop & Scan editor with all pages pre-loaded!
-              showToast(`Imported ${files.length} bill photo(s) from Share!`, 'success');
-              const dataUrls = await Promise.all(files.map(f => new Promise((res) => {
-                const r = new FileReader();
-                r.onload = () => res(r.result);
-                r.onerror = () => res(null);
-                r.readAsDataURL(f);
-              })));
-              const validUrls = dataUrls.filter(Boolean);
-              if (validUrls.length) openBillPhotoEditorModal(validUrls, contentEl, biz);
-            }
-          } else if (meta.text) {
-            purchaseForm.pasteText = meta.text;
-            const parsed = parseBillText(meta.text, biz.settings.gstin);
-            const cnt = applyParsedBillToPurchaseForm(parsed, biz);
-            purchaseForm.scanStatus = `Imported shared bill text (${cnt} item(s)). Review & set ESP.`;
-            showToast(`Imported shared bill text (${cnt} items)!`, 'success');
-            renderPurchase(contentEl, biz);
+          document.getElementById('shared-bill-cancel-btn').addEventListener('click', () => {
+            closeModal();
+            __sharedBillBusy = false;
+          });
+          document.getElementById('shared-bill-import-btn').addEventListener('click', async () => {
+            closeModal();
+            currentView = 'purchase';
+            purchaseForm.subTab = 'entry';
+            renderTenantShell();
             if (window.lucide) lucide.createIcons();
-          }
-          __sharedBillBusy = false;
+            const biz = getCurrentBiz();
+            const contentEl = document.getElementById('main-content');
+            if (!biz || !contentEl) { __sharedBillBusy = false; return; }
+
+            if (files.length === 1) {
+              await processPurchaseBillFile(files[0], contentEl, biz);
+            } else if (files.length > 1) {
+              const pdfFile = files.find(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+              if (pdfFile) {
+                await processPurchaseBillFile(pdfFile, contentEl, biz);
+              } else {
+                const dataUrls = await Promise.all(files.map(f => new Promise((res) => {
+                  const r = new FileReader();
+                  r.onload = () => res(r.result);
+                  r.onerror = () => res(null);
+                  r.readAsDataURL(f);
+                })));
+                const validUrls = dataUrls.filter(Boolean);
+                if (validUrls.length) openBillPhotoEditorModal(validUrls, contentEl, biz);
+              }
+            } else if (meta.text) {
+              purchaseForm.pasteText = meta.text;
+              const parsed = parseBillText(meta.text, biz.settings.gstin);
+              const cnt = applyParsedBillToPurchaseForm(parsed, biz);
+              purchaseForm.scanStatus = `Imported shared bill text (${cnt} item(s)). Review & set ESP.`;
+              showToast(`Imported shared bill text (${cnt} items)!`, 'success');
+              renderPurchase(contentEl, biz);
+              if (window.lucide) lucide.createIcons();
+            }
+            __sharedBillBusy = false;
+          });
         } catch (err) {
           __sharedBillBusy = false;
         }
       }
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', (ev) => {
+          if (ev.data && ev.data.type === 'SHARED_BILL_READY' && platform.session) {
+            checkAndConsumeSharedBill();
+          }
+        });
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && platform.session) checkAndConsumeSharedBill();
+      });
+      window.addEventListener('focus', () => {
+        if (platform.session) checkAndConsumeSharedBill();
+      });
     })();
   </script>
 </body>
-</html>
