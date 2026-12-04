@@ -1284,29 +1284,48 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         let taxable = 0, taxAmt = 0, total = 0, deemedTaxable = 0, totalRsp = 0;
 
         if (isRsp) {
-          // Official GSTN RSP-Based Valuation Formula: Tax = (Total RSP * GST%) / (100 + GST%)
+          // Official GSTN RSP-Based Valuation Formula (Notification 19/2025 & 20/2025-CT):
+          // Tax Amount = (Total RSP * GST%) / (100 + GST%); Deemed Taxable Value = Total RSP - Tax Amount
           totalRsp = q * unitMrp;
           taxAmt = (totalRsp * g) / (100 + g);
           deemedTaxable = totalRsp - taxAmt;
+        } else if (taxMode === 'INCLUSIVE') {
+          taxable = g > 0 ? gross / (1 + g / 100) : gross;
+          taxAmt = gross - taxable;
+        } else {
+          taxable = gross;
+          taxAmt = taxable * (g / 100);
+        }
+
+        const cgst = Number((taxType === 'INTRA' ? taxAmt / 2 : 0).toFixed(2));
+        const sgst = Number((taxType === 'INTRA' ? taxAmt / 2 : 0).toFixed(2));
+        const igst = Number((taxType === 'INTER' ? taxAmt : 0).toFixed(2));
+        const roundedTax = Number((cgst + sgst + igst).toFixed(2));
+
+        if (isRsp) {
           if (taxMode === 'INCLUSIVE') {
-            total = gross;
-            taxable = Math.max(0, gross - taxAmt);
+            // Retail POS inclusive: Total = Selling Price, Tax = fixed from MRP/RSP, Taxable Value = Total - RSP Tax
+            total = Number(gross.toFixed(2));
+            taxable = Math.max(0, Number((total - roundedTax).toFixed(2)));
           } else {
-            // Section 4.1 & 4.2 Advisory: Report Net Sale Value in Taxable field, RSP Tax in Tax field, Sum in Total
-            taxable = gross;
-            total = taxable + taxAmt;
+            // Exclusive / Distributor Bill (Advisory Sec 4.1 & 4.2): Taxable = Net Sale Value, Total = Taxable + RSP Tax
+            taxable = Number(gross.toFixed(2));
+            total = Number((taxable + roundedTax).toFixed(2));
           }
         } else if (taxMode === 'INCLUSIVE') {
-          total = gross; taxable = g > 0 ? gross / (1 + g / 100) : gross; taxAmt = total - taxable;
+          total = Number(gross.toFixed(2));
+          taxable = Math.max(0, Number((total - roundedTax).toFixed(2)));
         } else {
-          taxable = gross; taxAmt = taxable * (g / 100); total = taxable + taxAmt;
+          taxable = Number(gross.toFixed(2));
+          total = Number((taxable + roundedTax).toFixed(2));
         }
+
         return {
-          taxable: Number(taxable.toFixed(2)),
-          cgst: Number((taxType === 'INTRA' ? taxAmt / 2 : 0).toFixed(2)),
-          sgst: Number((taxType === 'INTRA' ? taxAmt / 2 : 0).toFixed(2)),
-          igst: Number((taxType === 'INTER' ? taxAmt : 0).toFixed(2)),
-          total: Number(total.toFixed(2)),
+          taxable,
+          cgst,
+          sgst,
+          igst,
+          total,
           isRsp,
           totalRsp: Number(totalRsp.toFixed(2)),
           deemedTaxable: Number(deemedTaxable.toFixed(2))
@@ -4258,7 +4277,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
 
       // ================= 2. SALES / NEW BILL (FAST EXCEL-STYLE ROW ENTRY) =================
       function createBlankPosRow() {
-        return { productId: '', name: '', hsn: '0000', qty: 1, rate: 0, discountPct: 0, gst: 0, isDraft: true };
+        return { productId: '', name: '', hsn: '0000', mrp: 0, qty: 1, rate: 0, discountPct: 0, gst: 0, isDraft: true };
       }
 
       // Multi-keyword matcher: "comfort 40" matches items whose name+mrp+rate+barcode contains BOTH "comfort" AND "40"
@@ -4270,7 +4289,11 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
       function getProductLandingCost(p) {
         if (!p) return 0;
         if (Number(p.landingCost) > 0) return Number(p.landingCost);
-        return Number(((Number(p.purchaseRate) || 0) * (1 + (Number(p.gst) || 0) / 100)).toFixed(2));
+        const pr = Number(p.purchaseRate) || 0, g = Number(p.gst) || 0, mrp = Number(p.mrp) || 0;
+        if ((g === 40 || isRspNotifiedHsn(p.hsn)) && mrp > 0) {
+          return Number((pr + (mrp * g) / (100 + g)).toFixed(2));
+        }
+        return Number((pr * (1 + g / 100)).toFixed(2));
       }
 
       function ensureProductBatches(prod) {
@@ -4399,9 +4422,14 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
         document.getElementById('quick-pm-add-form').addEventListener('submit', e => {
           e.preventDefault(); const fd = new FormData(e.target);
           const g = Number(fd.get('gst')) || 0;
+          const hsnVal = (fd.get('hsn') || '').trim() || '0000';
           const lc = Number(fd.get('landingCost')) || 0;
           const sr = Number(fd.get('saleRate')) || 0;
-          const pr = g > 0 ? Number((lc / (1 + g / 100)).toFixed(2)) : lc;
+          const mrpVal = Number(fd.get('mrp')) || sr;
+          const isRspNew = (g === 40 || isRspNotifiedHsn(hsnVal)) && mrpVal > 0;
+          const pr = isRspNew
+            ? Math.max(0, Number((lc - (mrpVal * g) / (100 + g)).toFixed(2)))
+            : (g > 0 ? Number((lc / (1 + g / 100)).toFixed(2)) : lc);
           const newProd = {
             id: 'p_' + Date.now(),
             sku: '890' + Math.floor(100 + Math.random() * 900),
@@ -4461,12 +4489,16 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
 
         let taxableTotal = 0, cgstTotal = 0, sgstTotal = 0, igstTotal = 0, grandTotal = 0;
         const computedCart = posCart.map(item => {
+          const prod = biz.products.find(p => p.id === item.productId);
+          const batch = (prod && Array.isArray(prod.batches) && item.batchId) ? prod.batches.find(b => b.id === item.batchId) : null;
+          const resolvedMrp = (Number(item.mrp) > 0) ? Number(item.mrp) : (batch && Number(batch.mrp) > 0 ? Number(batch.mrp) : (Number(prod && prod.mrp) || 0));
+          const resolvedHsn = item.hsn || (prod && prod.hsn) || '';
           const hasValid = item.name && item.name.trim() && Number(item.rate) > 0;
           const calc = hasValid
-            ? computeLineGST(item.qty, item.rate, item.discountPct, item.gst, posForm.taxMode, posForm.taxType)
-            : { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 };
+            ? computeLineGST(item.qty, item.rate, item.discountPct, item.gst, posForm.taxMode, posForm.taxType, resolvedMrp, resolvedHsn)
+            : { taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0, isRsp: false, totalRsp: 0, deemedTaxable: 0 };
           taxableTotal += calc.taxable; cgstTotal += calc.cgst; sgstTotal += calc.sgst; igstTotal += calc.igst; grandTotal += calc.total;
-          return { ...item, ...calc };
+          return { ...item, mrp: resolvedMrp, hsn: resolvedHsn, ...calc };
         });
 
         const netGrandTotal = Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0));
@@ -4650,7 +4682,20 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                             warns.push(`<span class="text-rose-700 font-bold">⚠ Insufficient Stock! Available: ${prod.stock}</span>`);
                           }
                         }
-                        return warns.length ? `<div class="md:col-span-12 px-2 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] flex flex-wrap gap-3">${warns.join('')}</div>` : '';
+                        const rspCandidate = Number(c.gst) === 40 || isRspNotifiedHsn(c.hsn);
+                        const rspBar = rspCandidate ? `
+                          <div class="md:col-span-12 px-2.5 py-1.5 rounded-lg ${c.isRsp ? 'bg-purple-50 border border-purple-200 text-purple-900' : 'bg-amber-50 border border-amber-300 text-amber-900'} text-[11px] flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 flex-wrap">
+                              <span class="px-1.5 py-0.5 rounded bg-purple-700 text-white font-extrabold text-[10px]">RSP ${c.gst}%</span>
+                              <label class="inline-flex items-center gap-1 font-bold">MRP ₹:<input type="number" step="0.01" min="0" data-pos-idx="${idx}" data-field="mrp" value="${c.mrp || ''}" placeholder="MRP" class="w-20 px-1.5 py-0.5 text-xs font-extrabold text-right border border-purple-300 rounded bg-white text-purple-900" /></label>
+                              ${c.isRsp
+                                ? `<span>Tax on MRP (${fmtINR(c.totalRsp)} × ${c.gst}/${100 + Number(c.gst)}): <strong>${fmtINR(c.cgst + c.sgst + c.igst)}</strong> · Taxable Value: <strong>${fmtINR(c.taxable)}</strong></span>`
+                                : `<span class="font-bold text-amber-800">⚠ Enter MRP ₹ to compute GST on MRP (RSP Method)</span>`}
+                            </div>
+                          </div>
+                        ` : '';
+                        const warnBar = warns.length ? `<div class="md:col-span-12 px-2 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] flex flex-wrap gap-3">${warns.join('')}</div>` : '';
+                        return rspBar + warnBar;
                       })()}
                     </div>
                   `).join('')}
@@ -5186,7 +5231,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               <div class="mt-1 flex items-center justify-center gap-2"><span class="inline-block px-2 py-0.5 rounded bg-slate-100 font-bold uppercase text-[10px]">Tax Invoice</span><button type="button" id="inv-toggle-ml-btn" class="no-print px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold hover:bg-emerald-100">Convert to മലയാളം</button></div>
             </div>
             <div class="flex justify-between"><div><strong>${escapeHtml(inv.invoiceNo)}</strong><br/>Date: ${inv.date}</div><div class="text-right"><strong>${escapeHtml(inv.customerName)}</strong><br/>Mode: ${escapeHtml(inv.paymentMode)}</div></div>
-            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item (HSN)</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)} <span class="text-slate-400">(${escapeHtml(it.hsn || '0000')})</span></td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
+            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item (HSN)</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)} <span class="text-slate-400">(${escapeHtml(it.hsn || '0000')})</span>${it.isRsp ? `<div class="text-[10px] text-purple-700 font-semibold">RSP on MRP ${fmtINR(it.mrp)} · Taxable ${fmtINR(it.taxable)} + Tax ${fmtINR((it.cgst||0)+(it.sgst||0)+(it.igst||0))}</div>` : ''}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%${it.isRsp ? ' (RSP)' : ''}</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
             <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable Value</span><span>${fmtINR(inv.taxableTotal)}</span></div>${inv.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(inv.cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(inv.sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(inv.igstTotal)}</span></div>`}${inv.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount</span><span>-${fmtINR(inv.billDiscount)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Grand Total</span><span>${fmtINR(inv.grandTotal)}</span></div></div>
           </div>
           ${DOC_EXPORT_BAR_HTML}
@@ -5232,7 +5277,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               <div><div class="font-bold text-slate-900">${escapeHtml(pur.supplierName)}</div>${pur.supplierGstin ? `<div>GSTIN: ${escapeHtml(pur.supplierGstin)}</div>` : ''}${pur.supplierAddress ? `<div class="text-slate-500">${escapeHtml(pur.supplierAddress)}</div>` : ''}</div>
               <div class="text-right"><div><strong>Bill #:</strong> ${escapeHtml(pur.billNo)}</div><div>Date: ${pur.date}</div><div>${escapeHtml(pur.paymentStatus)}</div></div>
             </div>
-            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Total</th></tr></thead><tbody class="divide-y">${(pur.items || []).map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
+            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Total</th></tr></thead><tbody class="divide-y">${(pur.items || []).map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)}${it.isRsp ? `<div class="text-[10px] text-purple-700 font-semibold">RSP on MRP ${fmtINR(it.mrp)} · Tax ${fmtINR((it.cgst||0)+(it.sgst||0)+(it.igst||0))}</div>` : ''}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%${it.isRsp ? ' (RSP)' : ''}</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
             <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable</span><span>${fmtINR(pur.taxableTotal)}</span></div><div class="flex justify-between"><span>Input GST (ITC)</span><span>${fmtINR(pur.cgstTotal + pur.sgstTotal + pur.igstTotal)}</span></div><div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Net Purchase Total</span><span>${fmtINR(pur.grandTotal)}</span></div></div>
           </div>
           ${DOC_EXPORT_BAR_HTML}
@@ -5265,11 +5310,11 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
       // ================= 3. PURCHASE ENTRY =================
       function renderPurchase(el, biz, focusTarget = null) {
         if (purchaseForm.subTab === 'entry' && purchaseCart.length === 0) {
-          purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, rate: 0, gst: 5, esp: 0, priceTiers: [] });
+          purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, mrp: 0, rate: 0, gst: 5, esp: 0, priceTiers: [] });
         }
         let taxableTotal = 0, cgstTotal = 0, sgstTotal = 0, igstTotal = 0, grandTotal = 0;
         const computedLines = purchaseCart.map(item => {
-          const calc = computeLineGST(item.qty, item.rate, 0, item.gst, 'EXCLUSIVE', purchaseForm.taxType);
+          const calc = computeLineGST(item.qty, item.rate, 0, item.gst, 'EXCLUSIVE', purchaseForm.taxType, item.mrp, item.hsn);
           taxableTotal += calc.taxable; cgstTotal += calc.cgst; sgstTotal += calc.sgst; igstTotal += calc.igst; grandTotal += calc.total;
           return { ...item, ...calc };
         });
@@ -5393,7 +5438,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                             </div>
                             <div>
                               <label class="block text-[10px] font-bold text-blue-700 uppercase mb-0.5">Landing / Pc</label>
-                              <div data-pur-lc="${idx}" class="px-2 py-2 rounded-lg bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</div>
+                              <div data-pur-lc="${idx}" class="px-2 py-2 rounded-lg bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.qty > 0 ? (l.total / l.qty) : (l.rate * (1 + (l.gst || 0) / 100)))}</div>
                             </div>
                             <div>
                               <label class="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">ESP (Sale ₹)</label>
@@ -5402,6 +5447,9 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                                 <button type="button" data-pur-tier="${idx}" class="px-2 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button>
                               </div>
                             </div>
+                          </div>
+                          <div data-pur-rsp="${idx}" class="${(Number(l.gst) === 40 || isRspNotifiedHsn(l.hsn)) ? '' : 'hidden '}px-2 py-1 rounded-lg ${l.isRsp ? 'bg-purple-50 border border-purple-200 text-purple-900' : 'bg-amber-50 border border-amber-300 text-amber-900'} text-[11px] font-semibold">
+                            ${l.isRsp ? `RSP ${l.gst}% on MRP (${fmtINR(l.totalRsp)}): Tax ${fmtINR(l.cgst + l.sgst + l.igst)} + Taxable ${fmtINR(l.taxable)}` : `⚠ RSP ${l.gst}%: Enter MRP ₹ to compute GST on MRP`}
                           </div>
                           <div class="flex items-center justify-between pt-1.5 border-t border-slate-200 text-xs">
                             <span class="text-slate-500 font-medium">Row Total (incl. GST)</span>
@@ -5437,7 +5485,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="mrp" type="number" step="0.01" value="${l.mrp || ''}" placeholder="MRP" class="w-24 min-w-[84px] px-2 py-1.5 border border-purple-200 rounded-lg text-right font-semibold text-purple-900" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-24 min-w-[88px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
                               <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
-                              <td class="px-2 py-2"><div data-pur-lc="${idx}" class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</div></td>
+                              <td class="px-2 py-2"><div data-pur-lc="${idx}" class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.qty > 0 ? (l.total / l.qty) : (l.rate * (1 + (l.gst || 0) / 100)))}</div><div data-pur-rsp="${idx}" class="${(Number(l.gst) === 40 || isRspNotifiedHsn(l.hsn)) ? '' : 'hidden '}mt-1 px-1.5 py-0.5 rounded ${l.isRsp ? 'bg-purple-50 border border-purple-200 text-purple-900' : 'bg-amber-50 border border-amber-300 text-amber-900'} text-[10px] font-semibold leading-tight">${l.isRsp ? `RSP Tax: ${fmtINR(l.cgst + l.sgst + l.igst)}` : '⚠ Enter MRP'}</div></td>
                               <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-24 min-w-[84px] px-2 py-1.5 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button></div></td>
                               <td data-pur-total="${idx}" class="px-2 py-2 text-right font-bold">${fmtINR(l.total)}</td>
                               <td class="px-2 py-2"><button type="button" data-pur-del="${idx}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
@@ -5622,14 +5670,24 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               const rate = Number(l.rate) || 0;
               const gst = Number(l.gst) || 0;
               const mrpV = Number(l.mrp) || 0;
-              const isRsp = (gst === 40 || isRspNotifiedHsn(l.hsn)) && mrpV > 0;
-              const base = qty * rate;
-              const taxAmt = isRsp ? ((qty * mrpV * gst) / (100 + gst)) : (base * (gst / 100));
-              const tot = base + taxAmt;
-              const lc = qty > 0 ? (tot / qty) : (rate * (1 + gst / 100));
-              taxSum += base; gstSum += taxAmt; grandSum += tot;
+              const calc = computeLineGST(qty, rate, 0, gst, 'EXCLUSIVE', purchaseForm.taxType, mrpV, l.hsn);
+              const taxAmt = Number((calc.cgst + calc.sgst + calc.igst).toFixed(2));
+              const lc = qty > 0 ? (calc.total / qty) : (rate * (1 + gst / 100));
+              taxSum += calc.taxable; gstSum += taxAmt; grandSum += calc.total;
               el.querySelectorAll(`[data-pur-lc="${i}"]`).forEach(n => { n.textContent = fmtINR(lc); });
-              el.querySelectorAll(`[data-pur-total="${i}"]`).forEach(n => { n.textContent = fmtINR(tot); });
+              el.querySelectorAll(`[data-pur-total="${i}"]`).forEach(n => { n.textContent = fmtINR(calc.total); });
+              const rspCand = gst === 40 || isRspNotifiedHsn(l.hsn);
+              el.querySelectorAll(`[data-pur-rsp="${i}"]`).forEach(n => {
+                if (!rspCand) { n.classList.add('hidden'); return; }
+                n.classList.remove('hidden');
+                if (calc.isRsp) {
+                  n.className = n.className.replace(/bg-amber-50|border-amber-300|text-amber-900/g, '').trim() + ' bg-purple-50 border-purple-200 text-purple-900';
+                  n.textContent = `RSP ${gst}% on MRP (${fmtINR(calc.totalRsp)}): Tax ${fmtINR(taxAmt)} + Taxable ${fmtINR(calc.taxable)}`;
+                } else {
+                  n.className = n.className.replace(/bg-purple-50|border-purple-200|text-purple-900/g, '').trim() + ' bg-amber-50 border-amber-300 text-amber-900';
+                  n.textContent = `⚠ RSP ${gst}%: Enter MRP ₹ to compute GST on MRP`;
+                }
+              });
             });
             const tEl = document.getElementById('pur-taxable-total');
             const gEl = document.getElementById('pur-gst-total');
@@ -5873,13 +5931,8 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             }
             const liveLines = purchaseCart.map(l => {
               const qty = Number(l.qty) || 0, rate = Number(l.rate) || 0, gst = Number(l.gst) || 0, mrpV = Number(l.mrp) || 0;
-              const isRsp = (gst === 40 || isRspNotifiedHsn(l.hsn)) && mrpV > 0;
-              const taxable = qty * rate;
-              const taxAmt = isRsp ? ((qty * mrpV * gst) / (100 + gst)) : (taxable * (gst / 100));
-              const cgst = purchaseForm.taxType === 'INTRA' ? taxAmt / 2 : 0;
-              const sgst = purchaseForm.taxType === 'INTRA' ? taxAmt / 2 : 0;
-              const igst = purchaseForm.taxType === 'INTER' ? taxAmt : 0;
-              return { ...l, qty, rate, gst, mrp: Number(l.mrp) || 0, taxable, cgst, sgst, igst, total: taxable + taxAmt };
+              const calc = computeLineGST(qty, rate, 0, gst, 'EXCLUSIVE', purchaseForm.taxType, mrpV, l.hsn);
+              return { ...l, qty, rate, gst, mrp: mrpV, ...calc };
             });
             taxableTotal = liveLines.reduce((s, l) => s + l.taxable, 0);
             cgstTotal = liveLines.reduce((s, l) => s + l.cgst, 0);
@@ -5966,9 +6019,9 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 sgstTotal: Number(sgstTotal.toFixed(2)), igstTotal: Number(igstTotal.toFixed(2)), grandTotal: Number(grandTotal.toFixed(2))
               };
               validLines.forEach(line => {
-                const finalEsp = (Number(line.esp) > 0) ? Number(line.esp) : Number((line.rate * (1 + line.gst / 100) * 1.10).toFixed(2));
+                const landingCost = line.qty > 0 ? Number((line.total / line.qty).toFixed(2)) : Number((line.rate * (1 + (line.gst || 0) / 100)).toFixed(2));
+                const finalEsp = (Number(line.esp) > 0) ? Number(line.esp) : (Number(line.mrp) > 0 ? Number(line.mrp) : Number((landingCost * 1.10).toFixed(2)));
                 let prod = biz.products.find(p => p.id === line.productId || p.name.toLowerCase() === line.name.trim().toLowerCase());
-                const landingCost = Number((line.rate * (1 + (line.gst || 0) / 100)).toFixed(2));
                 if (prod) {
                   const newMrp = Number(line.mrp) > 0 ? Number(line.mrp) : Math.max(prod.mrp || 0, finalEsp);
                   const batches = ensureProductBatches(prod);
@@ -6007,7 +6060,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                     id: 'p_' + Date.now() + '_' + Math.floor(Math.random() * 999), sku: '890' + Math.floor(100 + Math.random() * 900),
                     barcode: (line.barcode || '').trim(), name: line.name.trim(), category: 'Supermarket', hsn: line.hsn || '0000', gst: line.gst,
                     purchaseRate: line.rate, landingCost: landingCost, lastSupplier: record.supplierName,
-                    saleRate: finalEsp, mrp: finalEsp, stock: line.qty, reorder: 5,
+                    saleRate: finalEsp, mrp: Number(line.mrp) > 0 ? Number(line.mrp) : finalEsp, stock: line.qty, reorder: 5,
                     priceTiers: Array.isArray(line.priceTiers) ? line.priceTiers : []
                   });
                 }
@@ -6279,6 +6332,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold text-emerald-700 mb-1">Malayalam Name Alias (Optional — searchable in Sales &amp; Malayalam Bill)</label><input name="mlName" value="${escapeHtml(p.mlName || '')}" placeholder="e.g., ജയ അരി" class="w-full px-3 py-2 text-sm border border-emerald-200 rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">HSN</label><input name="hsn" value="${escapeHtml(p.hsn || '')}" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0,5,12,18,28,40].map(g => `<option value="${g}" ${p.gst===g?'selected':''}>${g}%</option>`).join('')}</select></div>
+                <div><label class="block text-xs font-semibold text-purple-700 mb-1">MRP (₹)</label><input name="mrp" type="number" step="0.01" value="${p.mrp || 0}" class="w-full px-3 py-2 text-sm border border-purple-200 rounded-lg font-semibold" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Buy Rate</label><input name="purchaseRate" type="number" step="0.01" value="${p.purchaseRate || 0}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Sale Rate</label><input name="saleRate" type="number" step="0.01" value="${p.saleRate || 0}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Stock Qty</label><input name="stock" type="number" step="any" value="${p.stock || 0}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
@@ -6292,7 +6346,11 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             e.preventDefault(); const fd = new FormData(e.target);
             p.name = fd.get('name').trim(); p.hsn = (fd.get('hsn') || '').trim() || '0000';
             p.gst = Number(fd.get('gst')) || 0; p.purchaseRate = Number(fd.get('purchaseRate')) || 0;
-            p.landingCost = Number((p.purchaseRate * (1 + p.gst / 100)).toFixed(2));
+            p.mrp = Number(fd.get('mrp')) || p.mrp || 0;
+            const isRspEdit = (p.gst === 40 || isRspNotifiedHsn(p.hsn)) && p.mrp > 0;
+            p.landingCost = isRspEdit
+              ? Number((p.purchaseRate + (p.mrp * p.gst) / (100 + p.gst)).toFixed(2))
+              : Number((p.purchaseRate * (1 + p.gst / 100)).toFixed(2));
             p.saleRate = Number(fd.get('saleRate')) || 0; p.stock = Number(fd.get('stock')) || 0;
             p.minStock = Math.max(0, Number(fd.get('minStock')) || 0);
             savePlatform(biz.id); closeModal(); showToast('Stock item updated!', 'success');
