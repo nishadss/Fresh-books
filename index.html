@@ -231,8 +231,8 @@
       // SUPABASE CLOUD SYNC CONFIG (Paste your Project URL & Anon Key below once,
       // commit to GitHub, and EVERY phone/PC will sync live automatically!)
       // =========================================================================
-      const DEFAULT_FIREBASE_PROJECT_ID = ''; // Example: 'freshbooks-erp-12345' (Recommended: 1 GiB Free, Never Pauses)
-      const DEFAULT_FIREBASE_API_KEY = '';    // Example: 'AIzaSy...'
+      const DEFAULT_FIREBASE_PROJECT_ID = 'freshbook-cd1e4';
+      const DEFAULT_FIREBASE_API_KEY = 'AIzaSyBwalohbWIpYahNlGjn73QTbHaXxQSWw3M';
       const DEFAULT_SUPABASE_URL = '';      // Example: 'https://abcdefghijkl.supabase.co'
       const DEFAULT_SUPABASE_ANON_KEY = ''; // Example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6...'
       const FIREBASE_RULES_SETUP = `rules_version = '2';
@@ -931,13 +931,26 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         } catch (e) {}
       }
 
-      function isCloudEnabled() {
+      const CLOUD_PAUSE_KEY = 'freshbooks_cloud_paused_v1';
+      function isCloudPaused() {
+        try { return localStorage.getItem(CLOUD_PAUSE_KEY) === '1'; } catch (e) { return false; }
+      }
+      function setCloudPaused(paused) {
+        try {
+          if (paused) localStorage.setItem(CLOUD_PAUSE_KEY, '1');
+          else localStorage.removeItem(CLOUD_PAUSE_KEY);
+        } catch (e) {}
+      }
+      function hasCloudCredentials() {
         const c = getCloudConfig();
         if (c.provider === 'firebase') return !!(c.projectId && c.apiKey);
         return !!(c.url && c.key);
       }
+      function isCloudEnabled() {
+        return hasCloudCredentials() && !isCloudPaused();
+      }
 
-      let cloudStatus = isCloudEnabled() ? 'syncing' : 'local'; // 'local' | 'syncing' | 'synced' | 'error'
+      let cloudStatus = isCloudEnabled() ? 'syncing' : (isCloudPaused() ? 'paused' : 'local'); // 'local' | 'paused' | 'syncing' | 'synced' | 'error'
       let syncPollTimer = null;
 
       function updateCloudBadges() {
@@ -953,9 +966,13 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           if (dot) dot.className = 'w-2 h-2 rounded-full bg-blue-500 animate-pulse';
           if (lbl) lbl.textContent = 'Syncing...';
           if (loginBadge) loginBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span><span>Connecting Cloud...</span>`;
+        } else if (cloudStatus === 'paused' || (hasCloudCredentials() && isCloudPaused())) {
+          if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+          if (lbl) lbl.textContent = 'Sync Paused';
+          if (loginBadge) loginBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span>Cloud Sync Paused (Local)</span>`;
         } else if (cloudStatus === 'error') {
           if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-500';
-          if (lbl) lbl.textContent = 'Sync Error';
+          if (lbl) lbl.textContent = 'Offline (Local)';
           if (loginBadge) loginBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span><span>Cloud Offline (Local Fallback)</span>`;
         } else {
           if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500';
@@ -9599,17 +9616,68 @@ STRICT RULES:
         currentView = 'sa_clients'; saveLocalOnly(); renderRoot();
       });
 
-      document.getElementById('header-sync-btn').addEventListener('click', async () => {
-        if (!isCloudEnabled()) {
+      document.getElementById('header-sync-btn').addEventListener('click', () => {
+        if (!hasCloudCredentials()) {
           if (platform.session && platform.session.type === 'superadmin') {
             currentView = 'sa_cloud'; platform.session.impersonating = false; renderRoot();
           } else {
-            showToast('Cloud Sync not configured yet. Ask Super Admin to connect Supabase.', 'info');
+            showToast('Cloud Sync not configured yet. Ask Super Admin to connect Cloud Sync.', 'info');
           }
           return;
         }
-        await pullPlatformFromCloud(false);
-        renderRoot();
+        const paused = isCloudPaused();
+        const cfg = getCloudConfig();
+        const provLabel = cfg.provider === 'firebase' ? `Firebase (${cfg.projectId})` : 'Supabase';
+        openModal('Cloud Sync Controls', `
+          <div class="space-y-4">
+            <div class="p-3.5 rounded-xl border ${paused ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-emerald-50 border-emerald-200 text-emerald-900'} text-xs sm:text-sm">
+              <div class="font-bold">${paused ? '⏸ Cloud Sync is Paused (Local Mode Only)' : '☁ Cloud Sync is Active — ' + escapeHtml(provLabel)}</div>
+              <div class="mt-1 opacity-90">${paused ? 'Bills & changes are saving only on this phone right now. Resume anytime to upload to Cloud.' : 'Every bill saves on your phone first and syncs live to Cloud. If internet goes off, it saves locally and syncs automatically when back online.'}</div>
+            </div>
+            <div class="flex flex-wrap justify-between gap-2 pt-2 border-t">
+              <button type="button" id="toggle-cloud-pause-btn" class="px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${paused ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'}">${paused ? '▶ Resume Cloud Sync' : '⏸ Pause Cloud Sync'}</button>
+              <button type="button" id="manual-cloud-sync-btn" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold">Sync Now (Push &amp; Pull)</button>
+            </div>
+          </div>
+        `, 'max-w-md');
+
+        document.getElementById('toggle-cloud-pause-btn').addEventListener('click', async () => {
+          const nextPaused = !isCloudPaused();
+          setCloudPaused(nextPaused);
+          closeModal();
+          if (nextPaused) {
+            if (syncPollTimer) { clearInterval(syncPollTimer); syncPollTimer = null; }
+            cloudStatus = 'paused';
+            updateCloudBadges();
+            showToast('Cloud Sync paused — saving locally on this phone.', 'info');
+          } else {
+            showToast('Cloud Sync resumed — uploading local changes...', 'success');
+            await pushPlatformToCloud(null);
+            await pullPlatformFromCloud(true);
+            startCloudPolling();
+            renderRoot();
+          }
+        });
+
+        document.getElementById('manual-cloud-sync-btn').addEventListener('click', async () => {
+          closeModal();
+          if (isCloudPaused()) setCloudPaused(false);
+          await pushPlatformToCloud(null);
+          await pullPlatformFromCloud(false);
+          startCloudPolling();
+          renderRoot();
+        });
+      });
+
+      // Automatically sync pending offline bills to Cloud when internet returns!
+      window.addEventListener('online', async () => {
+        if (isCloudEnabled()) {
+          try {
+            await pushPlatformToCloud(null);
+            await pullPlatformFromCloud(true);
+            showToast('Back online — synced latest data to Cloud!', 'success');
+          } catch (e) {}
+        }
       });
 
       function openMobileSidebar() { document.getElementById('sidebar').classList.remove('-translate-x-full'); document.getElementById('sidebar-overlay').classList.remove('hidden'); }
