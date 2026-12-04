@@ -1580,7 +1580,14 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
     { "name": "Exact printed item description", "hsn": "HSN/SAC/H.code or 0000", "qty": 1, "mrp": 0, "rate": 0, "gst": 0 }
   ]
 }
-Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/notes). rate must be unit taxable buy rate (if row has item discount and Net/Taxable Amt, use Net Amt / qty). mrp is unit MRP if column exists else 0. gst must be total GST percentage (e.g. CGST 2.5% + SGST 2.5% = 5, or 0 for Bill of Supply). qty, mrp, and rate must be numbers.`;
+STRICT RULES:
+1. Extract ONLY computer-printed product line items from the main item table (whether column is titled Description of Goods, Particulars, Commodity/Item, Name of Product, or ITEMS).
+2. COMPLETELY IGNORE all handwritten pen ticks, circles, numbers, Malayalam notes, signatures, stamps, and summary rows (CGST Output, SGST Output, Round Off, Total, Grand Total, HSN/SAC Summary table at bottom).
+3. If the photo is rotated 90/180/270 degrees, read it properly in the correct upright orientation.
+4. rate MUST be the unit taxable buy rate BEFORE GST (if Tally shows both "Rate (Incl. of Tax)" and "Rate", use the exclusive "Rate"; if a row has item discount and Net/Taxable Amt, use Net/Taxable Amt / qty).
+5. mrp is unit printed MRP if shown in a column or inside the item name (e.g. "mrp 154"), else 0.
+6. gst must be the total GST percentage slab (0, 5, 12, 18, 28, or 40 — e.g. CGST 2.5% + SGST 2.5% = 5; check bottom HSN/Tax summary table if GST% is not shown on each row).
+7. qty, mrp, rate, and gst must be pure numbers.`;
 
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
           method: 'POST',
@@ -3124,7 +3131,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
       }
 
       function parseBillText(rawText, storeGstin) {
-        const lines = rawText.split(/\r?\n/).map(l => cleanPdfLigatures(l)).filter(Boolean);
+        const lines = rawText.split(/\r?\n/).map(l => cleanPdfLigatures(l).trim()).filter(l => l && !/^---\s*PAGE\s+\d+\s*---$/i.test(l));
         let supplierName = '', supplierGstin = '', supplierAddress = '', billNo = '', billDate = '', taxType = 'INTRA';
         const items = [];
         if (/\bIGST\b/i.test(rawText) && !/\bCGST\b/i.test(rawText)) taxType = 'INTER';
@@ -3162,89 +3169,146 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             }
           });
         } else {
-          // Table-Zone Serial-Number & HSN-Anchor Extractor (handles Description of Goods / Particulars / SNo tables!)
+          // Universal HSN-Anchor + Table-Zone Serial-Number Extractor (works EVEN when OCR garbles the grey table header!)
           const hdrLineIdx = lines.findIndex(l =>
-            /(description|particulars|item\s*name|items|product|goods|material|commodity|s\.?no|sl\.?no|sr\.?no)/i.test(l) &&
-            /(hsn|sac|qty|quan|rate|price|gross|amount|amt|gst|cgst|sgst|net|mrp)/i.test(l)
+            /(description|particulars|commodity|name\s+of\s+product|item\s*name|\bitems\b|product|goods|material|s\.?n\.?o?\.?|sl\.?\s*no|sr\.?\s*no)/i.test(l) &&
+            /(hsn|sac|h\.?code|qty|quan|rate|price|gross|amount|amt|gst|cgst|sgst|net|mrp|tax\s*%)/i.test(l)
           );
-          const stopPattern = /^([(\[]*\s*)?(sub\s*total|grand\s*total|total\s*[:\d]|rupees\s+in\s+words|amount\s+in\s+words|invoice\s+amount\s+in\s+words|condition\s+of\s+sale|terms\s*(?:&|and)\s*conditions|declaration|e\s*&\s*o\.?e|authorised\s+signatory|bank\s+details|net\s+payable)/i;
+          const stopPattern = /^([(\[]*\s*)?(sub\s*total|grand\s*total|total\s*[:\d]|round\s*off|received\s+amount|rupees\s+in\s+words|amount\s+(?:chargeable\s+)?in\s+words|invoice\s+amount\s+in\s+words|condition\s+of\s+sale|terms\s*(?:&|and)\s*conditions|declaration|e\s*&\s*o\.?e|authorised\s+signatory|bank\s+details|companys\s+bank|net\s+payable|hsn\/sac\s+taxable)/i;
+          const metaSkip = /(gstin|fssai|pan\s*number|pan\s*:|tin\s*:|ifsc|account\s*no|bank\s+name|mobile\s*:|phone\s*:|ph\s*:|email\s*:|invoice\s*no|bill\s*to|ship\s*to|details\s+of\s+receiver|place\s+of\s+supply|vehicle\s*no|reverse\s+charge|authoris|dealer\s+in|road,|thiruvananthapuram|trivandrum|chullimanoor|nedumangad|pin[-:\s]*\d{6})/i;
           const cleanOcrNum = (tok) => {
-            const c = String(tok || '').replace(/[₹£€%&=<>\[\]()«»|¦]/g, '').replace(/(\d),(\d{2})(?!\d)/g, '$1.$2').replace(/(\d),(\d{3})/g, '$1$2');
+            const c = String(tok || '')
+              .replace(/\$(?=\d)/g, '5')
+              .replace(/[₹£€%&=<>\[\]()«»|¦!;,:"']/g, '')
+              .replace(/(\d),(\d{2})(?!\d)/g, '$1.$2')
+              .replace(/(\d),(\d{3})/g, '$1$2');
             if (!/^\d*(?:\.\d{1,3})?$/.test(c) || c === '' || c === '.') return null;
             const v = parseFloat(c);
             return isNaN(v) ? null : v;
           };
 
-          if (hdrLineIdx > -1) {
-            for (let li = hdrLineIdx + 1; li < lines.length; li++) {
-              const rawL = lines[li].trim();
-              if (!rawL || rawL.length < 4) continue;
-              if (stopPattern.test(rawL)) break;
+          const scanStart = hdrLineIdx > -1 ? hdrLineIdx + 1 : 0;
+          for (let li = scanStart; li < lines.length; li++) {
+            const rawL = lines[li].trim();
+            if (!rawL || rawL.length < 5) continue;
+            if (items.length > 0 && stopPattern.test(rawL)) break;
+            if (metaSkip.test(rawL)) continue;
 
-              // Normalize OCR separators & comma-decimals
-              const normL = rawL.replace(/[|¦«»\[\]]/g, ' ').replace(/(\d),(\d{2})(?!\d)/g, '$1.$2').replace(/\s+/g, ' ').trim();
-              if (stopPattern.test(normL)) break;
+            // Normalize OCR separators, split glued units ("30PCS" -> "30 PCS"), fix comma-decimals
+            const normL = rawL
+              .replace(/[|¦«»\[\]]/g, ' ')
+              .replace(/(\d)(pcs|pes|nos|box|kg|pkt|tin|btl|bot|bag|can|set|pair|ltr|ml|gm)\b/gi, '$1 $2')
+              .replace(/(\d),(\d{2})(?!\d)/g, '$1.$2')
+              .replace(/(\d),(\d{3})/g, '$1$2')
+              .replace(/\s+/g, ' ').trim();
+            if (items.length > 0 && stopPattern.test(normL)) break;
 
-              // Match HSN (prefer 6-8 digit HSN over 4-digit model numbers like "1125") OR Serial-Number row
-              const hsnMatches = Array.from(normL.matchAll(/\b(\d{4,8})\b/g)).filter(m => m.index >= 4 && !/\.\d/.test(normL.slice(Math.max(0, m.index - 1), m.index + m[1].length + 2)));
-              const bestHsnM = hsnMatches.find(m => m[1].length >= 6) || (hsnMatches.length ? hsnMatches[hsnMatches.length - 1] : null);
-              const snoM = normL.match(/^\(?\s*(\d{1,3})\s*[.):|]?\s+(.+)/);
+            // Find 6-8 digit HSN (or 4-8 digit HSN inside a detected table header zone)
+            const hsnMatches = Array.from(normL.matchAll(/\b(\d{4,8})\b/g)).filter(m => {
+              if (m.index < 4) return false;
+              const around = normL.slice(Math.max(0, m.index - 1), m.index + m[1].length + 2);
+              if (/\.\d|\d\./.test(around)) return false;
+              if (hdrLineIdx === -1 && m[1].length < 6) return false; // outside header zone, require 6-8 digit HSN to avoid dates/pins!
+              if (/^(19|20)\d{2}$/.test(m[1])) return false; // skip years
+              if (/^6[789]\d{4}$/.test(m[1]) && m[1].length === 6) return false; // skip Kerala PIN codes 67xxxx-69xxxx
+              return true;
+            });
+            const bestHsnM = hsnMatches.find(m => m[1].length >= 6) || (hsnMatches.length ? hsnMatches[hsnMatches.length - 1] : null);
+            const snoM = hdrLineIdx > -1 ? normL.match(/^\(?\s*(\d{1,3})\s*[.):|\-]?\s+(.+)/) : null;
 
-              let descPart = '', rightPart = '', hsn = '0000';
-              if (bestHsnM) {
-                hsn = bestHsnM[1];
-                const hPos = bestHsnM.index;
-                descPart = normL.slice(0, hPos).trim();
-                rightPart = normL.slice(hPos + hsn.length).trim();
-              } else if (snoM) {
-                const body = snoM[2];
-                const numTrail = body.match(/^(.*?)\s+(\d+(?:\.\d{1,2})?(?:\s+\d*(?:\.\d{1,2})?%?){1,8})$/);
-                if (numTrail) { descPart = numTrail[1].trim(); rightPart = numTrail[2].trim(); }
-                else { descPart = body; rightPart = ''; }
-              } else {
-                const numTrail = normL.match(/^([A-Za-z0-9].*?[A-Za-z].*?)\s+(\d+(?:\.\d{1,2})?(?:\s+\d*(?:\.\d{1,2})?%?){2,8})$/);
-                if (numTrail) { descPart = numTrail[1].trim(); rightPart = numTrail[2].trim(); }
-              }
-
-              // Clean leading serial number / OCR bracket noise from item name
-              let itemName = descPart
-                .replace(/^\(?\s*\d{1,3}\s*[.):|\-]?\s+/, '')
-                .replace(/^[^A-Za-z0-9]+/, '')
-                .replace(/\s+/g, ' ')
-                .trim();
-              if (!itemName || itemName.length < 3 || !/[A-Za-z]{2,}/.test(itemName)) continue;
-              if (/^(total|sub\s*total|grand\s*total|cgst|sgst|igst|round\s*off|taxable|hsn|gstin|date|invoice)/i.test(itemName)) continue;
-
-              // Parse numeric columns on the right: [Qty, Rate, Gross, (Disc), (GST%), (CGST), (SGST), (Net)]
-              const pctM = rightPart.match(/(\d+(?:\.\d+)?)\s*%/);
-              const rawToks = rightPart.split(/\s+/).filter(Boolean);
-              const nums = [];
-              rawToks.forEach(t => {
-                if (/%/.test(t)) return;
-                const v = cleanOcrNum(t);
-                if (v !== null) nums.push(v);
-              });
-
-              let qty = nums.length >= 1 && nums[0] > 0 && nums[0] < 100000 ? nums[0] : 1;
-              let rate = nums.length >= 2 && nums[1] > 0 ? nums[1] : 0;
-              let gross = nums.length >= 3 && nums[2] > 0 ? nums[2] : 0;
-
-              // Self-correct OCR single-digit slip in Rate using Gross / Qty (e.g. 1383 / 12 = 115.25 vs OCR 116.26)
-              if (qty > 0 && gross > 0) {
-                const derived = Math.round((gross / qty) * 100) / 100;
-                if (rate <= 0 || (Math.abs(qty * rate - gross) > Math.max(1.5, gross * 0.005) && Math.abs(derived - rate) / Math.max(rate, 1) < 0.20)) {
-                  rate = derived;
-                }
-              } else if (rate <= 0 && nums.length >= 1) {
-                rate = nums[nums.length - 1];
-              }
-
-              let gst = pctM ? snapGSTSlab(parseFloat(pctM[1])) : 5;
-              const inlineMrpM = itemName.match(/\bmrp\s*[:.-]?\s*(\d+(?:\.\d{1,2})?)/i);
-              const mrp = inlineMrpM ? parseFloat(inlineMrpM[1]) : 0;
-
-              items.push({ name: itemName, hsn, qty, mrp, rate, gst });
+            let descPart = '', rightPart = '', hsn = '0000';
+            if (bestHsnM) {
+              hsn = bestHsnM[1];
+              const hPos = bestHsnM.index;
+              descPart = normL.slice(0, hPos).trim();
+              rightPart = normL.slice(hPos + hsn.length).trim();
+            } else if (snoM) {
+              const body = snoM[2];
+              const numTrail = body.match(/^(.*?)\s+(\d+(?:\.\d{1,2})?(?:\s+(?:pcs|pes|nos|box|kg|pkt|\d*(?:\.\d{1,2})?%?)){1,10})$/i);
+              if (numTrail) { descPart = numTrail[1].trim(); rightPart = numTrail[2].trim(); }
+            } else if (hdrLineIdx > -1) {
+              const numTrail = normL.match(/^([A-Za-z0-9].*?[A-Za-z].*?)\s+(\d+(?:\.\d{1,2})?(?:\s+(?:pcs|pes|nos|box|kg|pkt|\d*(?:\.\d{1,2})?%?)){2,10})$/i);
+              if (numTrail) { descPart = numTrail[1].trim(); rightPart = numTrail[2].trim(); }
             }
+
+            if (!descPart) continue;
+
+            // Clean leading serial number / pen-tick OCR artifacts ("3<]", "Z ", "g ", "i 5-7", "% /")
+            let itemName = descPart
+              .replace(/^\(?\s*\d{1,3}\s*[.):|\-<>]?\s+/, '')
+              .replace(/^(?:[A-Za-z0-9%<>=\/\-]{1,3}\s+){1,2}(?=[A-Z]{2,}|M\.R\b|MM\b|DH\b)/, '')
+              .replace(/^[^A-Za-z0-9]+/, '')
+              .replace(/\s+/g, ' ')
+              .trim();
+            if (!itemName || itemName.length < 3 || !/[A-Za-z]{2,}/.test(itemName)) continue;
+            if (/^(total|sub\s*total|grand\s*total|cgst|sgst|igst|round\s*off|taxable|hsn|gstin|date|invoice|received)/i.test(itemName)) continue;
+
+            // Check GST% on current line OR next line (e.g. Samudra puts "(5%)" on next line!)
+            let pctM = rightPart.match(/(\d+(?:\.\d+)?)\s*%/);
+            if (!pctM && li + 1 < lines.length && /^[^A-Za-z]*\(?\s*(\d+(?:\.\d+)?)\s*%\)?/.test(lines[li + 1])) {
+              pctM = lines[li + 1].match(/(\d+(?:\.\d+)?)\s*%/);
+            }
+            const gst = pctM ? snapGSTSlab(parseFloat(pctM[1])) : 5;
+
+            // Detect Qty anchored directly before unit word ("30 PCS", "20.00 Pcs", "15.00 Box")
+            const unitQtyM = rightPart.match(/(\d+(?:\.\d{1,3})?)[!|,.\s]*(?:pcs|pes|nos|box|kg|pkt|tin|btl|bot|bag|can|set|pair|ltr|ml|gm)\b/i);
+            const rawToks = rightPart.split(/\s+/).filter(Boolean);
+            const nums = [];
+            rawToks.forEach(t => {
+              if (/%/.test(t) || /^(pcs|pes|nos|box|kg|pkt|tin|btl|bot|bag|can|set|pair|ltr|ml|gm)[.,;:]*$/i.test(t)) return;
+              const v = cleanOcrNum(t);
+              if (v !== null) nums.push(v);
+            });
+
+            if (nums.length < 1 && !unitQtyM) continue;
+
+            let qty = unitQtyM ? parseFloat(unitQtyM[1]) : (nums.length >= 1 && nums[0] > 0 && nums[0] < 100000 ? nums[0] : 1);
+            let afterQtyNums = nums;
+            if (unitQtyM) {
+              const qIdx = nums.findIndex(n => Math.abs(n - qty) < 0.001);
+              if (qIdx > -1) afterQtyNums = nums.slice(qIdx + 1);
+            } else {
+              afterQtyNums = nums.slice(1);
+            }
+
+            // Smart MRP vs Buy Rate deduction using mathematical cross-check (qty * rate ≈ gross OR qty * rate * (1+gst) ≈ net!)
+            let mrp = 0, rate = 0;
+            if (afterQtyNums.length >= 2) {
+              const a = afterQtyNums[0], b = afterQtyNums[1], rest = afterQtyNums.slice(2);
+              const mult = 1 + gst / 100;
+              const matchesB = rest.some(x => x > 0 && (Math.abs(qty * b - x) <= Math.max(3, x * 0.04) || Math.abs(qty * b * mult - x) <= Math.max(4, x * 0.05)));
+              const matchesA = rest.some(x => x > 0 && (Math.abs(qty * a - x) <= Math.max(3, x * 0.04) || Math.abs(qty * a * mult - x) <= Math.max(4, x * 0.05)));
+              if (matchesB && !matchesA && a >= b) {
+                // Column order is [MRP, Buy Rate, ...Amt] (e.g. Samudra Logistics, M.R Homemade Foods!)
+                mrp = a;
+                rate = b;
+              } else if (matchesA) {
+                // Column order is [Buy Rate, Gross, ...] (e.g. Essar Trading!)
+                rate = a;
+              } else if (a > b && b > 0 && rest.length >= 1 && rest[rest.length - 1] > b) {
+                // Likely [MRP, Rate, ...Total]
+                mrp = a;
+                rate = b;
+              } else {
+                rate = a;
+                // Self-correct single-digit OCR slip in Rate from Gross / Qty (e.g. 1383 / 12 = 115.25 vs OCR 116.26)
+                if (qty > 0 && b > 0) {
+                  const derived = Math.round((b / qty) * 100) / 100;
+                  if (Math.abs(qty * rate - b) > Math.max(1.5, b * 0.005) && Math.abs(derived - rate) / Math.max(rate, 1) < 0.20) {
+                    rate = derived;
+                  }
+                }
+              }
+            } else if (afterQtyNums.length === 1) {
+              rate = afterQtyNums[0];
+            }
+
+            if (mrp <= 0) {
+              const inlineMrpM = itemName.match(/\bmrp\s*[:.-]?\s*(\d+(?:\.\d{1,2})?)/i);
+              if (inlineMrpM) mrp = parseFloat(inlineMrpM[1]);
+            }
+
+            items.push({ name: itemName, hsn, qty, mrp, rate, gst });
           }
 
           if (items.length > 0) {
