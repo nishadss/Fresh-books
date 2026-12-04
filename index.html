@@ -4286,6 +4286,49 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
         });
       }
 
+      function openPurchaseBatchPickerModal(prod, onChoose) {
+        const batches = ensureProductBatches(prod);
+        openModal(`Choose MRP Batch to Add Stock — ${prod.name}`, `
+          <div class="space-y-3">
+            <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+              <div><strong>Item Code:</strong> <span class="font-mono">${escapeHtml(prod.sku || '-')}</span> ${prod.barcode ? '· <strong>Barcode:</strong> <span class="font-mono">' + escapeHtml(prod.barcode) + '</span>' : ''}</div>
+              <div class="mt-0.5">This product already has <strong>${batches.length} MRP batches</strong>. Pick which batch to add new stock to, or create a new MRP batch:</div>
+            </div>
+            <div class="space-y-2">
+              ${batches.map((b, i) => `
+                <button type="button" data-pur-pick-b="${b.id}" class="w-full text-left p-3 rounded-xl border-2 border-slate-200 hover:border-blue-500 bg-white flex items-center justify-between gap-2 transition">
+                  <div>
+                    <div class="text-sm font-extrabold text-slate-900">Batch ${i + 1}: MRP <span class="text-purple-700">${fmtINR(b.mrp)}</span></div>
+                    <div class="text-xs text-slate-600 mt-0.5">Last Buy: <strong>${fmtINR(b.purchaseRate)}</strong> · ESP: <strong class="text-emerald-700">${fmtINR(b.saleRate)}</strong></div>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 text-xs font-bold shrink-0">Stock: ${b.stock}</span>
+                </button>
+              `).join('')}
+              <button type="button" id="pur-pick-new-mrp" class="w-full text-left p-3 rounded-xl border-2 border-dashed border-purple-400 bg-purple-50/50 hover:bg-purple-50 flex items-center justify-between gap-2 transition">
+                <div>
+                  <div class="text-sm font-extrabold text-purple-900">+ Add as New MRP Batch</div>
+                  <div class="text-xs text-purple-700">Use when supplier sent this item with a new / changed MRP</div>
+                </div>
+                <span class="text-purple-700 font-bold text-xs shrink-0">New MRP →</span>
+              </button>
+            </div>
+            <div class="flex justify-end pt-2 border-t"><button type="button" id="cancel-pur-bpick" class="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button></div>
+          </div>
+        `, 'max-w-md');
+        document.getElementById('cancel-pur-bpick').addEventListener('click', closeModal);
+        document.querySelectorAll('[data-pur-pick-b]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const chosen = batches.find(b => b.id === btn.dataset.purPickB);
+            closeModal();
+            if (chosen) onChoose(chosen, false);
+          });
+        });
+        document.getElementById('pur-pick-new-mrp').addEventListener('click', () => {
+          closeModal();
+          onChoose(null, true);
+        });
+      }
+
       function openQuickAddProductModal(prefillName, biz, onCreated) {
         openModal('Product Not Found — Quick Add to Product Master', `
           <form id="quick-pm-add-form" class="space-y-3">
@@ -5254,7 +5297,11 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                         <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5">
                           <div class="flex items-start gap-2">
                             <div class="flex-1 space-y-1.5">
-                              <input data-pur-idx="${idx}" data-field="name" enterkeyhint="next" list="pur-prod-datalist" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg font-semibold text-sm" />
+                              <div class="relative">
+                                <input data-pur-idx="${idx}" data-field="name" autocomplete="off" enterkeyhint="next" value="${escapeHtml(l.name)}" placeholder="Type Item Name / Code to search existing..." class="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg font-semibold text-sm" />
+                                <div data-pur-dd="${idx}" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-40 max-h-60 overflow-y-auto divide-y divide-slate-100"></div>
+                              </div>
+                              <div data-pur-hist="${idx}" class="${l.historyText ? '' : 'hidden '}text-[11px] px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 font-medium">${escapeHtml(l.historyText || '')}</div>
                               <div class="grid grid-cols-2 gap-2">
                                 <input data-pur-idx="${idx}" data-field="barcode" enterkeyhint="next" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s)" class="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-lg text-xs font-mono text-slate-600" />
                                 <input data-pur-idx="${idx}" data-field="hsn" enterkeyhint="next" value="${escapeHtml(l.hsn)}" placeholder="HSN" class="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-lg text-xs font-mono" />
@@ -5321,7 +5368,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                         <tbody class="divide-y divide-slate-100">
                           ${computedLines.map((l, idx) => `
                             <tr>
-                              <td class="px-2 py-2 space-y-1"><input data-pur-idx="${idx}" data-field="name" list="pur-prod-datalist" value="${escapeHtml(l.name)}" placeholder="Item Name" class="w-full min-w-[150px] px-2 py-1 border border-slate-300 rounded font-medium" /><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
+                              <td class="px-2 py-2 space-y-1"><div class="relative"><input data-pur-idx="${idx}" data-field="name" autocomplete="off" value="${escapeHtml(l.name)}" placeholder="Type Item Name / Code..." class="w-full min-w-[180px] px-2 py-1 border border-slate-300 rounded font-medium" /><div data-pur-dd="${idx}" class="hidden absolute left-0 top-full mt-1 w-80 bg-white border border-slate-300 rounded-xl shadow-xl z-40 max-h-64 overflow-y-auto divide-y divide-slate-100"></div></div><div data-pur-hist="${idx}" class="${l.historyText ? '' : 'hidden '}text-[10px] px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900 font-medium leading-tight">${escapeHtml(l.historyText || '')}</div><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="hsn" value="${escapeHtml(l.hsn)}" class="w-22 px-1.5 py-1 border border-slate-300 rounded font-mono text-xs" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-20 min-w-[76px] px-2 py-1.5 border border-slate-300 rounded-lg text-center font-bold" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="mrp" type="number" step="0.01" value="${l.mrp || ''}" placeholder="MRP" class="w-24 min-w-[84px] px-2 py-1.5 border border-purple-200 rounded-lg text-right font-semibold text-purple-900" /></td>
@@ -5603,6 +5650,110 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                   else focusVisiblePurField(idx + 1, 'name');
                 } else {
                   focusVisiblePurField(idx, 'qty');
+                }
+              }
+            });
+          });
+
+          // Rich Purchase Item Autocomplete (Shows Item Code, All MRP Batches & Last Purchase History!)
+          const applyProductToPurchaseRow = (idx, prod, chosenBatch = null, isNewMrp = false) => {
+            const batches = ensureProductBatches(prod);
+            const refB = chosenBatch || batches[batches.length - 1] || null;
+            const batchSummary = batches.map(b => `MRP ₹${b.mrp} (Stk:${b.stock})`).join(' | ');
+            const histStr = `Code: ${prod.sku || '-'} · Last Buy: ${fmtINR(refB ? refB.purchaseRate : (prod.purchaseRate || 0))}${prod.lastSupplier ? ' (' + prod.lastSupplier + ')' : ''} · ${batchSummary}`;
+
+            purchaseCart[idx].productId = prod.id;
+            purchaseCart[idx].isNewProduct = false;
+            purchaseCart[idx].name = prod.name;
+            purchaseCart[idx].hsn = prod.hsn || '0000';
+            purchaseCart[idx].barcode = prod.barcode || '';
+            purchaseCart[idx].gst = prod.gst || 0;
+            purchaseCart[idx].mrp = isNewMrp ? '' : (refB ? refB.mrp : (prod.mrp || 0));
+            purchaseCart[idx].rate = refB ? refB.purchaseRate : (prod.purchaseRate || 0);
+            purchaseCart[idx].esp = isNewMrp ? '' : (refB ? refB.saleRate : (prod.saleRate || 0));
+            purchaseCart[idx].historyText = histStr;
+
+            ['name', 'hsn', 'barcode', 'gst', 'mrp', 'rate', 'esp'].forEach(k => {
+              el.querySelectorAll(`[data-pur-idx="${idx}"][data-field="${k}"]`).forEach(n => {
+                n.value = purchaseCart[idx][k] !== undefined && purchaseCart[idx][k] !== null ? purchaseCart[idx][k] : '';
+              });
+            });
+            el.querySelectorAll(`[data-pur-hist="${idx}"]`).forEach(hEl => {
+              hEl.textContent = histStr;
+              hEl.classList.remove('hidden');
+            });
+            el.querySelectorAll(`[data-pur-dd="${idx}"]`).forEach(dd => dd.classList.add('hidden'));
+            updatePurchaseTotalsInPlace();
+            setTimeout(() => focusVisiblePurField(idx, isNewMrp ? 'mrp' : 'qty'), 25);
+          };
+
+          el.querySelectorAll('[data-pur-idx][data-field="name"]').forEach(nameInp => {
+            const idx = Number(nameInp.dataset.purIdx);
+            const dd = nameInp.parentElement ? nameInp.parentElement.querySelector(`[data-pur-dd="${idx}"]`) : null;
+            if (!dd) return;
+            let activeDd = 0;
+            let curList = [];
+
+            const pickProd = (prod) => {
+              dd.classList.add('hidden');
+              if (Array.isArray(prod.batches) && prod.batches.length > 1) {
+                openPurchaseBatchPickerModal(prod, (chosenBatch, isNewMrp) => {
+                  applyProductToPurchaseRow(idx, prod, chosenBatch, isNewMrp);
+                });
+              } else {
+                applyProductToPurchaseRow(idx, prod, null, false);
+              }
+            };
+
+            const renderDd = (q) => {
+              curList = matchProductsMultiWord(biz.products || [], q);
+              activeDd = 0;
+              if (!curList.length) { dd.classList.add('hidden'); return; }
+              dd.innerHTML = curList.map((p, i) => {
+                const batches = (Array.isArray(p.batches) && p.batches.length) ? p.batches : [{ mrp: p.mrp || 0, saleRate: p.saleRate || 0, stock: p.stock || 0 }];
+                const bTags = batches.map(b => `<span class="px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200 font-semibold">MRP ₹${b.mrp} (Stk:${b.stock}, ESP ₹${b.saleRate})</span>`).join(' ');
+                return `
+                  <button type="button" data-pur-opt="${i}" class="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 transition ${i === activeDd ? 'bg-blue-50' : ''}">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-bold text-slate-900">${escapeHtml(p.name)}</span>
+                      <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">Code: ${escapeHtml(p.sku || '-')}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-500 mt-0.5">Last Buy: <strong>${fmtINR(p.purchaseRate || 0)}</strong> · HSN: ${escapeHtml(p.hsn || '0000')} · GST: ${p.gst || 0}%${p.lastSupplier ? ' · ' + escapeHtml(p.lastSupplier) : ''}</div>
+                    <div class="flex flex-wrap gap-1 mt-1 text-[10px]">${bTags}</div>
+                  </button>
+                `;
+              }).join('');
+              dd.classList.remove('hidden');
+              dd.querySelectorAll('[data-pur-opt]').forEach(btn => {
+                btn.addEventListener('mousedown', (ev) => {
+                  ev.preventDefault();
+                  const p = curList[Number(btn.dataset.purOpt)];
+                  if (p) pickProd(p);
+                });
+              });
+            };
+
+            nameInp.addEventListener('focus', () => {
+              if ((biz.products || []).length) renderDd(nameInp.value);
+            });
+            nameInp.addEventListener('input', () => renderDd(nameInp.value));
+            nameInp.addEventListener('blur', () => setTimeout(() => dd.classList.add('hidden'), 180));
+            nameInp.addEventListener('keydown', (e) => {
+              if (!dd.classList.contains('hidden') && curList.length) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault(); activeDd = (activeDd + 1) % curList.length;
+                  dd.querySelectorAll('[data-pur-opt]').forEach((b, i) => b.classList.toggle('bg-blue-50', i === activeDd));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault(); activeDd = (activeDd - 1 + curList.length) % curList.length;
+                  dd.querySelectorAll('[data-pur-opt]').forEach((b, i) => b.classList.toggle('bg-blue-50', i === activeDd));
+                } else if (e.key === 'Enter') {
+                  const exactOrActive = curList[activeDd];
+                  if (exactOrActive && nameInp.value.trim()) {
+                    e.preventDefault(); e.stopImmediatePropagation();
+                    pickProd(exactOrActive);
+                  }
+                } else if (e.key === 'Escape') {
+                  dd.classList.add('hidden');
                 }
               }
             });
