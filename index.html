@@ -9686,7 +9686,7 @@ STRICT RULES:
             renderTenantShell();
             if (window.lucide) lucide.createIcons();
             const biz = getCurrentBiz();
-            const contentEl = document.getElementById('main-content');
+            const contentEl = document.getElementById('app-content');
             if (!biz || !contentEl) { __sharedBillBusy = false; return; }
 
             if (files.length === 1) {
