@@ -2704,34 +2704,110 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           const swap = deg === 90 || deg === 270;
           const srcW = swap ? img.naturalHeight : img.naturalWidth;
           const srcH = swap ? img.naturalWidth : img.naturalHeight;
+
+          // Step 1: Fast low-res probe to auto-crop white/light paper region (strips colored desk/table borders!)
+          let cropX = 0, cropY = 0, cropW = srcW, cropH = srcH;
+          try {
+            const pScale = Math.min(1, 320 / Math.max(srcW, srcH, 1));
+            const pw = Math.max(32, Math.round(srcW * pScale));
+            const ph = Math.max(32, Math.round(srcH * pScale));
+            const pCan = document.createElement('canvas');
+            pCan.width = pw; pCan.height = ph;
+            const pCtx = pCan.getContext('2d');
+            pCtx.fillStyle = '#000000';
+            pCtx.fillRect(0, 0, pw, ph);
+            pCtx.save();
+            pCtx.translate(pw / 2, ph / 2);
+            pCtx.rotate(rad);
+            pCtx.drawImage(img, -(img.naturalWidth * pScale) / 2, -(img.naturalHeight * pScale) / 2, img.naturalWidth * pScale, img.naturalHeight * pScale);
+            pCtx.restore();
+            const pd = pCtx.getImageData(0, 0, pw, ph).data;
+            const xs = [], ys = [];
+            for (let y = 0; y < ph; y++) {
+              for (let x = 0; x < pw; x++) {
+                const o = (y * pw + x) * 4;
+                const r = pd[o], g = pd[o + 1], b = pd[o + 2];
+                const mn = Math.min(r, g, b), mx = Math.max(r, g, b);
+                if (mn > 108 && (mx - mn) < 64) { xs.push(x); ys.push(y); }
+              }
+            }
+            pCan.width = 0; pCan.height = 0;
+            const ratio = xs.length / Math.max(1, pw * ph);
+            if (xs.length > 200 && ratio > 0.16 && ratio < 0.94) {
+              xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+              const px0 = xs[Math.floor(xs.length * 0.015)];
+              const px1 = xs[Math.min(xs.length - 1, Math.floor(xs.length * 0.985))];
+              const py0 = ys[Math.floor(ys.length * 0.015)];
+              const py1 = ys[Math.min(ys.length - 1, Math.floor(ys.length * 0.985))];
+              const bw = (px1 - px0) / pScale, bh = (py1 - py0) / pScale;
+              if (bw > srcW * 0.35 && bh > srcH * 0.35) {
+                const pad = Math.round(Math.max(srcW, srcH) * 0.015);
+                cropX = Math.max(0, Math.floor(px0 / pScale) - pad);
+                cropY = Math.max(0, Math.floor(py0 / pScale) - pad);
+                cropW = Math.min(srcW - cropX, Math.ceil(bw) + pad * 2);
+                cropH = Math.min(srcH - cropY, Math.ceil(bh) + pad * 2);
+              }
+            }
+          } catch (e) {}
+
+          // Step 2: Upscale cropped bill paper to crisp 2100-2400px width (mobile RAM-safe height cap)
           const isMob = window.innerWidth < 768;
-          const maxW = isMob ? 1600 : 2000;
-          const minW = isMob ? 950 : 1400;
-          const targetW = Math.min(maxW, Math.max(srcW, minW));
-          const scale = targetW / Math.max(srcW, 1);
-          const cw = Math.round(srcW * scale);
-          const ch = Math.round(srcH * scale);
+          const targetW = isMob ? 2000 : 2400;
+          const maxH = isMob ? 2800 : 3200;
+          let scale = targetW / Math.max(cropW, 1);
+          if (cropH * scale > maxH) scale = maxH / Math.max(cropH, 1);
+          const cw = Math.max(100, Math.round(cropW * scale));
+          const ch = Math.max(100, Math.round(cropH * scale));
           const canvas = document.createElement('canvas');
           canvas.width = cw; canvas.height = ch;
           const ctx = canvas.getContext('2d');
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, cw, ch);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           ctx.save();
-          ctx.translate(cw / 2, ch / 2);
+          ctx.translate(-cropX * scale + (srcW * scale) / 2, -cropY * scale + (srcH * scale) / 2);
           ctx.rotate(rad);
           ctx.drawImage(img, -(img.naturalWidth * scale) / 2, -(img.naturalHeight * scale) / 2, img.naturalWidth * scale, img.naturalHeight * scale);
           ctx.restore();
 
           const previewUrl = canvas.toDataURL('image/jpeg', 0.72);
 
+          // Step 3: Grayscale + 2%-98% Auto-Contrast + Gentle 3x3 Unsharp Mask (makes small table text razor sharp!)
           try {
             const imgData = ctx.getImageData(0, 0, cw, ch);
             const d = imgData.data;
-            const contrast = 1.55;
-            for (let i = 0; i < d.length; i += 4) {
-              const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-              const adj = Math.max(0, Math.min(255, (gray - 128) * contrast + 128));
-              d[i] = d[i + 1] = d[i + 2] = adj;
+            const hist = new Uint32Array(256);
+            const grayArr = new Uint8Array(cw * ch);
+            for (let p = 0, i = 0; p < grayArr.length; p++, i += 4) {
+              const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+              grayArr[p] = g;
+              hist[g]++;
+            }
+            const totalPx = grayArr.length;
+            let acc = 0, lo = 0, hi = 255;
+            for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= totalPx * 0.02) { lo = v; break; } }
+            acc = 0;
+            for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= totalPx * 0.02) { hi = v; break; } }
+            const span = Math.max(20, hi - lo);
+            const stretched = new Uint8Array(totalPx);
+            for (let p = 0; p < totalPx; p++) {
+              let v = ((grayArr[p] - lo) * 255) / span;
+              v = (v - 128) * 1.28 + 128;
+              stretched[p] = v < 0 ? 0 : (v > 255 ? 255 : Math.round(v));
+            }
+            // Fast 3x3 Unsharp Mask (sharpens thin print without destroying light ink)
+            for (let y = 1; y < ch - 1; y++) {
+              const rowOff = y * cw;
+              for (let x = 1; x < cw - 1; x++) {
+                const idx = rowOff + x;
+                const center = stretched[idx];
+                const blur = (stretched[idx - 1] + stretched[idx + 1] + stretched[idx - cw] + stretched[idx + cw]) * 0.25;
+                let sharp = center + (center - blur) * 0.85;
+                sharp = sharp < 0 ? 0 : (sharp > 255 ? 255 : Math.round(sharp));
+                const o = idx * 4;
+                d[o] = d[o + 1] = d[o + 2] = sharp;
+              }
             }
             ctx.putImageData(imgData, 0, 0);
           } catch (e) {}
@@ -2739,9 +2815,25 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
         };
 
         const scoreOcrText = (txt) => {
-          const kw = (String(txt || '').match(/\b(tax|invoice|gstin|bill|hsn|sac|qty|quantity|rate|price|mrp|amount|total|cgst|sgst|igst|date|pcs|nos|box|kg|gm|unit|item)\b/gi) || []).length;
+          const kw = (String(txt || '').match(/\b(tax|invoice|gstin|bill|hsn|sac|qty|quantity|rate|price|mrp|amount|total|cgst|sgst|igst|date|pcs|nos|box|kg|gm|unit|item|description|particulars|gross|net|sno)\b/gi) || []).length;
           const words = (String(txt || '').match(/[A-Za-z]{3,}/g) || []).length;
           return kw * 18 + Math.min(words, 120);
+        };
+
+        const runTesseractPsm6 = async (canvasEl) => {
+          try {
+            if (typeof Tesseract.createWorker === 'function') {
+              const worker = await Tesseract.createWorker('eng');
+              try {
+                await worker.setParameters({ tessedit_pageseg_mode: '6' });
+                const out = await worker.recognize(canvasEl);
+                return out;
+              } finally {
+                await worker.terminate();
+              }
+            }
+          } catch (e) {}
+          return await Tesseract.recognize(canvasEl, 'eng');
         };
 
         const anglesToTry = forcedDeg !== null ? [((forcedDeg % 360) + 360) % 360] : [0, 90, 270, 180];
@@ -2749,10 +2841,10 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
 
         for (let idx = 0; idx < anglesToTry.length; idx++) {
           const deg = anglesToTry[idx];
-          if (onProgress) onProgress(forcedDeg !== null ? `Re-scanning photo at ${deg}°...` : (idx === 0 ? 'Scanning bill photo (auto-detecting orientation)...' : `Photo looks rotated — checking ${deg}° orientation...`));
+          if (onProgress) onProgress(forcedDeg !== null ? `Re-scanning photo at ${deg}°...` : (idx === 0 ? 'Enhancing & scanning bill photo...' : `Photo looks rotated — checking ${deg}° orientation...`));
           const { canvas, previewUrl } = renderProcessedCanvas(deg);
           const cwTmp = canvas.width, chTmp = canvas.height;
-          const res = await Tesseract.recognize(canvas, 'eng');
+          const res = await runTesseractPsm6(canvas);
           // Release canvas pixel buffer immediately to prevent Android Chrome low-memory crashes
           canvas.width = 0; canvas.height = 0;
           const txt = (res && res.data && res.data.text) ? res.data.text : '';
@@ -2760,7 +2852,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           if (!best || sc > best.score) {
             best = { score: sc, deg, res, txt, width: cwTmp, height: chTmp, previewUrl };
           }
-          if (forcedDeg !== null || sc >= 165) break;
+          if (forcedDeg !== null || sc >= 150) break;
         }
 
         const rawText = best ? best.txt : '';
@@ -2852,18 +2944,19 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           }
 
           const classify = (s) => {
-            const l = s.toLowerCase();
-            if (/^(#|sl\.?|sr\.?|no\.?)$/.test(l)) return 'sl';
+            const l = s.toLowerCase().replace(/[^a-z0-9#.%\/]/g, '');
+            if (/^(#|s\.?no\.?|sl\.?no\.?|sr\.?no\.?|sl\.?|sr\.?|no\.?)$/.test(l)) return 'sl';
             if (/hsn|sac|h\.?code|hcode/.test(l)) return 'hsn';
             if (/^mrp$/.test(l)) return 'mrp';
             if (/qty|quan/.test(l)) return 'qty';
             if (/^unit$|^uom$|^per$/.test(l)) return 'uom';
             if (/price|rate/.test(l)) return 'rate';
-            if (/taxable/.test(l)) return 'taxable';
+            if (/taxable|gross|val(ue)?/.test(l)) return 'taxable';
+            if (/^(c\/d|cd|disc\.?|dis\.?|sch\.?)$/.test(l)) return 'disc';
             if (/cgst/.test(l)) return 'cgst';
             if (/sgst|utgst/.test(l)) return 'sgst';
-            if (/igst|gst|^tax$/.test(l)) return 'tax';
-            if (/amount|total/.test(l)) return 'amt';
+            if (/igst|gst|^tax$|^%$/.test(l)) return 'tax';
+            if (/amount|total|^net$|^amt$/.test(l)) return 'amt';
             if (/item|name|descrip|particulars|goods|product|mem|commodity/.test(l)) return 'desc';
             return null;
           };
@@ -2891,7 +2984,10 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
 
           const cleanNum = (s) => {
             if (!s) return null;
-            const cleaned = String(s).replace(/[₹£€%&=<>\[\]()]/g, ' ').replace(/(\d),(\d{3})/g, '$1$2');
+            const cleaned = String(s)
+              .replace(/[₹£€%&=<>\[\]()«»|¦]/g, ' ')
+              .replace(/(\d),(\d{2})(?!\d)/g, '$1.$2')
+              .replace(/(\d),(\d{3})/g, '$1$2');
             const m = cleaned.match(/(\d+(?:\.\d{1,3})?)/);
             if (!m) return null;
             const v = parseFloat(m[1]);
@@ -2959,8 +3055,13 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             }
             if (qty <= 0) qty = 1;
 
-            if (taxable > 0 && qty > 0 && (rate <= 0 || Math.abs(rate * qty - taxable) > taxable * 0.25)) {
-              rate = Math.round((taxable / qty) * 100) / 100;
+            if (taxable > 0 && qty > 0) {
+              const derivedRate = Math.round((taxable / qty) * 100) / 100;
+              if (rate <= 0 || Math.abs(rate * qty - taxable) > Math.max(1.5, taxable * 0.005)) {
+                if (rate <= 0 || Math.abs(derivedRate - rate) / Math.max(rate, 1) < 0.20) {
+                  rate = derivedRate;
+                }
+              }
             } else if (rate <= 0 && amt > 0 && qty > 0) {
               rate = Math.round((amt / qty) * 100) / 100;
             }
@@ -2969,15 +3070,20 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             const cgstM = (buckets.cgst || []).join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
             const sgstM = (buckets.sgst || []).join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
             const taxM = (buckets.tax || []).join(' ').match(/(\d+(?:\.\d+)?)\s*%/);
+            const cgstVal = cleanNum((buckets.cgst || []).join(' ')) || 0;
+            const sgstVal = cleanNum((buckets.sgst || []).join(' ')) || 0;
             if (cgstM || sgstM) {
               gst = snapGSTSlab((cgstM ? parseFloat(cgstM[1]) : 0) + (sgstM ? parseFloat(sgstM[1]) : 0));
             } else if (taxM) {
               gst = snapGSTSlab(parseFloat(taxM[1]));
+            } else if (taxable > 0 && (cgstVal + sgstVal) > 0) {
+              gst = snapGSTSlab(((cgstVal + sgstVal) / taxable) * 100);
             } else if (taxable > 0 && amt > taxable) {
               gst = snapGSTSlab(((amt - taxable) / taxable) * 100);
             }
 
-            const mrp = cleanNum((buckets.mrp || []).join(' ')) || 0;
+            const inlineMrpM = name.match(/\bmrp\s*[:.-]?\s*(\d+(?:\.\d{1,2})?)/i);
+            const mrp = cleanNum((buckets.mrp || []).join(' ')) || (inlineMrpM ? parseFloat(inlineMrpM[1]) : 0);
             items.push({ name, hsn: hsnMatch ? hsnMatch[1] : '0000', qty, mrp, rate, gst });
             lastItemY = r.y;
           }
@@ -3027,7 +3133,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           supplierGstin = gstinMatch[1].toUpperCase();
           if (storeGstin && storeGstin.length >= 2 && !supplierGstin.startsWith(storeGstin.slice(0, 2))) taxType = 'INTER';
         }
-        const invMatch = rawText.match(/(?:Invoice\s*(?:No|Number|#)|Bill\s*(?:No|#)|Inv\.?\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,24})/i);
+        const invMatch = rawText.match(/(?:Invoice\s*(?:No|Number|#)|Bill\s*(?:No|#)|Inv\.?\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{1,20}(?:\s+\d{2,8})?)/i);
         if (invMatch && !/^(e-?way|dated|bill)$/i.test(invMatch[1])) billNo = invMatch[1].trim();
         const isoDate = rawText.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
         const dmyDate = rawText.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/);
@@ -3036,7 +3142,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
         for (const l of lines.slice(0, 6)) {
           if (/^(tax\s*invoice|invoice|gst\s*invoice|cash\s*memo|bill\s*of\s*supply|original|duplicate)/i.test(l)) continue;
           if (/gstin|invoice\s*no|date|phone|mobile|address/i.test(l)) continue;
-          if (l.length >= 3) { supplierName = l; break; }
+          if (/[A-Za-z]{3,}/.test(l) && l.replace(/[^A-Za-z]/g, '').length >= 4) { supplierName = l; break; }
         }
         const isCSV = lines.some(l => l.split(',').length >= 4 && /qty|rate|gst|hsn|item|product/i.test(l));
         if (isCSV) {
@@ -3056,6 +3162,95 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
             }
           });
         } else {
+          // Table-Zone Serial-Number & HSN-Anchor Extractor (handles Description of Goods / Particulars / SNo tables!)
+          const hdrLineIdx = lines.findIndex(l =>
+            /(description|particulars|item\s*name|items|product|goods|material|commodity|s\.?no|sl\.?no|sr\.?no)/i.test(l) &&
+            /(hsn|sac|qty|quan|rate|price|gross|amount|amt|gst|cgst|sgst|net|mrp)/i.test(l)
+          );
+          const stopPattern = /^([(\[]*\s*)?(sub\s*total|grand\s*total|total\s*[:\d]|rupees\s+in\s+words|amount\s+in\s+words|invoice\s+amount\s+in\s+words|condition\s+of\s+sale|terms\s*(?:&|and)\s*conditions|declaration|e\s*&\s*o\.?e|authorised\s+signatory|bank\s+details|net\s+payable)/i;
+          const cleanOcrNum = (tok) => {
+            const c = String(tok || '').replace(/[₹£€%&=<>\[\]()«»|¦]/g, '').replace(/(\d),(\d{2})(?!\d)/g, '$1.$2').replace(/(\d),(\d{3})/g, '$1$2');
+            if (!/^\d*(?:\.\d{1,3})?$/.test(c) || c === '' || c === '.') return null;
+            const v = parseFloat(c);
+            return isNaN(v) ? null : v;
+          };
+
+          if (hdrLineIdx > -1) {
+            for (let li = hdrLineIdx + 1; li < lines.length; li++) {
+              const rawL = lines[li].trim();
+              if (!rawL || rawL.length < 4) continue;
+              if (stopPattern.test(rawL)) break;
+
+              // Normalize OCR separators & comma-decimals
+              const normL = rawL.replace(/[|¦«»\[\]]/g, ' ').replace(/(\d),(\d{2})(?!\d)/g, '$1.$2').replace(/\s+/g, ' ').trim();
+              if (stopPattern.test(normL)) break;
+
+              // Match HSN (prefer 6-8 digit HSN over 4-digit model numbers like "1125") OR Serial-Number row
+              const hsnMatches = Array.from(normL.matchAll(/\b(\d{4,8})\b/g)).filter(m => m.index >= 4 && !/\.\d/.test(normL.slice(Math.max(0, m.index - 1), m.index + m[1].length + 2)));
+              const bestHsnM = hsnMatches.find(m => m[1].length >= 6) || (hsnMatches.length ? hsnMatches[hsnMatches.length - 1] : null);
+              const snoM = normL.match(/^\(?\s*(\d{1,3})\s*[.):|]?\s+(.+)/);
+
+              let descPart = '', rightPart = '', hsn = '0000';
+              if (bestHsnM) {
+                hsn = bestHsnM[1];
+                const hPos = bestHsnM.index;
+                descPart = normL.slice(0, hPos).trim();
+                rightPart = normL.slice(hPos + hsn.length).trim();
+              } else if (snoM) {
+                const body = snoM[2];
+                const numTrail = body.match(/^(.*?)\s+(\d+(?:\.\d{1,2})?(?:\s+\d*(?:\.\d{1,2})?%?){1,8})$/);
+                if (numTrail) { descPart = numTrail[1].trim(); rightPart = numTrail[2].trim(); }
+                else { descPart = body; rightPart = ''; }
+              } else {
+                const numTrail = normL.match(/^([A-Za-z0-9].*?[A-Za-z].*?)\s+(\d+(?:\.\d{1,2})?(?:\s+\d*(?:\.\d{1,2})?%?){2,8})$/);
+                if (numTrail) { descPart = numTrail[1].trim(); rightPart = numTrail[2].trim(); }
+              }
+
+              // Clean leading serial number / OCR bracket noise from item name
+              let itemName = descPart
+                .replace(/^\(?\s*\d{1,3}\s*[.):|\-]?\s+/, '')
+                .replace(/^[^A-Za-z0-9]+/, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+              if (!itemName || itemName.length < 3 || !/[A-Za-z]{2,}/.test(itemName)) continue;
+              if (/^(total|sub\s*total|grand\s*total|cgst|sgst|igst|round\s*off|taxable|hsn|gstin|date|invoice)/i.test(itemName)) continue;
+
+              // Parse numeric columns on the right: [Qty, Rate, Gross, (Disc), (GST%), (CGST), (SGST), (Net)]
+              const pctM = rightPart.match(/(\d+(?:\.\d+)?)\s*%/);
+              const rawToks = rightPart.split(/\s+/).filter(Boolean);
+              const nums = [];
+              rawToks.forEach(t => {
+                if (/%/.test(t)) return;
+                const v = cleanOcrNum(t);
+                if (v !== null) nums.push(v);
+              });
+
+              let qty = nums.length >= 1 && nums[0] > 0 && nums[0] < 100000 ? nums[0] : 1;
+              let rate = nums.length >= 2 && nums[1] > 0 ? nums[1] : 0;
+              let gross = nums.length >= 3 && nums[2] > 0 ? nums[2] : 0;
+
+              // Self-correct OCR single-digit slip in Rate using Gross / Qty (e.g. 1383 / 12 = 115.25 vs OCR 116.26)
+              if (qty > 0 && gross > 0) {
+                const derived = Math.round((gross / qty) * 100) / 100;
+                if (rate <= 0 || (Math.abs(qty * rate - gross) > Math.max(1.5, gross * 0.005) && Math.abs(derived - rate) / Math.max(rate, 1) < 0.20)) {
+                  rate = derived;
+                }
+              } else if (rate <= 0 && nums.length >= 1) {
+                rate = nums[nums.length - 1];
+              }
+
+              let gst = pctM ? snapGSTSlab(parseFloat(pctM[1])) : 5;
+              const inlineMrpM = itemName.match(/\bmrp\s*[:.-]?\s*(\d+(?:\.\d{1,2})?)/i);
+              const mrp = inlineMrpM ? parseFloat(inlineMrpM[1]) : 0;
+
+              items.push({ name: itemName, hsn, qty, mrp, rate, gst });
+            }
+          }
+
+          if (items.length > 0) {
+            return { supplierName, supplierGstin, supplierAddress, billNo, billDate, taxType, items };
+          }
+
           const skipPattern = /^(tax\s*invoice|gstin|invoice\s*no|bill\s*no|date|item\s*desc|sl\.?\s*no|sr\.?\s*no|particulars|sub\s*total|grand\s*total|total|cgst|sgst|igst|round\s*off|net\s*amount|amount\s*in\s*words|thank\s*you)/i;
           for (const rawLine of lines) {
             const line = rawLine.replace(/^\d{1,2}[\.)]?\s+(?=[A-Za-z])/, '').replace(/\b(?:nos|pcs|kg|kgs|ltr|pkt|box|btl|bag|bags|gm|ml)\.?\b/gi, ' ').replace(/\s+/g, ' ').trim();
