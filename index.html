@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#059669" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="FreshBooks ERP" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <title>FreshBooks ERP — Cloud Supermarket Billing & Accounting</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
@@ -179,6 +187,10 @@
           <button id="header-sync-btn" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full border transition bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100" title="Click to sync latest cloud data">
             <span id="header-sync-dot" class="w-2 h-2 rounded-full bg-amber-500"></span>
             <span id="header-sync-label" class="hidden sm:inline">Local</span>
+          </button>
+          <button id="pwa-install-btn" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-xs font-bold text-emerald-800" title="Install Android App">
+            <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+            <span>Install App</span>
           </button>
           <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-700" title="Switch App Language (English / Malayalam)">EN | മല</button>
           <span id="header-gstin-pill" class="hidden xl:inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
@@ -9567,6 +9579,43 @@ STRICT RULES:
         pullPlatformFromCloud(true).then(ok => { if (ok) renderRoot(); });
         startCloudPolling();
       }
+
+      // ================= PWA SERVICE WORKER & ANDROID INSTALL PROMPT =================
+      (function initPWA() {
+        try {
+          const isHttpOrigin = /^https?:$/.test(window.location.protocol) && !window.location.href.startsWith('about:');
+          if (isHttpOrigin && 'serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+              navigator.serviceWorker.register('./sw.js').catch(() => {});
+            });
+          }
+          let deferredPrompt = null;
+          const installBtn = document.getElementById('pwa-install-btn');
+          window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            if (installBtn) installBtn.classList.remove('hidden');
+          });
+          if (installBtn) {
+            installBtn.addEventListener('click', async () => {
+              if (!deferredPrompt) return;
+              deferredPrompt.prompt();
+              try {
+                const choice = await deferredPrompt.userChoice;
+                if (choice && choice.outcome === 'accepted') {
+                  installBtn.classList.add('hidden');
+                  showToast('FreshBooks ERP installed on your device!', 'success');
+                }
+              } catch (err) {}
+              deferredPrompt = null;
+            });
+          }
+          window.addEventListener('appinstalled', () => {
+            if (installBtn) installBtn.classList.add('hidden');
+            deferredPrompt = null;
+          });
+        } catch (e) {}
+      })();
     })();
   </script>
 </body>
