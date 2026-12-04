@@ -9680,12 +9680,13 @@ STRICT RULES:
             __sharedBillBusy = false;
           });
           document.getElementById('shared-bill-import-btn').addEventListener('click', async () => {
+            try {
             closeModal();
             currentView = 'purchase';
             purchaseForm.subTab = 'entry';
             renderTenantShell();
             if (window.lucide) lucide.createIcons();
-            const biz = getCurrentBiz();
+            const biz = getCurrentBusiness();
             const contentEl = document.getElementById('app-content');
             if (!biz || !contentEl) { __sharedBillBusy = false; return; }
 
@@ -9714,7 +9715,11 @@ STRICT RULES:
               renderPurchase(contentEl, biz);
               if (window.lucide) lucide.createIcons();
             }
-            __sharedBillBusy = false;
+            } catch (impErr) {
+              showToast('Could not import shared bill: ' + (impErr && impErr.message ? impErr.message : 'Unknown error'), 'error');
+            } finally {
+              __sharedBillBusy = false;
+            }
           });
         } catch (err) {
           __sharedBillBusy = false;
