@@ -106,17 +106,7 @@
         </button>
       </form>
 
-      <div class="pt-4 border-t border-slate-100 space-y-2">
-        <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center">Quick Access (Testing)</div>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" id="fill-superadmin-btn" class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 text-center">
-            Super Admin<br/><span class="text-[10px] font-normal text-slate-400">superadmin / admin123</span>
-          </button>
-          <button type="button" id="fill-owner-btn" class="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50 text-xs font-semibold text-emerald-800 text-center">
-            My Supermarket<br/><span class="text-[10px] font-normal text-emerald-600">owner / 1234</span>
-          </button>
-        </div>
-      </div>
+
     </div>
   </div>
 
@@ -241,8 +231,18 @@
       // SUPABASE CLOUD SYNC CONFIG (Paste your Project URL & Anon Key below once,
       // commit to GitHub, and EVERY phone/PC will sync live automatically!)
       // =========================================================================
+      const DEFAULT_FIREBASE_PROJECT_ID = ''; // Example: 'freshbooks-erp-12345' (Recommended: 1 GiB Free, Never Pauses)
+      const DEFAULT_FIREBASE_API_KEY = '';    // Example: 'AIzaSy...'
       const DEFAULT_SUPABASE_URL = '';      // Example: 'https://abcdefghijkl.supabase.co'
       const DEFAULT_SUPABASE_ANON_KEY = ''; // Example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6...'
+      const FIREBASE_RULES_SETUP = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /erp_store/{docId} {
+      allow read, write: if true;
+    }
+  }
+}`;
       // =========================================================================
 
       const STORAGE_KEY = 'freshbooks_multitenant_erp_v3';
@@ -898,29 +898,42 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
 
       // ================= CLOUD SYNC ENGINE (SUPABASE REST) =================
       function getCloudConfig() {
+        if (DEFAULT_FIREBASE_PROJECT_ID && DEFAULT_FIREBASE_API_KEY) {
+          return { provider: 'firebase', projectId: DEFAULT_FIREBASE_PROJECT_ID.trim(), apiKey: DEFAULT_FIREBASE_API_KEY.trim(), url: '', key: '', source: 'hardcoded' };
+        }
         if (DEFAULT_SUPABASE_URL && DEFAULT_SUPABASE_ANON_KEY) {
-          return { url: DEFAULT_SUPABASE_URL.replace(/\/+$/, ''), key: DEFAULT_SUPABASE_ANON_KEY.trim(), source: 'hardcoded' };
+          return { provider: 'supabase', url: DEFAULT_SUPABASE_URL.replace(/\/+$/, ''), key: DEFAULT_SUPABASE_ANON_KEY.trim(), projectId: '', apiKey: '', source: 'hardcoded' };
         }
         try {
           const raw = localStorage.getItem(CLOUD_CFG_KEY);
           if (raw) {
             const parsed = JSON.parse(raw);
+            if (parsed && parsed.provider === 'firebase' && parsed.projectId && parsed.apiKey) {
+              return { provider: 'firebase', projectId: parsed.projectId.trim(), apiKey: parsed.apiKey.trim(), url: '', key: '', source: 'local' };
+            }
             if (parsed && parsed.url && parsed.key) {
-              return { url: parsed.url.replace(/\/+$/, ''), key: parsed.key.trim(), source: 'local' };
+              return { provider: 'supabase', url: parsed.url.replace(/\/+$/, ''), key: parsed.key.trim(), projectId: '', apiKey: '', source: 'local' };
             }
           }
         } catch (e) {}
-        return { url: '', key: '', source: 'none' };
+        return { provider: 'none', url: '', key: '', projectId: '', apiKey: '', source: 'none' };
       }
 
       function saveCloudConfig(url, key) {
         try {
-          localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify({ url: url.trim().replace(/\/+$/, ''), key: key.trim() }));
+          localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify({ provider: 'supabase', url: url.trim().replace(/\/+$/, ''), key: key.trim() }));
+        } catch (e) {}
+      }
+
+      function saveFirebaseConfig(projectId, apiKey) {
+        try {
+          localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify({ provider: 'firebase', projectId: projectId.trim(), apiKey: apiKey.trim() }));
         } catch (e) {}
       }
 
       function isCloudEnabled() {
         const c = getCloudConfig();
+        if (c.provider === 'firebase') return !!(c.projectId && c.apiKey);
         return !!(c.url && c.key);
       }
 
@@ -953,6 +966,21 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
 
       async function supabaseUpsertRow(rowId, dataObj) {
         const cfg = getCloudConfig();
+        if (cfg.provider === 'firebase' && cfg.projectId && cfg.apiKey) {
+          const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/erp_store/${encodeURIComponent(rowId)}?key=${encodeURIComponent(cfg.apiKey)}`;
+          const res = await fetch(endpoint, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fields: {
+                payload: { stringValue: JSON.stringify(dataObj) },
+                updated_at: { stringValue: new Date().toISOString() }
+              }
+            })
+          });
+          if (!res.ok) throw new Error('Firebase HTTP ' + res.status);
+          return true;
+        }
         if (!cfg.url || !cfg.key) return false;
         const res = await fetch(`${cfg.url}/rest/v1/erp_store`, {
           method: 'POST',
@@ -970,6 +998,19 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
 
       async function supabaseFetchAllRows() {
         const cfg = getCloudConfig();
+        if (cfg.provider === 'firebase' && cfg.projectId && cfg.apiKey) {
+          const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/erp_store?pageSize=200&key=${encodeURIComponent(cfg.apiKey)}`;
+          const res = await fetch(endpoint);
+          if (!res.ok) throw new Error('Firebase HTTP ' + res.status);
+          const json = await res.json();
+          const docs = Array.isArray(json.documents) ? json.documents : [];
+          return docs.map(d => {
+            const id = String(d.name || '').split('/').pop();
+            let parsedData = null;
+            try { parsedData = JSON.parse(d.fields && d.fields.payload ? d.fields.payload.stringValue : 'null'); } catch (e) {}
+            return { id, data: parsedData };
+          }).filter(r => r.id && r.data);
+        }
         if (!cfg.url || !cfg.key) return null;
         const res = await fetch(`${cfg.url}/rest/v1/erp_store?select=id,data,updated_at`, {
           headers: {
@@ -1151,7 +1192,9 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           if (!inv || !inv.u || !inv.p) return;
 
           // Optional cloud config bundled in invite link!
-          if (inv.su && inv.sk && !DEFAULT_SUPABASE_URL) {
+          if (inv.fp && inv.fk && !DEFAULT_FIREBASE_PROJECT_ID) {
+            saveFirebaseConfig(inv.fp, inv.fk);
+          } else if (inv.su && inv.sk && !DEFAULT_SUPABASE_URL) {
             saveCloudConfig(inv.su, inv.sk);
           }
 
@@ -3463,7 +3506,9 @@ STRICT RULES:
         const owner = biz.users.find(u => u.isOwner) || biz.users[0];
         const cfg = getCloudConfig();
         const payload = { n: owner.name, u: owner.username, p: owner.password, b: biz.settings.storeName };
-        if (cfg.url && cfg.key && cfg.source === 'local') {
+        if (cfg.provider === 'firebase' && cfg.projectId && cfg.apiKey && cfg.source === 'local') {
+          payload.fp = cfg.projectId; payload.fk = cfg.apiKey;
+        } else if (cfg.url && cfg.key && cfg.source === 'local') {
           payload.su = cfg.url; payload.sk = cfg.key;
         }
         const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
@@ -3480,9 +3525,9 @@ STRICT RULES:
             ${!cloudOn ? `
               <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <div class="text-xs sm:text-sm text-amber-900">
-                  <span class="font-bold">Multi-Phone Live Sync is currently OFF:</span> Connect your free Supabase project so customers can log in on multiple phones &amp; counters with live synced data.
+                  <span class="font-bold">Multi-Phone Live Sync is currently OFF:</span> Connect free <strong>Firebase Firestore (1 GiB, Never Pauses)</strong> or Supabase so customers sync live across phones &amp; counters.
                 </div>
-                <button id="goto-cloud-setup-btn" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">Connect Supabase Cloud</button>
+                <button id="goto-cloud-setup-btn" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">Connect Cloud Sync</button>
               </div>
             ` : `
               <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -3571,51 +3616,110 @@ STRICT RULES:
         }));
       }
 
+      let cloudSetupTab = 'firebase';
       function renderSuperAdminCloud(el) {
         const cfg = getCloudConfig();
+        if (cfg.provider === 'supabase' && cloudSetupTab !== 'firebase') cloudSetupTab = 'supabase';
         el.innerHTML = `
-          <div class="max-w-3xl space-y-6">
-            <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-              <div class="flex items-start justify-between gap-3">
-                <div>
-                  <h2 class="text-base font-bold text-slate-900">Step 1: Run This SQL Once in Supabase</h2>
-                  <p class="text-xs text-slate-500 mt-0.5">In your Supabase project, open <strong>SQL Editor → New Query</strong>, paste this code, and click <strong>Run</strong>.</p>
-                </div>
-                <button id="copy-sql-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0">
-                  <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy SQL
-                </button>
+          <div class="max-w-3xl space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" data-cloud-tab="firebase" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${cloudSetupTab === 'firebase' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Firebase Firestore (Recommended · 1 GiB Free)</button>
+                <button type="button" data-cloud-tab="supabase" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${cloudSetupTab === 'supabase' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Supabase (500 MB)</button>
               </div>
-              <pre class="p-4 rounded-xl bg-slate-900 text-emerald-300 text-xs overflow-x-auto font-mono">${escapeHtml(SUPABASE_SQL_SETUP)}</pre>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full ${isCloudEnabled() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${isCloudEnabled() ? ('Active: ' + (cfg.provider === 'firebase' ? 'Firebase' : 'Supabase')) : 'Local Mode'}</span>
             </div>
 
-            <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-              <div>
-                <h2 class="text-base font-bold text-slate-900">Step 2: Connect Supabase Project URL &amp; Anon Key</h2>
-                <p class="text-xs text-slate-500 mt-0.5">Find these in Supabase → <strong>Project Settings → API</strong>. Test them here, or paste them into the top of <code>index.html</code> on GitHub so every device connects automatically.</p>
-              </div>
-              <form id="cloud-cfg-form" class="space-y-4">
-                <div>
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Supabase Project URL</label>
-                  <input name="url" required value="${escapeHtml(cfg.url)}" placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-xl" />
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Supabase Anon Public Key</label>
-                  <input name="key" required value="${escapeHtml(cfg.key)}" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-xl" />
-                </div>
-                <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
-                  <button type="button" id="disconnect-cloud-btn" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50">Disconnect (Local Mode)</button>
-                  <button type="submit" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm">
-                    <i data-lucide="cloud" class="w-4 h-4"></i> Connect &amp; Sync Now
+            ${cloudSetupTab === 'firebase' ? `
+              <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 class="text-base font-bold text-slate-900">Step 1: Set Firestore Rules Once (Never Pauses · 1 GiB Free)</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">In <strong>Firebase Console → Firestore Database → Rules</strong>, paste these rules and click <strong>Publish</strong>.</p>
+                  </div>
+                  <button type="button" id="copy-fb-rules-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Rules
                   </button>
                 </div>
-              </form>
-            </div>
+                <pre class="p-4 rounded-xl bg-slate-900 text-emerald-300 text-xs overflow-x-auto font-mono">${escapeHtml(FIREBASE_RULES_SETUP)}</pre>
+              </div>
+
+              <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900">Step 2: Connect Firebase Project ID &amp; Web API Key</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">Find both in <strong>Firebase Console → Project Settings → General</strong> (under Web App / <code>firebaseConfig</code>).</p>
+                </div>
+                <form id="firebase-cfg-form" class="space-y-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Firebase Project ID</label>
+                    <input name="projectId" required value="${escapeHtml(cfg.projectId || '')}" placeholder="e.g., freshbooks-erp-12345" class="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-xl" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Firebase Web API Key</label>
+                    <input name="apiKey" required value="${escapeHtml(cfg.apiKey || '')}" placeholder="AIzaSy..." class="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-xl" />
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <button type="button" id="disconnect-cloud-btn" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50">Disconnect (Local Mode)</button>
+                    <button type="submit" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm">
+                      <i data-lucide="cloud" class="w-4 h-4"></i> Connect Firebase &amp; Sync Now
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ` : `
+              <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 class="text-base font-bold text-slate-900">Step 1: Run This SQL Once in Supabase</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">In your Supabase project, open <strong>SQL Editor → New Query</strong>, paste this code, and click <strong>Run</strong>.</p>
+                  </div>
+                  <button type="button" id="copy-sql-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy SQL
+                  </button>
+                </div>
+                <pre class="p-4 rounded-xl bg-slate-900 text-emerald-300 text-xs overflow-x-auto font-mono">${escapeHtml(SUPABASE_SQL_SETUP)}</pre>
+              </div>
+
+              <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900">Step 2: Connect Supabase Project URL &amp; Anon Key</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">Find these in Supabase → <strong>Project Settings → API</strong>.</p>
+                </div>
+                <form id="cloud-cfg-form" class="space-y-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Supabase Project URL</label>
+                    <input name="url" required value="${escapeHtml(cfg.url || '')}" placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-xl" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Supabase Anon Public Key</label>
+                    <input name="key" required value="${escapeHtml(cfg.key || '')}" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-xl" />
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <button type="button" id="disconnect-cloud-btn" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50">Disconnect (Local Mode)</button>
+                    <button type="submit" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm">
+                      <i data-lucide="cloud" class="w-4 h-4"></i> Connect Supabase &amp; Sync Now
+                    </button>
+                  </div>
+                </form>
+              </div>
+            `}
           </div>
         `;
 
-        document.getElementById('copy-sql-btn').addEventListener('click', () => copyToClipboard(SUPABASE_SQL_SETUP, 'SQL script copied!'));
+        el.querySelectorAll('[data-cloud-tab]').forEach(btn => btn.addEventListener('click', () => {
+          cloudSetupTab = btn.dataset.cloudTab;
+          renderSuperAdminCloud(el);
+          if (window.lucide) lucide.createIcons();
+        }));
 
-        document.getElementById('disconnect-cloud-btn').addEventListener('click', () => {
+        const copyFbBtn = document.getElementById('copy-fb-rules-btn');
+        if (copyFbBtn) copyFbBtn.addEventListener('click', () => copyToClipboard(FIREBASE_RULES_SETUP, 'Firestore Rules copied!'));
+
+        const copySqlBtn = document.getElementById('copy-sql-btn');
+        if (copySqlBtn) copySqlBtn.addEventListener('click', () => copyToClipboard(SUPABASE_SQL_SETUP, 'SQL script copied!'));
+
+        const discBtn = document.getElementById('disconnect-cloud-btn');
+        if (discBtn) discBtn.addEventListener('click', () => {
           try { localStorage.removeItem(CLOUD_CFG_KEY); } catch (e) {}
           cloudStatus = isCloudEnabled() ? 'synced' : 'local';
           updateCloudBadges();
@@ -3623,15 +3727,22 @@ STRICT RULES:
           renderRoot();
         });
 
-        document.getElementById('cloud-cfg-form').addEventListener('submit', async e => {
+        const fbForm = document.getElementById('firebase-cfg-form');
+        if (fbForm) fbForm.addEventListener('submit', async e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          saveFirebaseConfig(fd.get('projectId'), fd.get('apiKey'));
+          const ok = await pullPlatformFromCloud(false);
+          if (ok) { startCloudPolling(); renderRoot(); }
+        });
+
+        const sbForm = document.getElementById('cloud-cfg-form');
+        if (sbForm) sbForm.addEventListener('submit', async e => {
           e.preventDefault();
           const fd = new FormData(e.target);
           saveCloudConfig(fd.get('url'), fd.get('key'));
           const ok = await pullPlatformFromCloud(false);
-          if (ok) {
-            startCloudPolling();
-            renderRoot();
-          }
+          if (ok) { startCloudPolling(); renderRoot(); }
         });
       }
 
@@ -9453,15 +9564,8 @@ STRICT RULES:
         errEl.textContent = 'Invalid Login ID or Password.'; errEl.classList.remove('hidden');
       });
 
-      document.getElementById('fill-superadmin-btn').addEventListener('click', () => {
-        document.getElementById('login-username').value = platform.superAdmin.username;
-        document.getElementById('login-password').value = platform.superAdmin.password;
-      });
-      document.getElementById('fill-owner-btn').addEventListener('click', () => {
-        const b = platform.businesses[0], o = b.users.find(u => u.isOwner) || b.users[0];
-        document.getElementById('login-username').value = o.username;
-        document.getElementById('login-password').value = o.password;
-      });
+      
+      
       document.getElementById('change-my-pwd-btn').addEventListener('click', () => {
         const u = getActiveUser(); if (!u) return;
         openModal('Change My Password', `
