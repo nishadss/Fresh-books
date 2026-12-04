@@ -3401,6 +3401,7 @@ STRICT RULES:
           renderSuperAdminShell();
         } else {
           renderTenantShell();
+          if (typeof checkAndConsumeSharedBill === 'function') checkAndConsumeSharedBill();
         }
         if (window.lucide) lucide.createIcons();
       }
@@ -9614,8 +9615,99 @@ STRICT RULES:
             if (installBtn) installBtn.classList.add('hidden');
             deferredPrompt = null;
           });
+
+          // Show notice on Login screen if user shared a WhatsApp bill before signing in
+          if (window.location.search.includes('shared_bill=1') && !platform.session) {
+            setTimeout(() => showToast('Shared Purchase Bill received! Sign in to import automatically.', 'info'), 400);
+          }
         } catch (e) {}
       })();
+
+      let __sharedBillBusy = false;
+      async function checkAndConsumeSharedBill() {
+        if (__sharedBillBusy || !('caches' in window)) return;
+        const hasFlag = window.location.search.includes('shared_bill=1');
+        try {
+          const cache = await caches.open('freshbooks-shared-bills');
+          const metaRes = await cache.match('./__shared_bill_meta');
+          if (!metaRes) {
+            if (hasFlag) {
+              try { history.replaceState({}, '', window.location.pathname + window.location.hash); } catch (e) {}
+            }
+            return;
+          }
+          __sharedBillBusy = true;
+          const meta = await metaRes.json();
+          const files = [];
+          for (const fMeta of (meta.files || [])) {
+            const fRes = await cache.match(`./__shared_bill_${fMeta.idx}`);
+            if (!fRes) continue;
+            const blob = await fRes.blob();
+            files.push(new File([blob], fMeta.name || `shared_bill_${fMeta.idx + 1}`, { type: fMeta.type || blob.type || 'application/octet-stream' }));
+          }
+          // Clean up temporary shared cache & URL param immediately
+          const keys = await cache.keys();
+          await Promise.all(keys.map(k => cache.delete(k)));
+          try { history.replaceState({}, '', window.location.pathname + window.location.hash); } catch (e) {}
+
+          if (!files.length && !meta.text) { __sharedBillBusy = false; return; }
+
+          // Switch directly to Purchase Entry & auto-import the shared bill!
+          currentView = 'purchase';
+          purchaseForm.subTab = 'entry';
+          renderTenantShell();
+          if (window.lucide) lucide.createIcons();
+
+          const biz = getCurrentBiz();
+          const contentEl = document.getElementById('main-content');
+          if (!biz || !contentEl) { __sharedBillBusy = false; return; }
+
+          if (files.length === 1) {
+            showToast(`Imported "${files[0].name}" from Share — reading bill...`, 'success');
+            const inp = document.getElementById('bill-file-input');
+            if (inp && typeof DataTransfer !== 'undefined') {
+              const dt = new DataTransfer();
+              dt.items.add(files[0]);
+              inp.files = dt.files;
+              inp.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          } else if (files.length > 1) {
+            const pdfFile = files.find(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+            if (pdfFile) {
+              showToast(`Imported "${pdfFile.name}" from Share — reading PDF...`, 'success');
+              const inp = document.getElementById('bill-file-input');
+              if (inp && typeof DataTransfer !== 'undefined') {
+                const dt = new DataTransfer();
+                dt.items.add(pdfFile);
+                inp.files = dt.files;
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+            } else {
+              // Multiple shared bill photos -> open Multi-Page Crop & Scan editor with all pages pre-loaded!
+              showToast(`Imported ${files.length} bill photo(s) from Share!`, 'success');
+              const dataUrls = await Promise.all(files.map(f => new Promise((res) => {
+                const r = new FileReader();
+                r.onload = () => res(r.result);
+                r.onerror = () => res(null);
+                r.readAsDataURL(f);
+              })));
+              const validUrls = dataUrls.filter(Boolean);
+              if (validUrls.length) openBillPhotoEditorModal(validUrls, contentEl, biz);
+            }
+          } else if (meta.text) {
+            purchaseForm.pasteText = meta.text;
+            const parsed = parseBillText(meta.text, biz.settings.gstin);
+            const cnt = applyParsedBillToPurchaseForm(parsed, biz);
+            purchaseForm.scanStatus = `Imported shared bill text (${cnt} item(s)). Review & set ESP.`;
+            showToast(`Imported shared bill text (${cnt} items)!`, 'success');
+            renderPurchase(contentEl, biz);
+            if (window.lucide) lucide.createIcons();
+          }
+          __sharedBillBusy = false;
+        } catch (err) {
+          __sharedBillBusy = false;
+        }
+      }
     })();
   </script>
 </body>
