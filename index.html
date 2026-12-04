@@ -3457,7 +3457,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               <form id="onboard-biz-form" class="space-y-4">
                 <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supermarket Name *</label><input name="storeName" required value="${escapeHtml(biz.settings.storeName)}" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl" /></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">GSTIN (Optional)</label><input name="gstin" value="${escapeHtml(biz.settings.gstin)}" placeholder="32AABCM1234F1Z5" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl uppercase" /></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">GSTIN (Optional)</label><input name="gstin" value="${escapeHtml(biz.settings.gstin)}" placeholder="Enter GSTIN" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl uppercase" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Phone</label><input name="phone" value="${escapeHtml(biz.settings.phone)}" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl" /></div>
                 </div>
                 <div><label class="block text-xs font-semibold text-slate-600 mb-1">Store Address</label><input name="address" value="${escapeHtml(biz.settings.address)}" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl" /></div>
@@ -4383,12 +4383,31 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
       }
 
       function matchProductsMultiWord(products, query) {
-        const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-        if (!tokens.length) return products.slice(0, 12);
-        return products.filter(p => {
-          const hay = `${p.name || ''} ${p.mlName || ''} ${p.mrp || ''} ${p.saleRate || ''} ${p.barcode || ''} ${p.sku || ''} ${p.category || ''}`.toLowerCase();
-          return tokens.every(tok => hay.includes(tok));
-        }).slice(0, 12);
+        const rawQ = String(query || '').trim().toLowerCase();
+        const tokens = rawQ.split(/\s+/).filter(Boolean);
+        if (!tokens.length) {
+          return [...products].sort((a, b) => (a.name || '').localeCompare(b.name || '')).slice(0, 25);
+        }
+        const scored = [];
+        products.forEach(p => {
+          const name = String(p.name || '').toLowerCase();
+          const ml = String(p.mlName || '').toLowerCase();
+          const codeHay = `${p.barcode || ''} ${p.sku || ''} ${p.mrp || ''} ${p.saleRate || ''}`.toLowerCase();
+          const fullHay = `${name} ${ml} ${codeHay}`;
+          if (!tokens.every(tok => fullHay.includes(tok))) return;
+
+          let rank = 3;
+          if (name.startsWith(rawQ) || (ml && ml.startsWith(rawQ))) {
+            rank = 0; // Exact prefix match at start of product name (e.g. 's' -> Surf, 'su' -> Surf, 'sur' -> Surf)
+          } else if (name.split(/[\s\/-]+/).some(w => w.startsWith(rawQ)) || (ml && ml.split(/\s+/).some(w => w.startsWith(rawQ)))) {
+            rank = 1; // Any word inside product name starts with typed query
+          } else if (tokens.every(tok => name.includes(tok) || (ml && ml.includes(tok)))) {
+            rank = 2; // Multi-word match inside product name
+          }
+          scored.push({ p, rank, name });
+        });
+        scored.sort((a, b) => (a.rank - b.rank) || a.name.localeCompare(b.name));
+        return scored.slice(0, 25).map(x => x.p);
       }
 
       function renderSales(el, biz, focusTarget = null) {
@@ -5276,9 +5295,9 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
 
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Party / Supplier Name *</label><input id="pur-supplier" type="text" value="${escapeHtml(purchaseForm.supplierName)}" placeholder="e.g., Diamond Roller Flour Mills" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
-                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier GSTIN</label><input id="pur-gstin" type="text" value="${escapeHtml(purchaseForm.supplierGstin)}" placeholder="e.g., 32AACCD4794P1Z6" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-mono" /></div>
-                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Invoice No *</label><input id="pur-billno" type="text" value="${escapeHtml(purchaseForm.billNo)}" placeholder="e.g., DS-2627/217341" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Party / Supplier Name *</label><input id="pur-supplier" type="text" value="${escapeHtml(purchaseForm.supplierName)}" placeholder="Enter Supplier / Party Name" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier GSTIN</label><input id="pur-gstin" type="text" value="${escapeHtml(purchaseForm.supplierGstin)}" placeholder="Enter Supplier GSTIN" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-mono" /></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Invoice No *</label><input id="pur-billno" type="text" value="${escapeHtml(purchaseForm.billNo)}" placeholder="Enter Invoice Number" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Address &amp; Contact</label><input id="pur-address" type="text" value="${escapeHtml(purchaseForm.supplierAddress)}" placeholder="Auto-filled from bill or enter manually" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Bill Date</label><input id="pur-date" type="date" value="${purchaseForm.date}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">GST Type</label><select id="pur-tax-type" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"><option value="INTRA" ${purchaseForm.taxType === 'INTRA' ? 'selected' : ''}>Intra-State (CGST + SGST)</option><option value="INTER" ${purchaseForm.taxType === 'INTER' ? 'selected' : ''}>Inter-State (IGST)</option></select></div>
@@ -7058,7 +7077,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                   </div>
                   <div>
                     <label class="block text-xs font-semibold text-slate-600 mb-1">Vendor GSTIN</label>
-                    <input name="vendorGstin" placeholder="32AA..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-mono" />
+                    <input name="vendorGstin" placeholder="Enter GSTIN" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-mono" />
                   </div>
                   <div>
                     <label class="block text-xs font-semibold text-slate-600 mb-1">GST Bill No</label>
@@ -7711,9 +7730,9 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
           openModal('Create Customer / Supplier Ledger', `
             <form id="new-party-form" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Party / Company Name *</label><input name="name" required placeholder="e.g., Royal Traders" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Party / Company Name *</label><input name="name" required placeholder="Enter Party / Company Name" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Ledger Group *</label><select name="group" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="Sundry Debtor">Sundry Debtor (Customer)</option><option value="Sundry Creditor">Sundry Creditor (Supplier)</option></select></div>
-                <div><label class="block text-xs font-semibold mb-1">GSTIN</label><input name="gstin" placeholder="32AA..." class="w-full px-3 py-2 text-sm font-mono uppercase border rounded-lg" /></div>
+                <div><label class="block text-xs font-semibold mb-1">GSTIN</label><input name="gstin" placeholder="Enter GSTIN" class="w-full px-3 py-2 text-sm font-mono uppercase border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Phone Number</label><input name="phone" placeholder="+91 ..." class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Opening Balance (₹)</label><input name="openingBalance" type="number" step="0.01" value="0" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold text-amber-800 mb-1">Credit Limit (₹) (0 = No Limit)</label><input name="creditLimit" type="number" step="1" min="0" value="0" placeholder="e.g. 25000" class="w-full px-3 py-2 text-sm border border-amber-300 rounded-lg" /></div>
