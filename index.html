@@ -1253,19 +1253,63 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         Object.keys(chartInstances).forEach(k => { if (chartInstances[k]) { chartInstances[k].destroy(); delete chartInstances[k]; } });
       }
 
-      function computeLineGST(qty, rate, discountPct, gstPct, taxMode, taxType) {
+      // Notified Tobacco / Cigarette HSNs under GSTN Advisory (Notification Nos. 19/2025 & 20/2025-CT, w.e.f. 01.02.2026)
+      function isRspNotifiedHsn(hsn) {
+        const h = String(hsn || '').replace(/\s+/g, '');
+        return /^(21069020|2401|2402|2403|24041100|24041900)/.test(h);
+      }
+
+      // Standard Indian GSTIN Luhn mod-36 Checksum Validator (prevents GST Portal JSON rejection!)
+      function validateGstinChecksum(gstin) {
+        const g = String(gstin || '').trim().toUpperCase();
+        if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)) return false;
+        const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        let sum = 0;
+        for (let i = 0; i < 14; i++) {
+          const val = chars.indexOf(g[i]);
+          if (val < 0) return false;
+          const prod = val * (i % 2 === 0 ? 1 : 2);
+          sum += Math.floor(prod / 36) + (prod % 36);
+        }
+        const checkCode = (36 - (sum % 36)) % 36;
+        return chars[checkCode] === g[14];
+      }
+
+      function computeLineGST(qty, rate, discountPct, gstPct, taxMode, taxType, mrp = 0, hsn = '') {
         const q = Math.max(0, Number(qty) || 0), r = Math.max(0, Number(rate) || 0);
         const d = Math.min(100, Math.max(0, Number(discountPct) || 0)), g = Math.max(0, Number(gstPct) || 0);
         const gross = q * r * (1 - d / 100);
-        let taxable = 0, taxAmt = 0, total = 0;
-        if (taxMode === 'INCLUSIVE') { total = gross; taxable = g > 0 ? gross / (1 + g / 100) : gross; taxAmt = total - taxable; }
-        else { taxable = gross; taxAmt = taxable * (g / 100); total = taxable + taxAmt; }
+        const unitMrp = Math.max(0, Number(mrp) || 0);
+        const isRsp = (g === 40 || isRspNotifiedHsn(hsn)) && unitMrp > 0;
+        let taxable = 0, taxAmt = 0, total = 0, deemedTaxable = 0, totalRsp = 0;
+
+        if (isRsp) {
+          // Official GSTN RSP-Based Valuation Formula: Tax = (Total RSP * GST%) / (100 + GST%)
+          totalRsp = q * unitMrp;
+          taxAmt = (totalRsp * g) / (100 + g);
+          deemedTaxable = totalRsp - taxAmt;
+          if (taxMode === 'INCLUSIVE') {
+            total = gross;
+            taxable = Math.max(0, gross - taxAmt);
+          } else {
+            // Section 4.1 & 4.2 Advisory: Report Net Sale Value in Taxable field, RSP Tax in Tax field, Sum in Total
+            taxable = gross;
+            total = taxable + taxAmt;
+          }
+        } else if (taxMode === 'INCLUSIVE') {
+          total = gross; taxable = g > 0 ? gross / (1 + g / 100) : gross; taxAmt = total - taxable;
+        } else {
+          taxable = gross; taxAmt = taxable * (g / 100); total = taxable + taxAmt;
+        }
         return {
           taxable: Number(taxable.toFixed(2)),
           cgst: Number((taxType === 'INTRA' ? taxAmt / 2 : 0).toFixed(2)),
           sgst: Number((taxType === 'INTRA' ? taxAmt / 2 : 0).toFixed(2)),
           igst: Number((taxType === 'INTER' ? taxAmt : 0).toFixed(2)),
-          total: Number(total.toFixed(2))
+          total: Number(total.toFixed(2)),
+          isRsp,
+          totalRsp: Number(totalRsp.toFixed(2)),
+          deemedTaxable: Number(deemedTaxable.toFixed(2))
         };
       }
 
@@ -1494,7 +1538,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       function snapGSTSlab(val) {
         const num = Number(val);
         if (isNaN(num)) return 5;
-        return [0, 5, 12, 18, 28].reduce((prev, curr) => Math.abs(curr - num) < Math.abs(prev - num) ? curr : prev);
+        return [0, 5, 12, 18, 28, 40].reduce((prev, curr) => Math.abs(curr - num) < Math.abs(prev - num) ? curr : prev);
       }
 
       async function extractBillWithGeminiAI(file, apiKey) {
@@ -4339,7 +4383,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Product Name *</label><input name="name" required value="${escapeHtml(prefillName)}" class="w-full px-3 py-2 text-sm border rounded-lg font-semibold" /></div>
               <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Barcode(s) (Separate multiple barcodes with comma)</label><input name="barcode" placeholder="e.g., 890101, 890102" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
               <div><label class="block text-xs font-semibold mb-1">HSN Code</label><input name="hsn" placeholder="0000" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
-              <div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
+              <div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option><option value="40">40% (RSP Tobacco)</option></select></div>
               <div><label class="block text-xs font-semibold text-blue-700 mb-1">Landing Cost / LC (₹) *</label><input name="landingCost" type="number" step="0.01" min="0" required placeholder="0.00" class="w-full px-3 py-2 text-sm border border-blue-300 rounded-lg font-bold" /></div>
               <div><label class="block text-xs font-semibold text-emerald-700 mb-1">ESP / Sale Price (₹) *</label><input name="saleRate" type="number" step="0.01" min="0.01" required placeholder="0.00" class="w-full px-3 py-2 text-sm border border-emerald-300 rounded-lg font-bold" /></div>
               <div><label class="block text-xs font-semibold mb-1">Physical Stock Qty *</label><input name="stock" type="number" step="any" min="0" required value="10" class="w-full px-3 py-2 text-sm border rounded-lg font-bold" /></div>
@@ -4574,7 +4618,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                         <div class="md:col-span-1">
                           <label class="block md:hidden text-[10px] font-bold text-slate-500 uppercase mb-0.5">GST %</label>
                           <select data-pos-idx="${idx}" data-field="gst" class="w-full px-2 py-2.5 md:py-2 text-base md:text-xs border border-slate-300 rounded-xl bg-white">
-                            ${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${c.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}
+                            ${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${c.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}
                           </select>
                         </div>
                       </div>
@@ -5345,7 +5389,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                           <div class="grid grid-cols-3 gap-2 items-end">
                             <div>
                               <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">GST %</label>
-                              <select data-pur-idx="${idx}" data-field="gst" class="w-full px-2 py-2 border border-slate-300 rounded-lg bg-white font-semibold">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select>
+                              <select data-pur-idx="${idx}" data-field="gst" class="w-full px-2 py-2 border border-slate-300 rounded-lg bg-white font-semibold">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select>
                             </div>
                             <div>
                               <label class="block text-[10px] font-bold text-blue-700 uppercase mb-0.5">Landing / Pc</label>
@@ -5392,7 +5436,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-20 min-w-[76px] px-2 py-1.5 border border-slate-300 rounded-lg text-center font-bold" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="mrp" type="number" step="0.01" value="${l.mrp || ''}" placeholder="MRP" class="w-24 min-w-[84px] px-2 py-1.5 border border-purple-200 rounded-lg text-right font-semibold text-purple-900" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-24 min-w-[88px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
-                              <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
+                              <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
                               <td class="px-2 py-2"><div data-pur-lc="${idx}" class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.rate * (1 + (l.gst || 0) / 100))}</div></td>
                               <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-24 min-w-[84px] px-2 py-1.5 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button></div></td>
                               <td data-pur-total="${idx}" class="px-2 py-2 text-right font-bold">${fmtINR(l.total)}</td>
@@ -5577,10 +5621,12 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               const qty = Number(l.qty) || 0;
               const rate = Number(l.rate) || 0;
               const gst = Number(l.gst) || 0;
+              const mrpV = Number(l.mrp) || 0;
+              const isRsp = (gst === 40 || isRspNotifiedHsn(l.hsn)) && mrpV > 0;
               const base = qty * rate;
-              const taxAmt = base * (gst / 100);
+              const taxAmt = isRsp ? ((qty * mrpV * gst) / (100 + gst)) : (base * (gst / 100));
               const tot = base + taxAmt;
-              const lc = rate * (1 + gst / 100);
+              const lc = qty > 0 ? (tot / qty) : (rate * (1 + gst / 100));
               taxSum += base; gstSum += taxAmt; grandSum += tot;
               el.querySelectorAll(`[data-pur-lc="${i}"]`).forEach(n => { n.textContent = fmtINR(lc); });
               el.querySelectorAll(`[data-pur-total="${i}"]`).forEach(n => { n.textContent = fmtINR(tot); });
@@ -5826,9 +5872,10 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               showToast('Please enter Party / Supplier Name & Invoice No.', 'error'); return;
             }
             const liveLines = purchaseCart.map(l => {
-              const qty = Number(l.qty) || 0, rate = Number(l.rate) || 0, gst = Number(l.gst) || 0;
+              const qty = Number(l.qty) || 0, rate = Number(l.rate) || 0, gst = Number(l.gst) || 0, mrpV = Number(l.mrp) || 0;
+              const isRsp = (gst === 40 || isRspNotifiedHsn(l.hsn)) && mrpV > 0;
               const taxable = qty * rate;
-              const taxAmt = taxable * (gst / 100);
+              const taxAmt = isRsp ? ((qty * mrpV * gst) / (100 + gst)) : (taxable * (gst / 100));
               const cgst = purchaseForm.taxType === 'INTRA' ? taxAmt / 2 : 0;
               const sgst = purchaseForm.taxType === 'INTRA' ? taxAmt / 2 : 0;
               const igst = purchaseForm.taxType === 'INTER' ? taxAmt : 0;
@@ -6044,7 +6091,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 <form id="inline-stock-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end">
                   <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Product Name *</label><input name="name" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">HSN</label><input name="hsn" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
-                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option><option value="40">40% (RSP Tobacco)</option></select></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Buy Rate</label><input name="purchaseRate" type="number" step="0.01" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Sale Rate *</label><input name="saleRate" type="number" step="0.01" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Opening Stock *</label><input name="stock" type="number" step="any" required value="0" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
@@ -6231,7 +6278,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Product Name (English) *</label><input name="name" required value="${escapeHtml(p.name)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold text-emerald-700 mb-1">Malayalam Name Alias (Optional — searchable in Sales &amp; Malayalam Bill)</label><input name="mlName" value="${escapeHtml(p.mlName || '')}" placeholder="e.g., ജയ അരി" class="w-full px-3 py-2 text-sm border border-emerald-200 rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">HSN</label><input name="hsn" value="${escapeHtml(p.hsn || '')}" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0,5,12,18,28].map(g => `<option value="${g}" ${p.gst===g?'selected':''}>${g}%</option>`).join('')}</select></div>
+                <div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0,5,12,18,28,40].map(g => `<option value="${g}" ${p.gst===g?'selected':''}>${g}%</option>`).join('')}</select></div>
                 <div><label class="block text-xs font-semibold mb-1">Buy Rate</label><input name="purchaseRate" type="number" step="0.01" value="${p.purchaseRate || 0}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Sale Rate</label><input name="saleRate" type="number" step="0.01" value="${p.saleRate || 0}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Stock Qty</label><input name="stock" type="number" step="any" value="${p.stock || 0}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
@@ -7086,7 +7133,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                   <div>
                     <label class="block text-xs font-semibold text-slate-600 mb-1">GST %</label>
                     <select id="exp-gst-pct" name="gstPct" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-                      ${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${expenseFormState.gstPct === g ? 'selected' : ''}>${g}%</option>`).join('')}
+                      ${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${expenseFormState.gstPct === g ? 'selected' : ''}>${g}%</option>`).join('')}
                     </select>
                   </div>
                   <div>
@@ -7215,7 +7262,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Category *</label><input name="category" required value="${escapeHtml(ex.category)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Date</label><input name="date" type="date" value="${ex.date}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Taxable / Base Amount (₹)</label><input name="amount" type="number" step="0.01" required value="${ex.taxableAmount}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gstPct" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${ex.gstPct === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></div>
+                <div><label class="block text-xs font-semibold mb-1">GST %</label><select name="gstPct" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${ex.gstPct === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></div>
                 <div><label class="block text-xs font-semibold mb-1">Paid From</label><select name="account" class="w-full px-3 py-2 text-sm border rounded-lg bg-white"><option value="Cash Counter" ${ex.account === 'Cash Counter' ? 'selected' : ''}>Cash Counter</option><option value="Bank / UPI" ${ex.account === 'Bank / UPI' ? 'selected' : ''}>Bank / UPI</option></select></div>
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Notes</label><input name="notes" value="${escapeHtml(ex.notes || '')}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
               </div>
@@ -7305,7 +7352,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Product Name *</label><input name="name" required value="${escapeHtml(p.name)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Barcode(s) — Multiple Barcodes Supported (Comma-separated or use +)</label><div class="flex gap-1.5"><input id="pm-bc-field" name="barcode" value="${escapeHtml(p.barcode || '')}" placeholder="e.g., 890101, 890102, 890103" class="flex-1 px-3 py-2 text-sm font-mono border rounded-lg" /><button type="button" id="pm-add-bc-comma" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border text-xs font-bold" title="Add another barcode">+ Add</button></div></div>
                 <div><label class="block text-xs font-semibold mb-1">HSN Code</label><input name="hsn" value="${escapeHtml(p.hsn || '')}" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold mb-1">GST Tax Slab (%)</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${p.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></div>
+                <div><label class="block text-xs font-semibold mb-1">GST Tax Slab (%)</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${p.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></div>
                 <div><label class="block text-xs font-semibold mb-1">Purchase Rate (₹)</label><input name="purchaseRate" type="number" step="0.01" value="${p.purchaseRate}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">ESP / Sale Price (₹)</label><input name="saleRate" type="number" step="0.01" value="${p.saleRate}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">MRP (₹)</label><input name="mrp" type="number" step="0.01" value="${p.mrp}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
@@ -7399,7 +7446,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
               ${oqState.items.length ? `
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs"><thead class="bg-slate-50 uppercase text-slate-500"><tr><th class="px-2 py-2">Item</th><th class="px-2 py-2 w-16">Qty</th><th class="px-2 py-2 w-24">Rate (₹)</th><th class="px-2 py-2 w-16">GST%</th><th class="px-2 py-2 text-right">Amount</th><th class="px-2 py-2 w-8"></th></tr></thead>
-                  <tbody class="divide-y">${oqState.items.map((it, idx) => `<tr><td class="px-2 py-1.5"><input data-oqi="${idx}" data-oqf="name" value="${escapeHtml(it.name)}" class="w-full px-2 py-1 border rounded" /></td><td class="px-2 py-1.5"><input data-oqi="${idx}" data-oqf="qty" type="number" step="any" value="${it.qty}" class="w-14 px-1 py-1 border rounded text-center" /></td><td class="px-2 py-1.5"><input data-oqi="${idx}" data-oqf="rate" type="number" step="0.01" value="${it.rate}" class="w-20 px-1 py-1 border rounded text-right" /></td><td class="px-2 py-1.5"><select data-oqi="${idx}" data-oqf="gst" class="px-1 py-1 border rounded bg-white">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${it.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td><td class="px-2 py-1.5 text-right font-bold">${fmtINR(it.qty * it.rate)}</td><td class="px-2 py-1.5"><button data-oqdel="${idx}" class="text-rose-500">✕</button></td></tr>`).join('')}</tbody></table>
+                  <tbody class="divide-y">${oqState.items.map((it, idx) => `<tr><td class="px-2 py-1.5"><input data-oqi="${idx}" data-oqf="name" value="${escapeHtml(it.name)}" class="w-full px-2 py-1 border rounded" /></td><td class="px-2 py-1.5"><input data-oqi="${idx}" data-oqf="qty" type="number" step="any" value="${it.qty}" class="w-14 px-1 py-1 border rounded text-center" /></td><td class="px-2 py-1.5"><input data-oqi="${idx}" data-oqf="rate" type="number" step="0.01" value="${it.rate}" class="w-20 px-1 py-1 border rounded text-right" /></td><td class="px-2 py-1.5"><select data-oqi="${idx}" data-oqf="gst" class="px-1 py-1 border rounded bg-white">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${it.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td><td class="px-2 py-1.5 text-right font-bold">${fmtINR(it.qty * it.rate)}</td><td class="px-2 py-1.5"><button data-oqdel="${idx}" class="text-rose-500">✕</button></td></tr>`).join('')}</tbody></table>
                 </div>
               ` : ''}
               <div class="flex items-center justify-between pt-2 border-t">
@@ -8059,12 +8106,47 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
         });
       }
 
-      // ================= DEDICATED INDIAN GST FILINGS (GSTR-1, GSTR-2A/2B, GSTR-3B) =================
-      let gstFilingState = { tab: 'gstr3b', fromDate: '', toDate: '' };
+      // ================= DEDICATED INDIAN GST FILINGS (GSTR-1, HSN, 2A/2B RECON, 3B, GSTR-9/9C) =================
+      let gstFilingState = {
+        tab: 'gstr1', // 'gstr1' | 'hsn' | 'gstr2b' | 'gstr3b' | 'gstr9'
+        periodType: 'monthly', // 'monthly' | 'quarterly' | 'yearly' | 'custom'
+        fy: '2026-27',
+        month: todayISO(0).slice(0, 7),
+        quarter: 'Q3', // Q1 Apr-Jun, Q2 Jul-Sep, Q3 Oct-Dec, Q4 Jan-Mar
+        fromDate: '',
+        toDate: '',
+        recon2bResults: null
+      };
+
+      function getGstPeriodRange(gf) {
+        if (gf.periodType === 'monthly') {
+          const ym = gf.month || todayISO(0).slice(0, 7);
+          const [y, m] = ym.split('-').map(Number);
+          const lastDay = new Date(y, m, 0).getDate();
+          return { from: `${ym}-01`, to: `${ym}-${String(lastDay).padStart(2, '0')}`, label: `Monthly (${ym})` };
+        }
+        const startYr = Number((gf.fy || '2026-27').split('-')[0]) || 2026;
+        if (gf.periodType === 'quarterly') {
+          if (gf.quarter === 'Q1') return { from: `${startYr}-04-01`, to: `${startYr}-06-30`, label: `Q1 FY ${gf.fy} (Apr–Jun)` };
+          if (gf.quarter === 'Q2') return { from: `${startYr}-07-01`, to: `${startYr}-09-30`, label: `Q2 FY ${gf.fy} (Jul–Sep)` };
+          if (gf.quarter === 'Q3') return { from: `${startYr}-10-01`, to: `${startYr}-12-31`, label: `Q3 FY ${gf.fy} (Oct–Dec)` };
+          return { from: `${startYr + 1}-01-01`, to: `${startYr + 1}-03-31`, label: `Q4 FY ${gf.fy} (Jan–Mar)` };
+        }
+        if (gf.periodType === 'yearly') {
+          return { from: `${startYr}-04-01`, to: `${startYr + 1}-03-31`, label: `Annual FY ${gf.fy}` };
+        }
+        return { from: gf.fromDate || '', to: gf.toDate || '', label: 'Custom Range' };
+      }
+
       function renderGstFilings(el, biz) {
         const gf = gstFilingState;
-        const sales = (biz.sales || []).filter(s => (!gf.fromDate || s.date >= gf.fromDate) && (!gf.toDate || s.date <= gf.toDate));
-        const purs = (biz.purchases || []).filter(p => (!gf.fromDate || p.date >= gf.fromDate) && (!gf.toDate || p.date <= gf.toDate));
+        const rng = getGstPeriodRange(gf);
+        const inRange = (d) => (!rng.from || (d || '') >= rng.from) && (!rng.to || (d || '') <= rng.to);
+
+        const sales = (biz.sales || []).filter(s => inRange(s.date));
+        const purs = (biz.purchases || []).filter(p => inRange(p.date));
+        const gstExps = (biz.expenses || []).filter(ex => inRange(ex.date) && (Number(ex.gstAmount) > 0 || ex.expenseType === 'GST Bill'));
+        const salesRets = (biz.returns || []).filter(r => r.kind === 'sales' && inRange(r.date));
 
         const outTaxable = sales.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0);
         const outCgst = sales.reduce((s, x) => s + (Number(x.cgstTotal) || 0), 0);
@@ -8072,83 +8154,226 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
         const outIgst = sales.reduce((s, x) => s + (Number(x.igstTotal) || 0), 0);
 
         const inTaxable = purs.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0);
-        const inCgst = purs.reduce((s, x) => s + (Number(x.cgstTotal) || 0), 0);
-        const inSgst = purs.reduce((s, x) => s + (Number(x.sgstTotal) || 0), 0);
+        const inCgst = purs.reduce((s, x) => s + (Number(x.cgstTotal) || 0), 0) + gstExps.reduce((s, x) => s + (Number(x.gstAmount) || 0) / 2, 0);
+        const inSgst = purs.reduce((s, x) => s + (Number(x.sgstTotal) || 0), 0) + gstExps.reduce((s, x) => s + (Number(x.gstAmount) || 0) / 2, 0);
         const inIgst = purs.reduce((s, x) => s + (Number(x.igstTotal) || 0), 0);
 
         const b2bSales = sales.filter(s => /^[0-9]{2}[A-Z0-9]{10,}$/i.test((s.customerGstin || s.customerPhone || '').trim()));
-        const b2cSales = sales.filter(s => !b2bSales.includes(s));
+        const b2clSales = sales.filter(s => !b2bSales.includes(s) && s.taxType === 'INTER' && (Number(s.grandTotal) || 0) > 250000);
+        const b2csSales = sales.filter(s => !b2bSales.includes(s) && !b2clSales.includes(s));
 
-        const hsnMap = {};
-        sales.forEach(s => (s.items || []).forEach(it => {
-          const h = it.hsn || '0000';
-          if (!hsnMap[h]) hsnMap[h] = { hsn: h, qty: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
-          hsnMap[h].qty += Number(it.qty) || 0;
-          hsnMap[h].taxable += Number(it.taxable) || ((Number(it.qty)||0) * (Number(it.rate)||0));
-          hsnMap[h].cgst += Number(it.cgst) || 0; hsnMap[h].sgst += Number(it.sgst) || 0; hsnMap[h].igst += Number(it.igst) || 0;
-        }));
+        const nilExemptOut = sales.reduce((sum, s) => sum + (s.items || []).filter(it => Number(it.gst) === 0).reduce((a, b) => a + (Number(b.taxable) || Number(b.total) || 0), 0), 0);
+        const nilExemptIn = purs.reduce((sum, p) => sum + (p.items || []).filter(it => Number(it.gst) === 0).reduce((a, b) => a + (Number(b.taxable) || Number(b.total) || 0), 0), 0);
+
+        // HSN Aggregation Engine (Grouped by HSN + UQC + Tax Rate — required for GSTR-1 Table 12 & GSTR-9!)
+        const aggHsn = (records) => {
+          const map = {};
+          records.forEach(rec => (rec.items || []).forEach(it => {
+            const hsn = (it.hsn || '0000').trim();
+            const rate = Number(it.gst) || 0;
+            const uqc = 'PCS-PIECES';
+            const k = `${hsn}|${uqc}|${rate}`;
+            if (!map[k]) map[k] = { hsn, desc: it.name || '', uqc, rate, qty: 0, totalVal: 0, taxable: 0, igst: 0, cgst: 0, sgst: 0, isRsp: false };
+            const qty = Number(it.qty) || 0;
+            const tx = Number(it.taxable) || (qty * (Number(it.rate) || 0));
+            const tot = Number(it.total) || tx;
+            map[k].qty += qty;
+            map[k].totalVal += tot;
+            map[k].taxable += tx;
+            map[k].igst += Number(it.igst) || 0;
+            map[k].cgst += Number(it.cgst) || 0;
+            map[k].sgst += Number(it.sgst) || 0;
+            if (rate === 40 || isRspNotifiedHsn(hsn)) map[k].isRsp = true;
+          }));
+          return Object.values(map).sort((a, b) => a.hsn.localeCompare(b.hsn) || (a.rate - b.rate));
+        };
+        const outHsnRows = aggHsn(sales);
+        const inHsnRows = aggHsn(purs);
+
+        const docFrom = sales.length ? sales[0].invoiceNo : '—';
+        const docTo = sales.length ? sales[sales.length - 1].invoiceNo : '—';
 
         el.innerHTML = `
           <div class="space-y-5">
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-wrap items-end justify-between gap-3">
-              <div class="flex flex-wrap gap-2">
-                <button data-gf-tab="gstr3b" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr3b' ? 'bg-violet-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-3B Summary</button>
-                <button data-gf-tab="gstr1" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr1' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-1 (Outward Sales)</button>
-                <button data-gf-tab="gstr2b" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr2b' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-2A / 2B (Purchase ITC)</button>
+            <!-- Top Return Tabs + Period Selector (Monthly / Quarterly / Yearly / Custom) -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
+                  <button data-gf-tab="gstr1" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr1' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-1 (Sales)</button>
+                  <button data-gf-tab="hsn" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='hsn' ? 'bg-teal-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">HSN Summary (Portal)</button>
+                  <button data-gf-tab="gstr2b" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr2b' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-2A / 2B &amp; Recon</button>
+                  <button data-gf-tab="gstr3b" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr3b' ? 'bg-violet-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-3B Summary</button>
+                  <button data-gf-tab="gstr9" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr9' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-9 / 9C (Annual)</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button id="gf-json-btn" type="button" class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-100">Portal JSON</button>
+                  <button id="gf-export-btn" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Excel / CSV / Print</button>
+                </div>
               </div>
-              <div class="flex flex-wrap items-center gap-2 text-xs">
-                <input id="gf-from" type="date" value="${gf.fromDate}" class="px-2.5 py-1.5 border rounded-lg bg-white" />
-                <span class="text-slate-400">to</span>
-                <input id="gf-to" type="date" value="${gf.toDate}" class="px-2.5 py-1.5 border rounded-lg bg-white" />
-                <button id="gf-export-btn" type="button" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white font-bold">Export / Print</button>
+
+              <!-- Period Selector Bar -->
+              <div class="flex flex-wrap items-end gap-3 pt-3 border-t border-slate-100 text-xs">
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Return Period Type</label>
+                  <select id="gf-period-type" class="px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-bold">
+                    <option value="monthly" ${gf.periodType==='monthly'?'selected':''}>Monthly</option>
+                    <option value="quarterly" ${gf.periodType==='quarterly'?'selected':''}>Quarterly (QRMP)</option>
+                    <option value="yearly" ${gf.periodType==='yearly'?'selected':''}>Yearly (Financial Year)</option>
+                    <option value="custom" ${gf.periodType==='custom'?'selected':''}>Custom Date Range</option>
+                  </select>
+                </div>
+                ${gf.periodType === 'monthly' ? `
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Select Month</label><input id="gf-month" type="month" value="${gf.month}" class="px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold" /></div>
+                ` : gf.periodType === 'quarterly' ? `
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Financial Year</label><select id="gf-fy" class="px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold">${['2024-25','2025-26','2026-27','2027-28'].map(y=>`<option value="${y}" ${gf.fy===y?'selected':''}>FY ${y}</option>`).join('')}</select></div>
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Quarter</label><select id="gf-quarter" class="px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold"><option value="Q1" ${gf.quarter==='Q1'?'selected':''}>Q1 (Apr–Jun)</option><option value="Q2" ${gf.quarter==='Q2'?'selected':''}>Q2 (Jul–Sep)</option><option value="Q3" ${gf.quarter==='Q3'?'selected':''}>Q3 (Oct–Dec)</option><option value="Q4" ${gf.quarter==='Q4'?'selected':''}>Q4 (Jan–Mar)</option></select></div>
+                ` : gf.periodType === 'yearly' ? `
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Financial Year</label><select id="gf-fy" class="px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold">${['2024-25','2025-26','2026-27','2027-28'].map(y=>`<option value="${y}" ${gf.fy===y?'selected':''}>FY ${y} (Apr–Mar)</option>`).join('')}</select></div>
+                ` : `
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">From</label><input id="gf-from" type="date" value="${gf.fromDate}" class="px-2.5 py-1.5 border rounded-lg bg-white" /></div>
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">To</label><input id="gf-to" type="date" value="${gf.toDate}" class="px-2.5 py-1.5 border rounded-lg bg-white" /></div>
+                `}
+                <div class="ml-auto px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">Active Period: <strong>${escapeHtml(rng.label)}</strong> (${rng.from || 'Start'} to ${rng.to || 'Today'})</div>
               </div>
             </div>
 
-            ${gf.tab === 'gstr3b' ? `
-              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">GSTR-3B — Monthly Tax Liability &amp; Input Tax Credit (ITC)</h3>
-                <div class="overflow-x-auto">
-                  <table class="w-full text-left text-xs sm:text-sm">
-                    <thead class="bg-slate-50 text-xs uppercase text-slate-500">
-                      <tr><th class="px-4 py-2.5">Section</th><th class="px-3 py-2.5 text-right">Taxable Value</th><th class="px-3 py-2.5 text-right">CGST</th><th class="px-3 py-2.5 text-right">SGST</th><th class="px-3 py-2.5 text-right">IGST</th><th class="px-3 py-2.5 text-right">Total Tax</th></tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                      <tr><td class="px-4 py-3 font-bold text-emerald-800">3.1 Outward Taxable Supplies (Sales)</td><td class="px-3 py-3 text-right">${fmtINR(outTaxable)}</td><td class="px-3 py-3 text-right">${fmtINR(outCgst)}</td><td class="px-3 py-3 text-right">${fmtINR(outSgst)}</td><td class="px-3 py-3 text-right">${fmtINR(outIgst)}</td><td class="px-3 py-3 text-right font-bold">${fmtINR(outCgst + outSgst + outIgst)}</td></tr>
-                      <tr><td class="px-4 py-3 font-bold text-blue-800">4. Eligible Input Tax Credit (ITC — Purchases)</td><td class="px-3 py-3 text-right">${fmtINR(inTaxable)}</td><td class="px-3 py-3 text-right">${fmtINR(inCgst)}</td><td class="px-3 py-3 text-right">${fmtINR(inSgst)}</td><td class="px-3 py-3 text-right">${fmtINR(inIgst)}</td><td class="px-3 py-3 text-right font-bold">${fmtINR(inCgst + inSgst + inIgst)}</td></tr>
-                      <tr class="bg-violet-50/70 font-extrabold"><td class="px-4 py-3 text-violet-900">Net GST Payable / (Excess ITC)</td><td class="px-3 py-3 text-right">—</td><td class="px-3 py-3 text-right">${fmtINR(outCgst - inCgst)}</td><td class="px-3 py-3 text-right">${fmtINR(outSgst - inSgst)}</td><td class="px-3 py-3 text-right">${fmtINR(outIgst - inIgst)}</td><td class="px-3 py-3 text-right text-violet-900">${fmtINR((outCgst+outSgst+outIgst) - (inCgst+inSgst+inIgst))}</td></tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ` : gf.tab === 'gstr1' ? `
+            ${gf.tab === 'gstr1' ? `
+              <!-- GSTR-1: B2B, B2CL, B2CS, CDNR & Document Issued -->
               <div class="space-y-4">
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div class="p-4 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">B2B Invoices (Registered Buyers)</div><div class="text-lg font-extrabold text-slate-900 mt-1">${b2bSales.length} · ${fmtINR(b2bSales.reduce((s,x)=>s+(Number(x.grandTotal)||0),0))}</div></div>
-                  <div class="p-4 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">B2C Invoices (Retail Customers)</div><div class="text-lg font-extrabold text-emerald-700 mt-1">${b2cSales.length} · ${fmtINR(b2cSales.reduce((s,x)=>s+(Number(x.grandTotal)||0),0))}</div></div>
-                  <div class="p-4 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">Total Output GST</div><div class="text-lg font-extrabold text-violet-700 mt-1">${fmtINR(outCgst + outSgst + outIgst)}</div></div>
+                <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                  <div class="p-3.5 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">B2B (Registered)</div><div class="text-base font-extrabold mt-1">${b2bSales.length} · ${fmtINR(b2bSales.reduce((s,x)=>s+(Number(x.grandTotal)||0),0))}</div></div>
+                  <div class="p-3.5 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">B2CL (&gt;₹2.5L Inter)</div><div class="text-base font-extrabold mt-1">${b2clSales.length} · ${fmtINR(b2clSales.reduce((s,x)=>s+(Number(x.grandTotal)||0),0))}</div></div>
+                  <div class="p-3.5 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">B2CS (Small Retail)</div><div class="text-base font-extrabold text-emerald-700 mt-1">${b2csSales.length} · ${fmtINR(b2csSales.reduce((s,x)=>s+(Number(x.grandTotal)||0),0))}</div></div>
+                  <div class="p-3.5 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">CDNR (Credit Notes)</div><div class="text-base font-extrabold text-rose-700 mt-1">${salesRets.length} · ${fmtINR(salesRets.reduce((s,x)=>s+(Number(x.totalAmount)||0),0))}</div></div>
+                  <div class="col-span-2 lg:col-span-1 p-3.5 bg-slate-900 text-white rounded-2xl"><div class="text-slate-300 font-bold">Table 13: Docs Issued</div><div class="text-xs font-mono mt-1">${escapeHtml(docFrom)} → ${escapeHtml(docTo)}</div><div class="text-[11px] text-emerald-400 font-bold">${sales.length} Invoices</div></div>
                 </div>
+
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">GSTR-1 Table 12 — HSN-Wise Summary of Outward Supplies</h3>
+                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">GSTR-1 Table 4 — B2B Invoices (with GSTIN Luhn Mod-36 Validation)</h3>
                   <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs sm:text-sm">
-                      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-3 py-2">HSN Code</th><th class="px-3 py-2 text-center">Total Qty</th><th class="px-3 py-2 text-right">Taxable Value</th><th class="px-3 py-2 text-right">CGST</th><th class="px-3 py-2 text-right">SGST</th><th class="px-3 py-2 text-right">IGST</th></tr></thead>
+                      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Invoice #</th><th class="px-3 py-2">Buyer &amp; GSTIN</th><th class="px-3 py-2 text-right">Taxable</th><th class="px-3 py-2 text-right">CGST</th><th class="px-3 py-2 text-right">SGST</th><th class="px-3 py-2 text-right">IGST</th><th class="px-3 py-2 text-right">Invoice Val</th></tr></thead>
                       <tbody class="divide-y divide-slate-100">
-                        ${Object.values(hsnMap).length ? Object.values(hsnMap).map(h => `<tr><td class="px-3 py-2 font-mono font-bold">${escapeHtml(h.hsn)}</td><td class="px-3 py-2 text-center">${h.qty}</td><td class="px-3 py-2 text-right">${fmtINR(h.taxable)}</td><td class="px-3 py-2 text-right">${fmtINR(h.cgst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.sgst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.igst)}</td></tr>`).join('') : `<tr><td colspan="6" class="p-6 text-center text-xs text-slate-400">No outward sales in selected period.</td></tr>`}
+                        ${b2bSales.length ? b2bSales.map(s => {
+                          const g = (s.customerGstin || s.customerPhone || '').trim().toUpperCase();
+                          const ok = validateGstinChecksum(g);
+                          return `<tr><td class="px-3 py-2">${escapeHtml(s.date)}</td><td class="px-3 py-2 font-mono font-bold">${escapeHtml(s.invoiceNo)}</td><td class="px-3 py-2"><div class="font-semibold">${escapeHtml(s.customerName)}</div><div class="text-[11px] font-mono">${escapeHtml(g)} <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${ok?'bg-emerald-100 text-emerald-800':'bg-rose-100 text-rose-700'}">${ok?'✓ Valid':'⚠ Checksum'}</span></div></td><td class="px-3 py-2 text-right">${fmtINR(s.taxableTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(s.cgstTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(s.sgstTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(s.igstTotal)}</td><td class="px-3 py-2 text-right font-bold">${fmtINR(s.grandTotal)}</td></tr>`;
+                        }).join('') : `<tr><td colspan="8" class="p-6 text-center text-xs text-slate-400">No B2B (GSTIN) sales invoices in ${escapeHtml(rng.label)}. Retail sales are summarized in B2CS &amp; HSN Summary.</td></tr>`}
                       </tbody>
                     </table>
                   </div>
                 </div>
               </div>
-            ` : `
-              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 class="text-sm font-extrabold text-slate-900 mb-3">GSTR-2A / 2B — Supplier-Wise Inward Purchase &amp; ITC Register (${purs.length})</h3>
+            ` : gf.tab === 'hsn' ? `
+              <!-- Dedicated HSN-Wise Summary Tab (Portal Upload Ready — Outward Table 12 & Inward!) -->
+              <div class="space-y-5">
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div>
+                      <h3 class="text-sm sm:text-base font-extrabold text-slate-900">HSN-Wise Summary of Outward Supplies (GSTR-1 Table 12 — Portal Upload)</h3>
+                      <p class="text-xs text-slate-500">Grouped by HSN/SAC, UQC, and Tax Rate (including 40% RSP-based tobacco items). Click Portal JSON or Excel/CSV above to upload to GST Portal.</p>
+                    </div>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                        <tr><th class="px-3 py-2">HSN/SAC</th><th class="px-3 py-2">Description</th><th class="px-3 py-2">UQC</th><th class="px-3 py-2 text-center">Rate %</th><th class="px-3 py-2 text-center">Total Qty</th><th class="px-3 py-2 text-right">Total Value</th><th class="px-3 py-2 text-right">Taxable Value</th><th class="px-3 py-2 text-right">IGST</th><th class="px-3 py-2 text-right">CGST</th><th class="px-3 py-2 text-right">SGST</th></tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${outHsnRows.length ? outHsnRows.map(h => `<tr><td class="px-3 py-2 font-mono font-bold">${escapeHtml(h.hsn)}${h.isRsp ? ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px]">RSP</span>' : ''}</td><td class="px-3 py-2 text-xs truncate max-w-[160px]">${escapeHtml(h.desc)}</td><td class="px-3 py-2 text-xs font-mono">${h.uqc}</td><td class="px-3 py-2 text-center font-bold">${h.rate}%</td><td class="px-3 py-2 text-center font-semibold">${h.qty}</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(h.totalVal)}</td><td class="px-3 py-2 text-right">${fmtINR(h.taxable)}</td><td class="px-3 py-2 text-right">${fmtINR(h.igst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.cgst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.sgst)}</td></tr>`).join('') : `<tr><td colspan="10" class="p-6 text-center text-xs text-slate-400">No outward sales HSN data in ${escapeHtml(rng.label)}.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">HSN-Wise Summary of Inward Supplies (Purchases — For GSTR-9 Table 18)</h3>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                        <tr><th class="px-3 py-2">HSN/SAC</th><th class="px-3 py-2">Description</th><th class="px-3 py-2 text-center">Rate %</th><th class="px-3 py-2 text-center">Total Qty</th><th class="px-3 py-2 text-right">Taxable Value</th><th class="px-3 py-2 text-right">IGST</th><th class="px-3 py-2 text-right">CGST</th><th class="px-3 py-2 text-right">SGST</th></tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${inHsnRows.length ? inHsnRows.map(h => `<tr><td class="px-3 py-2 font-mono font-bold text-blue-700">${escapeHtml(h.hsn)}</td><td class="px-3 py-2 text-xs truncate max-w-[180px]">${escapeHtml(h.desc)}</td><td class="px-3 py-2 text-center font-bold">${h.rate}%</td><td class="px-3 py-2 text-center">${h.qty}</td><td class="px-3 py-2 text-right">${fmtINR(h.taxable)}</td><td class="px-3 py-2 text-right">${fmtINR(h.igst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.cgst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.sgst)}</td></tr>`).join('') : `<tr><td colspan="8" class="p-6 text-center text-xs text-slate-400">No inward purchase HSN data in ${escapeHtml(rng.label)}.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ` : gf.tab === 'gstr2b' ? `
+              <!-- GSTR-2A / 2B Purchase Register + Fuzzy 2B JSON Reconciliation Engine! -->
+              <div class="space-y-4">
+                <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div class="font-extrabold text-blue-900 text-sm">GSTR-2B Purchase Reconciliation Engine (Exact &amp; Fuzzy Invoice Matching)</div>
+                    <div class="text-blue-800 mt-0.5">Upload your downloaded GST Portal <strong>GSTR-2B JSON</strong> to automatically categorize Matched, Value Mismatch (±₹2 tolerance), Missing in 2B, and Missing in Books!</div>
+                  </div>
+                  <label class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer shrink-0">Upload GSTR-2B JSON<input id="gf-2b-upload" type="file" accept=".json,application/json" class="hidden" /></label>
+                </div>
+
+                ${gf.recon2bResults ? `
+                  <div class="bg-white rounded-2xl border-2 border-blue-200 p-4 shadow-sm space-y-3 text-xs">
+                    <div class="font-extrabold text-slate-900">2B Reconciliation Summary: <span class="text-emerald-700">Matched (${gf.recon2bResults.matched.length})</span> · <span class="text-amber-700">Value Mismatch (${gf.recon2bResults.mismatch.length})</span> · <span class="text-rose-700">Missing in 2B (${gf.recon2bResults.missing2b.length})</span> · <span class="text-violet-700">Missing in Books (${gf.recon2bResults.missingBooks.length})</span></div>
+                    <div class="max-h-56 overflow-y-auto divide-y">
+                      ${[
+                        ...gf.recon2bResults.mismatch.map(x => `<div class="py-1.5 flex justify-between text-amber-900"><span><strong>Value Mismatch:</strong> ${escapeHtml(x.inv)} (${escapeHtml(x.gstin)})</span><span>Books: ${fmtINR(x.bookVal)} vs 2B: ${fmtINR(x.g2bVal)}</span></div>`),
+                        ...gf.recon2bResults.missing2b.map(x => `<div class="py-1.5 flex justify-between text-rose-800"><span><strong>Missing in 2B (Vendor not filed):</strong> ${escapeHtml(x.billNo)} · ${escapeHtml(x.supplierName)}</span><span>${fmtINR(x.grandTotal)}</span></div>`),
+                        ...gf.recon2bResults.missingBooks.map(x => `<div class="py-1.5 flex justify-between text-violet-800"><span><strong>Missing in Books:</strong> ${escapeHtml(x.inv)} (${escapeHtml(x.gstin)})</span><span>${fmtINR(x.val)}</span></div>`)
+                      ].join('') || '<div class="py-2 text-emerald-700 font-bold">All invoices matched cleanly!</div>'}
+                    </div>
+                  </div>
+                ` : ''}
+
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">Purchase ITC Register (${purs.length} Bills — with GSTIN Checksum Check)</h3>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Invoice #</th><th class="px-3 py-2">Supplier &amp; GSTIN</th><th class="px-3 py-2 text-right">Taxable</th><th class="px-3 py-2 text-right">CGST</th><th class="px-3 py-2 text-right">SGST</th><th class="px-3 py-2 text-right">IGST</th><th class="px-3 py-2 text-right">Total</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${purs.length ? purs.slice().reverse().map(p => {
+                          const g = (p.supplierGstin || '').trim().toUpperCase();
+                          const ok = g ? validateGstinChecksum(g) : false;
+                          return `<tr><td class="px-3 py-2 text-xs">${escapeHtml(p.date)}</td><td class="px-3 py-2 font-mono font-bold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-3 py-2"><div class="font-semibold">${escapeHtml(p.supplierName)}</div><div class="text-[11px] font-mono text-slate-500">${g ? `${escapeHtml(g)} <span class="px-1 rounded text-[10px] font-bold ${ok?'bg-emerald-100 text-emerald-800':'bg-rose-100 text-rose-700'}">${ok?'✓':'⚠'}</span>` : 'Unregistered'}</div></td><td class="px-3 py-2 text-right">${fmtINR(p.taxableTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(p.cgstTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(p.sgstTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(p.igstTotal)}</td><td class="px-3 py-2 text-right font-bold">${fmtINR(p.grandTotal)}</td></tr>`;
+                        }).join('') : `<tr><td colspan="8" class="p-6 text-center text-xs text-slate-400">No inward purchases in ${escapeHtml(rng.label)}.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ` : gf.tab === 'gstr3b' ? `
+              <!-- GSTR-3B: Tables 3.1, 3.2, 4 & 5 -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">GSTR-3B — Statutory Summary Return (${escapeHtml(rng.label)})</h3>
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs sm:text-sm">
-                    <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Invoice #</th><th class="px-3 py-2">Supplier &amp; GSTIN</th><th class="px-3 py-2 text-right">Taxable</th><th class="px-3 py-2 text-right">CGST</th><th class="px-3 py-2 text-right">SGST</th><th class="px-3 py-2 text-right">IGST</th><th class="px-3 py-2 text-right">Total</th></tr></thead>
+                    <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr><th class="px-4 py-2.5">GSTR-3B Table / Section</th><th class="px-3 py-2.5 text-right">Taxable Value</th><th class="px-3 py-2.5 text-right">CGST</th><th class="px-3 py-2.5 text-right">SGST</th><th class="px-3 py-2.5 text-right">IGST</th><th class="px-3 py-2.5 text-right">Total Tax</th></tr>
+                    </thead>
                     <tbody class="divide-y divide-slate-100">
-                      ${purs.length ? purs.slice().reverse().map(p => `<tr><td class="px-3 py-2 text-xs">${escapeHtml(p.date)}</td><td class="px-3 py-2 font-mono font-bold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-3 py-2"><div class="font-semibold">${escapeHtml(p.supplierName)}</div><div class="text-[11px] font-mono text-slate-400">${escapeHtml(p.supplierGstin || 'Unregistered')}</div></td><td class="px-3 py-2 text-right">${fmtINR(p.taxableTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(p.cgstTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(p.sgstTotal)}</td><td class="px-3 py-2 text-right">${fmtINR(p.igstTotal)}</td><td class="px-3 py-2 text-right font-bold">${fmtINR(p.grandTotal)}</td></tr>`).join('') : `<tr><td colspan="8" class="p-6 text-center text-xs text-slate-400">No inward purchases in selected period.</td></tr>`}
+                      <tr><td class="px-4 py-3 font-bold text-emerald-800">Table 3.1(a) — Outward Taxable Supplies (incl. 40% RSP Tobacco)</td><td class="px-3 py-3 text-right">${fmtINR(outTaxable - nilExemptOut)}</td><td class="px-3 py-3 text-right">${fmtINR(outCgst)}</td><td class="px-3 py-3 text-right">${fmtINR(outSgst)}</td><td class="px-3 py-3 text-right">${fmtINR(outIgst)}</td><td class="px-3 py-3 text-right font-bold">${fmtINR(outCgst + outSgst + outIgst)}</td></tr>
+                      <tr><td class="px-4 py-3 font-semibold text-slate-700">Table 3.1(c) — Nil-Rated / Exempt Outward Supplies (0% GST)</td><td class="px-3 py-3 text-right">${fmtINR(nilExemptOut)}</td><td class="px-3 py-3 text-right">₹0.00</td><td class="px-3 py-3 text-right">₹0.00</td><td class="px-3 py-3 text-right">₹0.00</td><td class="px-3 py-3 text-right">₹0.00</td></tr>
+                      <tr><td class="px-4 py-3 font-bold text-blue-800">Table 4(A) — Eligible Input Tax Credit (ITC: Purchases + GST Exp)</td><td class="px-3 py-3 text-right">${fmtINR(inTaxable - nilExemptIn)}</td><td class="px-3 py-3 text-right">${fmtINR(inCgst)}</td><td class="px-3 py-3 text-right">${fmtINR(inSgst)}</td><td class="px-3 py-3 text-right">${fmtINR(inIgst)}</td><td class="px-3 py-3 text-right font-bold">${fmtINR(inCgst + inSgst + inIgst)}</td></tr>
+                      <tr><td class="px-4 py-3 font-semibold text-slate-700">Table 5 — Exempt / Nil-Rated Inward Supplies (0% Purchases)</td><td class="px-3 py-3 text-right">${fmtINR(nilExemptIn)}</td><td class="px-3 py-3 text-right">—</td><td class="px-3 py-3 text-right">—</td><td class="px-3 py-3 text-right">—</td><td class="px-3 py-3 text-right">—</td></tr>
+                      <tr class="bg-violet-50 font-extrabold"><td class="px-4 py-3 text-violet-900">Net GST Payable / (Excess ITC Credit)</td><td class="px-3 py-3 text-right">—</td><td class="px-3 py-3 text-right">${fmtINR(outCgst - inCgst)}</td><td class="px-3 py-3 text-right">${fmtINR(outSgst - inSgst)}</td><td class="px-3 py-3 text-right">${fmtINR(outIgst - inIgst)}</td><td class="px-3 py-3 text-right text-violet-900">${fmtINR((outCgst+outSgst+outIgst) - (inCgst+inSgst+inIgst))}</td></tr>
                     </tbody>
                   </table>
+                </div>
+              </div>
+            ` : `
+              <!-- GSTR-9 / 9C Annual Return & Audit Reconciliation -->
+              <div class="space-y-4">
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-sm sm:text-base font-extrabold text-slate-900">GSTR-9 / 9C — Annual Return &amp; Audit Reconciliation (${escapeHtml(rng.label)})</h3>
+                      <p class="text-xs text-slate-500">Annual aggregation of Outward Supplies (Part II), Input Tax Credit (Part III), and Annual HSN Outward/Inward (Tables 17 &amp; 18). Switch Period Type to <strong>Yearly (FY)</strong> for full-year audit.</p>
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200"><div class="font-bold text-emerald-800">Part II — Annual Outward Turnover</div><div class="text-lg font-extrabold text-emerald-950 mt-1">${fmtINR(outTaxable)}</div><div class="text-emerald-700 mt-0.5">Output GST: ${fmtINR(outCgst + outSgst + outIgst)} (${sales.length} bills)</div></div>
+                    <div class="p-4 rounded-xl bg-blue-50 border border-blue-200"><div class="font-bold text-blue-800">Part III — Annual ITC Claimed</div><div class="text-lg font-extrabold text-blue-950 mt-1">${fmtINR(inCgst + inSgst + inIgst)}</div><div class="text-blue-700 mt-0.5">Inward Taxable: ${fmtINR(inTaxable)} (${purs.length} bills)</div></div>
+                    <div class="p-4 rounded-xl bg-slate-900 text-white"><div class="font-bold text-slate-300">Part IV — Net Annual Tax Liability</div><div class="text-lg font-extrabold text-emerald-400 mt-1">${fmtINR((outCgst+outSgst+outIgst)-(inCgst+inSgst+inIgst))}</div><div class="text-slate-300 mt-0.5">Outward HSNs: ${outHsnRows.length} · Inward HSNs: ${inHsnRows.length}</div></div>
+                  </div>
                 </div>
               </div>
             `}
@@ -8156,19 +8381,75 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
         `;
 
         el.querySelectorAll('[data-gf-tab]').forEach(b => b.addEventListener('click', () => { gstFilingState.tab = b.dataset.gfTab; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); }));
-        document.getElementById('gf-from').addEventListener('change', e => { gstFilingState.fromDate = e.target.value; renderGstFilings(el, biz); });
-        document.getElementById('gf-to').addEventListener('change', e => { gstFilingState.toDate = e.target.value; renderGstFilings(el, biz); });
+        document.getElementById('gf-period-type').addEventListener('change', e => { gstFilingState.periodType = e.target.value; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); });
+        const mInp = document.getElementById('gf-month'); if (mInp) mInp.addEventListener('change', e => { gstFilingState.month = e.target.value; renderGstFilings(el, biz); });
+        const fyInp = document.getElementById('gf-fy'); if (fyInp) fyInp.addEventListener('change', e => { gstFilingState.fy = e.target.value; renderGstFilings(el, biz); });
+        const qInp = document.getElementById('gf-quarter'); if (qInp) qInp.addEventListener('change', e => { gstFilingState.quarter = e.target.value; renderGstFilings(el, biz); });
+        const fInp = document.getElementById('gf-from'); if (fInp) fInp.addEventListener('change', e => { gstFilingState.fromDate = e.target.value; renderGstFilings(el, biz); });
+        const tInp = document.getElementById('gf-to'); if (tInp) tInp.addEventListener('change', e => { gstFilingState.toDate = e.target.value; renderGstFilings(el, biz); });
+
+        // GSTR-2B JSON Upload & Fuzzy Reconciliation Engine
+        const g2bInp = document.getElementById('gf-2b-upload');
+        if (g2bInp) g2bInp.addEventListener('change', async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          try {
+            const j = JSON.parse(await file.text());
+            const b2bDocs = (j.data && j.data.docdata && j.data.docdata.b2b) || j.b2b || [];
+            const g2bInvs = [];
+            b2bDocs.forEach(sup => (sup.inv || []).forEach(iv => {
+              g2bInvs.push({ gstin: (sup.ctin || '').toUpperCase(), inv: iv.inum || '', val: Number(iv.val) || 0, txval: Number(iv.txval) || 0 });
+            }));
+            const normInv = s => String(s || '').replace(/[^a-z0-9]/gi, '').replace(/^0+/, '').toLowerCase();
+            const matched = [], mismatch = [], missing2b = [], used2b = new Set();
+            purs.forEach(p => {
+              const pNorm = normInv(p.billNo);
+              const idx = g2bInvs.findIndex((g, i) => !used2b.has(i) && normInv(g.inv) === pNorm);
+              if (idx === -1) missing2b.push(p);
+              else {
+                used2b.add(idx);
+                const g = g2bInvs[idx];
+                if (Math.abs((Number(p.grandTotal) || 0) - g.val) <= 2) matched.push({ inv: p.billNo, gstin: g.gstin, val: g.val });
+                else mismatch.push({ inv: p.billNo, gstin: g.gstin, bookVal: p.grandTotal, g2bVal: g.val });
+              }
+            });
+            const missingBooks = g2bInvs.filter((_, i) => !used2b.has(i));
+            gstFilingState.recon2bResults = { matched, mismatch, missing2b, missingBooks };
+            showToast(`Reconciled ${purs.length} purchases vs ${g2bInvs.length} GSTR-2B invoices!`, 'success');
+            renderGstFilings(el, biz); if (window.lucide) lucide.createIcons();
+          } catch (err) { showToast('Invalid GSTR-2B JSON file', 'error'); }
+        });
+
+        // Official GST Portal JSON Export
+        document.getElementById('gf-json-btn').addEventListener('click', () => {
+          const payload = {
+            gstin: biz.settings.gstin || '',
+            fp: (rng.from || todayISO(0)).slice(5, 7) + (rng.from || todayISO(0)).slice(0, 4),
+            period: rng.label,
+            b2b: b2bSales.map(s => ({ ctin: (s.customerGstin || s.customerPhone || '').toUpperCase(), inv: [{ inum: s.invoiceNo, idt: s.date, val: s.grandTotal, txval: s.taxableTotal, camt: s.cgstTotal, samt: s.sgstTotal, iamt: s.igstTotal }] })),
+            b2cs: [{ typ: 'OE', txval: b2csSales.reduce((a, b) => a + (Number(b.taxableTotal) || 0), 0), camt: b2csSales.reduce((a, b) => a + (Number(b.cgstTotal) || 0), 0), samt: b2csSales.reduce((a, b) => a + (Number(b.sgstTotal) || 0), 0), iamt: b2csSales.reduce((a, b) => a + (Number(b.igstTotal) || 0), 0) }],
+            hsn: { data: outHsnRows.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.desc, uqc: h.uqc, qty: h.qty, rt: h.rate, txval: Number(h.taxable.toFixed(2)), iamt: Number(h.igst.toFixed(2)), camt: Number(h.cgst.toFixed(2)), samt: Number(h.sgst.toFixed(2)), val: Number(h.totalVal.toFixed(2)) })) },
+            gstr3b: { outTaxable, outCgst, outSgst, outIgst, inTaxable, inCgst, inSgst, inIgst, netPayable: (outCgst + outSgst + outIgst) - (inCgst + inSgst + inIgst) }
+          };
+          downloadJSON(`GST_${gf.tab.toUpperCase()}_${rng.from || 'all'}.json`, payload);
+          showToast('GST Portal JSON downloaded!', 'success');
+        });
+
+        // Excel / CSV / PDF / Print Export
         document.getElementById('gf-export-btn').addEventListener('click', () => {
-          if (gf.tab === 'gstr3b') {
-            openMultiExportModal('GSTR-3B Summary', ['Section', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total Tax'], [
-              ['3.1 Outward Sales', outTaxable.toFixed(2), outCgst.toFixed(2), outSgst.toFixed(2), outIgst.toFixed(2), (outCgst+outSgst+outIgst).toFixed(2)],
-              ['4. Eligible ITC Purchases', inTaxable.toFixed(2), inCgst.toFixed(2), inSgst.toFixed(2), inIgst.toFixed(2), (inCgst+inSgst+inIgst).toFixed(2)],
+          if (gf.tab === 'hsn') {
+            openMultiExportModal(`HSN Summary (${rng.label})`, ['HSN/SAC', 'Description', 'UQC', 'Rate %', 'Qty', 'Total Value', 'Taxable Value', 'IGST', 'CGST', 'SGST'], outHsnRows.map(h => [h.hsn, h.desc, h.uqc, h.rate, h.qty, h.totalVal.toFixed(2), h.taxable.toFixed(2), h.igst.toFixed(2), h.cgst.toFixed(2), h.sgst.toFixed(2)]), `HSN-Summary-${rng.from || 'all'}`);
+          } else if (gf.tab === 'gstr3b' || gf.tab === 'gstr9') {
+            openMultiExportModal(`${gf.tab.toUpperCase()} Summary (${rng.label})`, ['Section', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total Tax'], [
+              ['Outward Taxable Supplies', (outTaxable - nilExemptOut).toFixed(2), outCgst.toFixed(2), outSgst.toFixed(2), outIgst.toFixed(2), (outCgst+outSgst+outIgst).toFixed(2)],
+              ['Nil/Exempt Outward (0%)', nilExemptOut.toFixed(2), '0.00', '0.00', '0.00', '0.00'],
+              ['Eligible ITC (Purchases + GST Exp)', (inTaxable - nilExemptIn).toFixed(2), inCgst.toFixed(2), inSgst.toFixed(2), inIgst.toFixed(2), (inCgst+inSgst+inIgst).toFixed(2)],
               ['Net GST Payable', '', (outCgst-inCgst).toFixed(2), (outSgst-inSgst).toFixed(2), (outIgst-inIgst).toFixed(2), ((outCgst+outSgst+outIgst)-(inCgst+inSgst+inIgst)).toFixed(2)]
-            ], 'gstr-3b-summary');
+            ], `${gf.tab}-${rng.from || 'all'}`);
           } else if (gf.tab === 'gstr1') {
-            openMultiExportModal('GSTR-1 HSN Summary', ['HSN', 'Qty', 'Taxable', 'CGST', 'SGST', 'IGST'], Object.values(hsnMap).map(h => [h.hsn, h.qty, h.taxable.toFixed(2), h.cgst.toFixed(2), h.sgst.toFixed(2), h.igst.toFixed(2)]), 'gstr-1-hsn');
+            openMultiExportModal(`GSTR-1 Sales (${rng.label})`, ['Date', 'Invoice #', 'Customer', 'GSTIN', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'], sales.map(s => [s.date, s.invoiceNo, s.customerName, s.customerGstin||'', s.taxableTotal, s.cgstTotal, s.sgstTotal, s.igstTotal, s.grandTotal]), `GSTR1-${rng.from || 'all'}`);
           } else {
-            openMultiExportModal('GSTR-2A/2B Purchase ITC', ['Date', 'Invoice #', 'Supplier', 'GSTIN', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'], purs.map(p => [p.date, p.billNo, p.supplierName, p.supplierGstin||'', p.taxableTotal, p.cgstTotal, p.sgstTotal, p.igstTotal, p.grandTotal]), 'gstr-2b-itc');
+            openMultiExportModal(`GSTR-2A/2B ITC (${rng.label})`, ['Date', 'Invoice #', 'Supplier', 'GSTIN', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'], purs.map(p => [p.date, p.billNo, p.supplierName, p.supplierGstin||'', p.taxableTotal, p.cgstTotal, p.sgstTotal, p.igstTotal, p.grandTotal]), `GSTR2B-${rng.from || 'all'}`);
           }
         });
       }
@@ -8279,7 +8560,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
         const itemPurRows = Object.values(itemPurMap).map(x => ({ ...x, avgLanding: x.qty ? x.total / x.qty : 0, supList: Array.from(x.suppliers).join(', ') })).sort((a, b) => b.total - a.total);
 
         // ---- GST & HSN REPORTS ----
-        const slabs = [0, 5, 12, 18, 28].map(rate => {
+        const slabs = [0, 5, 12, 18, 28, 40].map(rate => {
           let outTaxable = 0, outCGST = 0, outSGST = 0, outIGST = 0, inTaxable = 0, inCGST = 0, inSGST = 0, inIGST = 0;
           (biz.sales || []).forEach(s => (s.items || []).filter(i => i.gst === rate).forEach(i => { outTaxable += i.taxable; outCGST += i.cgst; outSGST += i.sgst; outIGST += i.igst; }));
           (biz.purchases || []).forEach(p => (p.items || []).filter(i => i.gst === rate).forEach(i => { inTaxable += i.taxable; inCGST += i.cgst; inSGST += i.sgst; inIGST += i.igst; }));
@@ -8523,7 +8804,7 @@ Note: Extract EVERY printed line item row (ignore handwritten pen ticks/circles/
                 </div>
               `;
             })() : reportTab === 'slab_cat' ? (() => {
-              const slabs = [0, 5, 12, 18, 28];
+              const slabs = [0, 5, 12, 18, 28, 40];
               const slabStats = {};
               slabs.forEach(g => { slabStats[g] = { purItems: 0, purQty: 0, purTaxable: 0, purGst: 0, saleItems: 0, saleQty: 0, saleTaxable: 0, saleGst: 0 }; });
               (biz.purchases || []).forEach(p => (p.items || []).forEach(it => {
