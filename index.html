@@ -6150,8 +6150,8 @@ STRICT RULES:
                               <select data-pur-idx="${idx}" data-field="gst" class="w-full px-2 py-2 border border-slate-300 rounded-lg bg-white font-semibold">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select>
                             </div>
                             <div>
-                              <label class="block text-[10px] font-bold text-blue-700 uppercase mb-0.5">Landing / Pc</label>
-                              <div data-pur-lc="${idx}" class="px-2 py-2 rounded-lg bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.qty > 0 ? (l.total / l.qty) : (l.rate * (1 + (l.gst || 0) / 100)))}</div>
+                              <label class="block text-[10px] font-bold text-blue-700 uppercase mb-0.5">Landing/Pc (Incl.)</label>
+                              <input data-pur-idx="${idx}" data-field="landing" data-pur-lc="${idx}" enterkeyhint="next" type="number" step="0.01" value="${(l.qty > 0 ? (l.total / l.qty) : (l.rate * (1 + (l.gst || 0) / 100))).toFixed(2)}" placeholder="Incl. Rate" class="w-full px-2 py-2 rounded-lg bg-blue-50 border border-blue-300 text-right font-bold text-blue-900 text-xs" title="Type 1-piece rate incl. GST to auto-calc Buy Rate" />
                             </div>
                             <div>
                               <label class="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">ESP (Sale ₹)</label>
@@ -6164,9 +6164,9 @@ STRICT RULES:
                           <div data-pur-rsp="${idx}" class="${(Number(l.gst) === 40 || isRspNotifiedHsn(l.hsn)) ? '' : 'hidden '}px-2 py-1 rounded-lg ${l.isRsp ? 'bg-purple-50 border border-purple-200 text-purple-900' : 'bg-amber-50 border border-amber-300 text-amber-900'} text-[11px] font-semibold">
                             ${l.isRsp ? `RSP ${l.gst}% on MRP (${fmtINR(l.totalRsp)}): Tax ${fmtINR(l.cgst + l.sgst + l.igst)} + Taxable ${fmtINR(l.taxable)}` : `⚠ RSP ${l.gst}%: Enter MRP ₹ to compute GST on MRP`}
                           </div>
-                          <div class="flex items-center justify-between pt-1.5 border-t border-slate-200 text-xs">
-                            <span class="text-slate-500 font-medium">Row Total (incl. GST)</span>
-                            <span data-pur-total="${idx}" class="font-bold text-slate-900">${fmtINR(l.total)}</span>
+                          <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200 text-xs">
+                            <span class="text-slate-600 font-semibold">Net Total (incl. GST) ₹</span>
+                            <input data-pur-idx="${idx}" data-field="netTotal" data-pur-total="${idx}" enterkeyhint="next" type="number" step="0.01" value="${Number(l.total || 0).toFixed(2)}" placeholder="Net Amt" class="w-28 px-2 py-1.5 rounded-lg bg-amber-50/70 border border-amber-300 text-right font-extrabold text-slate-900 text-xs" title="Type bill Net Amount (incl. GST) to auto-calc Buy Rate & Taxable Value" />
                           </div>
                         </div>
                       `).join('')}
@@ -6198,9 +6198,9 @@ STRICT RULES:
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="mrp" type="number" step="0.01" value="${l.mrp || ''}" placeholder="MRP" class="w-24 min-w-[84px] px-2 py-1.5 border border-purple-200 rounded-lg text-right font-semibold text-purple-900" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-24 min-w-[88px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
                               <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
-                              <td class="px-2 py-2"><div data-pur-lc="${idx}" class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.qty > 0 ? (l.total / l.qty) : (l.rate * (1 + (l.gst || 0) / 100)))}</div><div data-pur-rsp="${idx}" class="${(Number(l.gst) === 40 || isRspNotifiedHsn(l.hsn)) ? '' : 'hidden '}mt-1 px-1.5 py-0.5 rounded ${l.isRsp ? 'bg-purple-50 border border-purple-200 text-purple-900' : 'bg-amber-50 border border-amber-300 text-amber-900'} text-[10px] font-semibold leading-tight">${l.isRsp ? `RSP Tax: ${fmtINR(l.cgst + l.sgst + l.igst)}` : '⚠ Enter MRP'}</div></td>
+                              <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="landing" data-pur-lc="${idx}" type="number" step="0.01" value="${(l.qty > 0 ? (l.total / l.qty) : (l.rate * (1 + (l.gst || 0) / 100))).toFixed(2)}" placeholder="Incl. Pc" class="w-24 px-2 py-1.5 rounded-lg bg-blue-50 border border-blue-300 text-right font-bold text-blue-900 text-xs" title="Type 1-piece rate incl. GST to auto-calc Buy Rate" /><div data-pur-rsp="${idx}" class="${(Number(l.gst) === 40 || isRspNotifiedHsn(l.hsn)) ? '' : 'hidden '}mt-1 px-1.5 py-0.5 rounded ${l.isRsp ? 'bg-purple-50 border border-purple-200 text-purple-900' : 'bg-amber-50 border border-amber-300 text-amber-900'} text-[10px] font-semibold leading-tight">${l.isRsp ? `RSP Tax: ${fmtINR(l.cgst + l.sgst + l.igst)}` : '⚠ Enter MRP'}</div></td>
                               <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-24 min-w-[84px] px-2 py-1.5 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button></div></td>
-                              <td data-pur-total="${idx}" class="px-2 py-2 text-right font-bold">${fmtINR(l.total)}</td>
+                              <td class="px-2 py-2 text-right"><input data-pur-idx="${idx}" data-field="netTotal" data-pur-total="${idx}" type="number" step="0.01" value="${Number(l.total || 0).toFixed(2)}" placeholder="Net Amt" class="w-24 px-2 py-1.5 rounded-lg bg-amber-50/70 border border-amber-300 text-right font-extrabold text-slate-900 text-xs" title="Type bill Net Amount (incl. GST) to auto-calc Buy Rate & Taxable Value" /></td>
                               <td class="px-2 py-2"><button type="button" data-pur-del="${idx}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
                             </tr>
                           `).join('')}
@@ -6318,8 +6318,14 @@ STRICT RULES:
               const taxAmt = Number((calc.cgst + calc.sgst + calc.igst).toFixed(2));
               const lc = qty > 0 ? (calc.total / qty) : (rate * (1 + gst / 100));
               taxSum += calc.taxable; gstSum += taxAmt; grandSum += calc.total;
-              el.querySelectorAll(`[data-pur-lc="${i}"]`).forEach(n => { n.textContent = fmtINR(lc); });
-              el.querySelectorAll(`[data-pur-total="${i}"]`).forEach(n => { n.textContent = fmtINR(calc.total); });
+              el.querySelectorAll(`[data-pur-lc="${i}"]`).forEach(n => {
+                if (n.tagName === 'INPUT') { if (document.activeElement !== n) n.value = Number(lc || 0).toFixed(2); }
+                else n.textContent = fmtINR(lc);
+              });
+              el.querySelectorAll(`[data-pur-total="${i}"]`).forEach(n => {
+                if (n.tagName === 'INPUT') { if (document.activeElement !== n) n.value = Number(calc.total || 0).toFixed(2); }
+                else n.textContent = fmtINR(calc.total);
+              });
               const rspCand = gst === 40 || isRspNotifiedHsn(l.hsn);
               el.querySelectorAll(`[data-pur-rsp="${i}"]`).forEach(n => {
                 if (!rspCand) { n.classList.add('hidden'); return; }
@@ -6353,9 +6359,45 @@ STRICT RULES:
 
           el.querySelectorAll('[data-pur-idx]').forEach(inp => {
             const idx = Number(inp.dataset.purIdx), f = inp.dataset.field;
+            const deriveBuyRateFromInclusive = (row) => {
+              const qty = Math.max(0.0001, Number(row.qty) || 1);
+              const gst = Math.max(0, Number(row.gst) || 0);
+              const mrpV = Math.max(0, Number(row.mrp) || 0);
+              const isRsp = (gst === 40 || isRspNotifiedHsn(row.hsn)) && mrpV > 0;
+              const rspUnitTax = isRsp ? ((mrpV * gst) / (100 + gst)) : 0;
+              let newRate = row.rate || 0;
+              if (row._lastMode === 'netTotal' && Number(row._netTotal) > 0) {
+                const netT = Number(row._netTotal);
+                newRate = isRsp ? Math.max(0, (netT / qty) - rspUnitTax) : ((netT / (1 + gst / 100)) / qty);
+              } else if (row._lastMode === 'landing' && Number(row._landing) > 0) {
+                const lcV = Number(row._landing);
+                newRate = isRsp ? Math.max(0, lcV - rspUnitTax) : (lcV / (1 + gst / 100));
+              } else {
+                return;
+              }
+              row.rate = Number(newRate.toFixed(2));
+              el.querySelectorAll(`[data-pur-idx="${idx}"][data-field="rate"]`).forEach(n => {
+                if (document.activeElement !== n) n.value = row.rate;
+              });
+            };
+
             const applyChange = (val) => {
               const parsedVal = (f === 'name' || f === 'hsn' || f === 'barcode') ? val : (Number(val) || 0);
-              purchaseCart[idx][f] = parsedVal;
+              if (f === 'netTotal') {
+                purchaseCart[idx]._netTotal = parsedVal;
+                purchaseCart[idx]._lastMode = 'netTotal';
+                deriveBuyRateFromInclusive(purchaseCart[idx]);
+              } else if (f === 'landing') {
+                purchaseCart[idx]._landing = parsedVal;
+                purchaseCart[idx]._lastMode = 'landing';
+                deriveBuyRateFromInclusive(purchaseCart[idx]);
+              } else {
+                purchaseCart[idx][f] = parsedVal;
+                if (f === 'rate') purchaseCart[idx]._lastMode = 'rate';
+                else if ((f === 'gst' || f === 'qty' || f === 'mrp') && (purchaseCart[idx]._lastMode === 'netTotal' || purchaseCart[idx]._lastMode === 'landing')) {
+                  deriveBuyRateFromInclusive(purchaseCart[idx]);
+                }
+              }
               // Sync sibling mobile/desktop input with same idx & field
               el.querySelectorAll(`[data-pur-idx="${idx}"][data-field="${f}"]`).forEach(other => {
                 if (other !== inp && other.value !== String(val)) other.value = val;
