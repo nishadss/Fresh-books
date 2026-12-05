@@ -5934,22 +5934,45 @@ STRICT RULES:
       }
 
       function openInvoiceModal(inv, biz) {
+        let showMrpCol = true;
+        const resolveItemMrp = (it) => {
+          if (Number(it.mrp) > 0) return Number(it.mrp);
+          const prod = (biz.products || []).find(p => p.id === it.productId || (p.name || '').toLowerCase() === (it.name || '').toLowerCase());
+          return prod && Number(prod.mrp) > 0 ? Number(prod.mrp) : 0;
+        };
         const html = `
           <div id="invoice-preview-box" class="bg-white p-4 text-xs text-slate-800 space-y-4">
             <div class="text-center border-b border-dashed border-slate-300 pb-3">
               <div class="text-base font-extrabold text-slate-900">${escapeHtml(biz.settings.storeName)}</div>
               <div class="text-slate-600">${escapeHtml(biz.settings.address)}</div>
               <div class="text-slate-600">${biz.settings.phone ? 'Ph: ' + escapeHtml(biz.settings.phone) + ' · ' : ''}${biz.settings.gstin ? 'GSTIN: ' + escapeHtml(biz.settings.gstin) : ''}</div>
-              <div class="mt-1 flex items-center justify-center gap-2"><span class="inline-block px-2 py-0.5 rounded bg-slate-100 font-bold uppercase text-[10px]">Tax Invoice</span><button type="button" id="inv-toggle-ml-btn" class="no-print px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold hover:bg-emerald-100">Convert to മലയാളം</button></div>
+              <div class="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
+                <span class="inline-block px-2 py-0.5 rounded bg-slate-100 font-bold uppercase text-[10px]">Tax Invoice</span>
+                <button type="button" id="inv-toggle-mrp-btn" class="no-print px-2 py-0.5 rounded bg-purple-50 border border-purple-300 text-purple-800 text-[10px] font-bold hover:bg-purple-100">Print: With MRP ✓</button>
+                <button type="button" id="inv-toggle-ml-btn" class="no-print px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold hover:bg-emerald-100">Convert to മലയാളം</button>
+              </div>
             </div>
             <div class="flex justify-between"><div><strong>${escapeHtml(inv.invoiceNo)}</strong><br/>Date: ${inv.date}</div><div class="text-right"><strong>${escapeHtml(inv.customerName)}</strong><br/>Mode: ${escapeHtml(inv.paymentMode)}</div></div>
-            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item (HSN)</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)} <span class="text-slate-400">(${escapeHtml(it.hsn || '0000')})</span>${it.isRsp ? `<div class="text-[10px] text-purple-700 font-semibold">RSP on MRP ${fmtINR(it.mrp)} · Taxable ${fmtINR(it.taxable)} + Tax ${fmtINR((it.cgst||0)+(it.sgst||0)+(it.igst||0))}</div>` : ''}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%${it.isRsp ? ' (RSP)' : ''}</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
+            <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item (HSN)</th><th class="inv-mrp-col py-1.5 px-1 text-right">MRP</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => { const mVal = resolveItemMrp(it); return `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)} <span class="text-slate-400">(${escapeHtml(it.hsn || '0000')})</span></td><td class="inv-mrp-col py-1.5 px-1 text-right text-slate-600">${mVal > 0 ? fmtINR(mVal) : '-'}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`; }).join('')}</tbody></table>
             <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable Value</span><span>${fmtINR(inv.taxableTotal)}</span></div>${inv.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(inv.cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(inv.sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(inv.igstTotal)}</span></div>`}${inv.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount</span><span>-${fmtINR(inv.billDiscount)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Grand Total</span><span>${fmtINR(inv.grandTotal)}</span></div></div>
           </div>
           ${DOC_EXPORT_BAR_HTML}
         `;
         openModal(`Print / Export Sales Bill — ${inv.invoiceNo}`, html, 'max-w-lg');
         attachDocExportHandlers('invoice-preview-box', `Sales_${inv.invoiceNo.replace(/[^a-z0-9_-]+/gi, '_')}`);
+        const mrpBtn = document.getElementById('inv-toggle-mrp-btn');
+        if (mrpBtn) {
+          mrpBtn.addEventListener('click', () => {
+            showMrpCol = !showMrpCol;
+            mrpBtn.textContent = showMrpCol ? 'Print: With MRP ✓' : 'Print: Without MRP';
+            mrpBtn.className = showMrpCol
+              ? 'no-print px-2 py-0.5 rounded bg-purple-50 border border-purple-300 text-purple-800 text-[10px] font-bold hover:bg-purple-100'
+              : 'no-print px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-bold hover:bg-slate-200';
+            document.querySelectorAll('#invoice-preview-box .inv-mrp-col').forEach(c => {
+              c.style.display = showMrpCol ? '' : 'none';
+            });
+          });
+        }
         const mlBtn = document.getElementById('inv-toggle-ml-btn');
         if (mlBtn) {
           let isMl = false;
@@ -8010,52 +8033,295 @@ STRICT RULES:
       }
 
       // ================= 4B. PRODUCT MASTER (TAX, HSN, BARCODE & MULTI-PRICE) =================
+      let pmSupplierFilter = '';
+      let pmCategoryFilter = '';
+      let pmSelectedIds = new Set();
+
+      function computeRulePrice(prod, ruleType, ruleVal, rounding) {
+        const mrp = Number(prod.mrp) || Number(prod.saleRate) || 0;
+        const lc = getProductLandingCost(prod);
+        const v = Number(ruleVal) || 0;
+        let price = Number(prod.saleRate) || 0;
+        if (ruleType === 'mrp_pct_off') {
+          if (mrp <= 0) return null;
+          price = mrp * (1 - v / 100);
+        } else if (ruleType === 'mrp_rs_off') {
+          if (mrp <= 0) return null;
+          price = Math.max(0, mrp - v);
+        } else if (ruleType === 'lc_pct_add') {
+          if (lc <= 0) return null;
+          price = lc * (1 + v / 100);
+        } else if (ruleType === 'lc_rs_add') {
+          if (lc <= 0) return null;
+          price = lc + v;
+        }
+        if (rounding === '1') price = Math.round(price);
+        else if (rounding === '0.5') price = Math.round(price * 2) / 2;
+        else price = Number(price.toFixed(2));
+        return Math.max(0, Number(price.toFixed(2)));
+      }
+
+      function openCustomPriceRulesModal(targetProds, biz, onDone) {
+        if (!targetProds.length) { showToast('Select at least one product first!', 'error'); return; }
+        const sample = targetProds[0];
+        const sampleMrp = Number(sample.mrp) || 100;
+        const sampleLc = getProductLandingCost(sample) || 80;
+        openModal(`Custom Price Rules (${targetProds.length} Item${targetProds.length > 1 ? 's' : ''})`, `
+          <form id="custom-price-rule-form" class="space-y-4">
+            <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+              Applying rule to <strong>${targetProds.length} selected product(s)</strong>${targetProds.length === 1 ? ': <strong>' + escapeHtml(sample.name) + '</strong> (MRP ' + fmtINR(sampleMrp) + ' · LC ' + fmtINR(sampleLc) + ')' : ''}.
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Pricing Formula *</label>
+                <select id="cpr-type" name="ruleType" class="w-full px-3 py-2.5 text-sm font-semibold border border-slate-300 rounded-xl bg-white">
+                  <option value="mrp_pct_off">MRP − % Discount (e.g. 5% off MRP)</option>
+                  <option value="mrp_rs_off">MRP − ₹ Less (e.g. ₹2 off MRP)</option>
+                  <option value="lc_pct_add">Landing Cost (LC) + % Margin (e.g. LC + 5%)</option>
+                  <option value="lc_rs_add">Landing Cost (LC) + ₹ Margin (e.g. LC + ₹5)</option>
+                </select>
+              </div>
+              <div>
+                <label id="cpr-val-lbl" class="block text-xs font-semibold text-slate-600 mb-1">Value (% or ₹) *</label>
+                <input id="cpr-val" name="ruleVal" type="number" step="0.01" min="0" required value="5" class="w-full px-3 py-2 text-sm font-bold border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Apply Target *</label>
+                <select id="cpr-target" name="applyTarget" class="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-xl bg-white">
+                  <option value="base">Base ESP (Default Sale Price)</option>
+                  <option value="slab">Quantity Slab (Min Qty Price)</option>
+                </select>
+              </div>
+              <div id="cpr-minqty-wrap" class="hidden">
+                <label class="block text-xs font-semibold text-emerald-700 mb-1">Min Qty for Slab (e.g. 1, 2, 5, 10)</label>
+                <input id="cpr-minqty" name="minQty" type="number" step="any" min="0.01" value="1" class="w-full px-3 py-2 text-sm font-bold border border-emerald-300 rounded-xl" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Rounding</label>
+                <select id="cpr-round" name="rounding" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+                  <option value="none">Exact (2 decimals)</option>
+                  <option value="0.5">Nearest ₹0.50</option>
+                  <option value="1">Nearest ₹1.00</option>
+                </select>
+              </div>
+            </div>
+            <div id="cpr-preview" class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900"></div>
+            <div class="flex justify-end gap-2 pt-2 border-t">
+              <button type="button" id="cancel-cpr" class="px-4 py-2 border rounded-xl text-xs font-semibold">Cancel</button>
+              <button type="submit" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm">Apply Rule to ${targetProds.length} Item(s)</button>
+            </div>
+          </form>
+        `, 'max-w-lg');
+
+        const updatePreview = () => {
+          const rt = document.getElementById('cpr-type').value;
+          const rv = Number(document.getElementById('cpr-val').value) || 0;
+          const rnd = document.getElementById('cpr-round').value;
+          const tgt = document.getElementById('cpr-target').value;
+          document.getElementById('cpr-minqty-wrap').classList.toggle('hidden', tgt !== 'slab');
+          const res = computeRulePrice({ mrp: sampleMrp, landingCost: sampleLc, saleRate: sample.saleRate }, rt, rv, rnd);
+          document.getElementById('cpr-preview').innerHTML = `Live Preview (on MRP ${fmtINR(sampleMrp)} / LC ${fmtINR(sampleLc)}): <span class="text-sm text-emerald-700">${res !== null ? fmtINR(res) : 'Needs MRP/LC'}</span>`;
+        };
+        ['cpr-type', 'cpr-val', 'cpr-round', 'cpr-target'].forEach(id => {
+          const n = document.getElementById(id);
+          if (n) n.addEventListener('input', updatePreview);
+          if (n) n.addEventListener('change', updatePreview);
+        });
+        updatePreview();
+
+        document.getElementById('cancel-cpr').addEventListener('click', closeModal);
+        document.getElementById('custom-price-rule-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const rt = fd.get('ruleType'), rv = Number(fd.get('ruleVal')) || 0, tgt = fd.get('applyTarget'), rnd = fd.get('rounding');
+          const minQ = Math.max(0.01, Number(fd.get('minQty')) || 1);
+          let updated = 0;
+          targetProds.forEach(p => {
+            const newPrice = computeRulePrice(p, rt, rv, rnd);
+            if (newPrice === null || newPrice <= 0) return;
+            if (tgt === 'base') {
+              p.saleRate = newPrice;
+              p.priceRule = { type: rt, val: rv, rounding: rnd };
+              if (Array.isArray(p.batches)) {
+                p.batches.forEach(b => {
+                  const bp = computeRulePrice({ mrp: b.mrp || p.mrp, landingCost: b.landingCost || getProductLandingCost(p), saleRate: b.saleRate }, rt, rv, rnd);
+                  if (bp && bp > 0) b.saleRate = bp;
+                });
+              }
+            } else {
+              if (!Array.isArray(p.priceTiers)) p.priceTiers = [];
+              const ex = p.priceTiers.find(t => Number(t.minQty) === minQ);
+              if (ex) ex.price = newPrice;
+              else p.priceTiers.push({ minQty: minQ, price: newPrice });
+              p.priceTiers.sort((a, b) => Number(a.minQty) - Number(b.minQty));
+              if (Array.isArray(p.batches)) {
+                p.batches.forEach(b => {
+                  if (!Array.isArray(b.priceTiers)) b.priceTiers = [];
+                  const bp = computeRulePrice({ mrp: b.mrp || p.mrp, landingCost: b.landingCost || getProductLandingCost(p), saleRate: b.saleRate }, rt, rv, rnd);
+                  if (bp && bp > 0) {
+                    const bex = b.priceTiers.find(t => Number(t.minQty) === minQ);
+                    if (bex) bex.price = bp;
+                    else b.priceTiers.push({ minQty: minQ, price: bp });
+                    b.priceTiers.sort((a, b2) => Number(a.minQty) - Number(b2.minQty));
+                  }
+                });
+              }
+            }
+            updated++;
+          });
+          savePlatform(biz.id);
+          closeModal();
+          showToast(`Applied custom price rule to ${updated} item(s)!`, 'success');
+          if (onDone) onDone();
+        });
+      }
+
       function renderProductMaster(el, biz) {
         const q = pmSearch.trim().toLowerCase();
-        const list = (biz.products || []).filter(p => !q || p.name.toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q) || (p.hsn || '').includes(q));
+        const prodSuppliersMap = {};
+        (biz.purchases || []).forEach(pur => {
+          const sn = (pur.supplierName || '').trim();
+          if (!sn) return;
+          (pur.items || []).forEach(it => {
+            const k = (it.name || '').trim().toLowerCase();
+            if (!k) return;
+            if (!prodSuppliersMap[k]) prodSuppliersMap[k] = new Set();
+            prodSuppliersMap[k].add(sn);
+          });
+        });
+        const allSuppliers = Array.from(new Set([
+          ...(biz.products || []).map(p => (p.lastSupplier || '').trim()).filter(Boolean),
+          ...(biz.purchases || []).map(p => (p.supplierName || '').trim()).filter(Boolean)
+        ])).sort();
+        const allCategories = Array.from(new Set([
+          ...(biz.products || []).map(p => (p.category || 'Supermarket').trim()).filter(Boolean),
+          ...DEFAULT_CATEGORIES
+        ])).sort();
+
+        const list = (biz.products || []).filter(p => {
+          if (q && !(p.name.toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q) || (p.hsn || '').includes(q))) return false;
+          if (pmCategoryFilter && (p.category || 'Supermarket').trim() !== pmCategoryFilter) return false;
+          if (pmSupplierFilter) {
+            const directSup = (p.lastSupplier || '').trim() === pmSupplierFilter;
+            const histSups = prodSuppliersMap[(p.name || '').trim().toLowerCase()];
+            if (!directSup && !(histSups && histSups.has(pmSupplierFilter))) return false;
+          }
+          return true;
+        });
+
+        const selectedInList = list.filter(p => pmSelectedIds.has(p.id));
+        const allFilteredSelected = list.length > 0 && selectedInList.length === list.length;
+
         el.innerHTML = `
           <div class="space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <input id="pm-search-inp" type="text" value="${escapeHtml(pmSearch)}" placeholder="Search by product name, barcode, or HSN..." class="flex-1 min-w-[220px] max-w-md px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl" />
-              <button id="pm-add-new-btn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm"><i data-lucide="plus" class="w-4 h-4"></i> Add Product to Master</button>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-3">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <input id="pm-search-inp" type="text" value="${escapeHtml(pmSearch)}" placeholder="Search product, barcode, HSN..." class="flex-1 min-w-[200px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl" />
+                <select id="pm-sup-filter" class="px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl">
+                  <option value="">All Suppliers (${allSuppliers.length})</option>
+                  ${allSuppliers.map(s => `<option value="${escapeHtml(s)}" ${pmSupplierFilter === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
+                </select>
+                <select id="pm-cat-filter" class="px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl">
+                  <option value="">All Categories</option>
+                  ${allCategories.map(c => `<option value="${escapeHtml(c)}" ${pmCategoryFilter === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                </select>
+                ${(pmSupplierFilter || pmCategoryFilter || pmSearch) ? `<button id="pm-reset-filters-btn" type="button" class="px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100">Reset</button>` : ''}
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div class="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                  <span>Showing <strong>${list.length}</strong> of ${(biz.products || []).length} items</span>
+                  ${selectedInList.length ? `<span class="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-bold">${selectedInList.length} selected</span>` : ''}
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button id="pm-bulk-rules-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-sm">
+                    <i data-lucide="percent" class="w-3.5 h-3.5"></i>
+                    <span>${selectedInList.length ? `Price Rules (${selectedInList.length} Ticked)` : `Price Rules (All ${list.length} Shown)`}</span>
+                  </button>
+                  <button id="pm-add-new-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm"><i data-lucide="plus" class="w-4 h-4"></i> Add Product</button>
+                </div>
+              </div>
             </div>
+
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               ${list.length ? `
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs sm:text-sm">
-                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Product Name</th><th class="px-3 py-3">Barcode</th><th class="px-3 py-3">HSN</th><th class="px-3 py-3 text-right">GST%</th><th class="px-3 py-3 text-right">ESP (Sale)</th><th class="px-3 py-3 text-center">Price Slabs</th><th class="px-3 py-3 text-right">Stock</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+                      <tr>
+                        <th class="px-3 py-3 w-8 text-center"><input id="pm-select-all" type="checkbox" ${allFilteredSelected ? 'checked' : ''} class="w-4 h-4 accent-purple-600 rounded" title="Select all filtered items" /></th>
+                        <th class="px-3 py-3">Product / Supplier / Cat</th>
+                        <th class="px-3 py-3">HSN · GST</th>
+                        <th class="px-3 py-3 text-right">MRP / LC</th>
+                        <th class="px-3 py-3 text-right">ESP (Sale)</th>
+                        <th class="px-3 py-3 text-center">Slabs &amp; Rules</th>
+                        <th class="px-3 py-3 text-right">Stock</th>
+                        <th class="px-3 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
                     <tbody class="divide-y divide-slate-100">
                       ${list.map(p => `
-                        <tr class="hover:bg-slate-50/70">
-                          <td class="px-4 py-3 font-bold text-slate-900">${escapeHtml(p.name)}</td>
-                          <td class="px-3 py-3"><div class="flex flex-wrap gap-1">${getProductBarcodes(p).length ? getProductBarcodes(p).map(bc => `<span class="px-1.5 py-0.5 rounded bg-slate-100 border font-mono text-[10px] text-slate-700">${escapeHtml(bc)}</span>`).join('') : '<span class="text-xs text-slate-400">-</span>'}</div></td>
-                          <td class="px-3 py-3 font-mono text-xs">${escapeHtml(p.hsn || '0000')}</td>
-                          <td class="px-3 py-3 text-right"><span class="px-2 py-0.5 rounded bg-slate-100 font-bold text-xs">${p.gst}%</span></td>
-                          <td class="px-3 py-3 text-right font-bold text-emerald-700">${fmtINR(p.saleRate)}</td>
-                          <td class="px-3 py-3 text-center"><button data-pm-tier="${p.id}" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">${(p.priceTiers && p.priceTiers.length) ? p.priceTiers.length + ' Slabs' : '+ Add Slabs'}</button></td>
+                        <tr class="hover:bg-slate-50/70 ${pmSelectedIds.has(p.id) ? 'bg-purple-50/40' : ''}">
+                          <td class="px-3 py-3 text-center"><input type="checkbox" data-pm-chk="${p.id}" ${pmSelectedIds.has(p.id) ? 'checked' : ''} class="w-4 h-4 accent-purple-600 rounded" /></td>
+                          <td class="px-3 py-3">
+                            <div class="font-bold text-slate-900">${escapeHtml(p.name)}</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-1.5">
+                              <span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">${escapeHtml(p.category || 'Supermarket')}</span>
+                              ${p.lastSupplier ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">${escapeHtml(p.lastSupplier)}</span>` : ''}
+                              ${getProductBarcodes(p).slice(0, 1).map(bc => `<span class="font-mono text-slate-400">${escapeHtml(bc)}</span>`).join('')}
+                            </div>
+                          </td>
+                          <td class="px-3 py-3 font-mono text-xs">${escapeHtml(p.hsn || '0000')} · <span class="px-1.5 py-0.5 rounded bg-slate-100 font-bold">${p.gst}%</span></td>
+                          <td class="px-3 py-3 text-right text-xs">
+                            <div class="font-semibold text-purple-800">MRP ${fmtINR(p.mrp || 0)}</div>
+                            <div class="text-[10px] text-slate-500">LC ${fmtINR(getProductLandingCost(p))}</div>
+                          </td>
+                          <td class="px-3 py-3 text-right font-extrabold text-emerald-700">${fmtINR(p.saleRate)}</td>
+                          <td class="px-3 py-3 text-center whitespace-nowrap space-x-1">
+                            <button data-pm-tier="${p.id}" class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">${(p.priceTiers && p.priceTiers.length) ? p.priceTiers.length + ' Slabs' : '+ Slabs'}</button>
+                            <button data-pm-rule="${p.id}" class="px-2 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-bold" title="Apply MRP/LC % or ₹ Price Rule">Rule</button>
+                          </td>
                           <td class="px-3 py-3 text-right font-bold">${p.stock}</td>
-                          <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                            <button data-pm-edit="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit Tax / HSN / Barcode</button>
+                          <td class="px-3 py-3 text-right whitespace-nowrap">
+                            <button data-pm-edit="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button>
                           </td>
                         </tr>
                       `).join('')}
                     </tbody>
                   </table>
                 </div>
-              ` : `<div class="p-10 text-center text-sm text-slate-500">No products in Product Master yet. Add one above or via Purchase/Stock Entry.</div>`}
+              ` : `<div class="p-10 text-center text-sm text-slate-500">No matching products found.</div>`}
             </div>
           </div>
         `;
         const sInp = document.getElementById('pm-search-inp');
         sInp.addEventListener('input', e => { pmSearch = e.target.value; const pos = e.target.selectionStart; renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); const n = document.getElementById('pm-search-inp'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
+        document.getElementById('pm-sup-filter').addEventListener('change', e => { pmSupplierFilter = e.target.value; renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
+        document.getElementById('pm-cat-filter').addEventListener('change', e => { pmCategoryFilter = e.target.value; renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
+        const rstBtn = document.getElementById('pm-reset-filters-btn');
+        if (rstBtn) rstBtn.addEventListener('click', () => { pmSearch = ''; pmSupplierFilter = ''; pmCategoryFilter = ''; pmSelectedIds.clear(); renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
+
+        const selAll = document.getElementById('pm-select-all');
+        if (selAll) selAll.addEventListener('change', e => {
+          list.forEach(p => { if (e.target.checked) pmSelectedIds.add(p.id); else pmSelectedIds.delete(p.id); });
+          renderProductMaster(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        el.querySelectorAll('[data-pm-chk]').forEach(chk => chk.addEventListener('change', e => {
+          if (e.target.checked) pmSelectedIds.add(chk.dataset.pmChk); else pmSelectedIds.delete(chk.dataset.pmChk);
+          renderProductMaster(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+
+        document.getElementById('pm-bulk-rules-btn').addEventListener('click', () => {
+          const targets = selectedInList.length ? selectedInList : list;
+          openCustomPriceRulesModal(targets, biz, () => { renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
+        });
 
         const openPmModal = (prod) => {
-          const p = prod || { name: '', barcode: '', hsn: '', gst: 5, purchaseRate: 0, saleRate: 0, mrp: 0, stock: 0, category: 'Supermarket' };
+          const p = prod || { name: '', barcode: '', hsn: '', gst: 5, purchaseRate: 0, saleRate: 0, mrp: 0, stock: 0, category: 'Supermarket', lastSupplier: '' };
           openModal(prod ? 'Edit Product Master (Tax / HSN / Barcode)' : 'Add New Product Master', `
             <form id="pm-form" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Product Name *</label><input name="name" required value="${escapeHtml(p.name)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Barcode(s) — Multiple Barcodes Supported (Comma-separated or use +)</label><div class="flex gap-1.5"><input id="pm-bc-field" name="barcode" value="${escapeHtml(p.barcode || '')}" placeholder="e.g., 890101, 890102, 890103" class="flex-1 px-3 py-2 text-sm font-mono border rounded-lg" /><button type="button" id="pm-add-bc-comma" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border text-xs font-bold" title="Add another barcode">+ Add</button></div></div>
+                <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Barcode(s) — Multiple Barcodes Supported</label><div class="flex gap-1.5"><input id="pm-bc-field" name="barcode" value="${escapeHtml(p.barcode || '')}" placeholder="e.g., 890101, 890102" class="flex-1 px-3 py-2 text-sm font-mono border rounded-lg" /><button type="button" id="pm-add-bc-comma" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border text-xs font-bold">+ Add</button></div></div>
                 <div><label class="block text-xs font-semibold mb-1">HSN Code</label><input name="hsn" value="${escapeHtml(p.hsn || '')}" class="w-full px-3 py-2 text-sm font-mono border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">GST Tax Slab (%)</label><select name="gst" class="w-full px-3 py-2 text-sm border rounded-lg bg-white">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${p.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></div>
                 <div><label class="block text-xs font-semibold mb-1">Purchase Rate (₹)</label><input name="purchaseRate" type="number" step="0.01" value="${p.purchaseRate}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
@@ -8063,7 +8329,8 @@ STRICT RULES:
                 <div><label class="block text-xs font-semibold mb-1">MRP (₹)</label><input name="mrp" type="number" step="0.01" value="${p.mrp}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Stock Qty</label><input name="stock" type="number" step="any" value="${p.stock}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold text-rose-700 mb-1">Minimum Stock Alert Qty</label><input name="minStock" type="number" step="any" min="0" value="${p.minStock || 0}" placeholder="0 = Off" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
-                <div><label class="block text-xs font-semibold text-blue-800 mb-1">Category</label><input name="category" list="pm-cat-datalist" value="${escapeHtml(p.category || 'Supermarket')}" class="w-full px-3 py-2 text-sm border border-blue-200 rounded-lg" /><datalist id="pm-cat-datalist">${DEFAULT_CATEGORIES.map(c => `<option value="${c}"></option>`).join('')}</datalist></div>
+                <div><label class="block text-xs font-semibold text-blue-800 mb-1">Category</label><input name="category" list="pm-cat-datalist" value="${escapeHtml(p.category || 'Supermarket')}" class="w-full px-3 py-2 text-sm border border-blue-200 rounded-lg" /><datalist id="pm-cat-datalist">${allCategories.map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}</datalist></div>
+                <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Name (Optional)</label><input name="lastSupplier" list="pm-sup-datalist" value="${escapeHtml(p.lastSupplier || '')}" placeholder="Supplier name for filtering" class="w-full px-3 py-2 text-sm border rounded-lg" /><datalist id="pm-sup-datalist">${allSuppliers.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}</datalist></div>
               </div>
               <div class="flex justify-end gap-2 pt-3 border-t"><button type="button" id="cancel-pm" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold">Save Product</button></div>
             </form>
@@ -8080,12 +8347,15 @@ STRICT RULES:
           document.getElementById('pm-form').addEventListener('submit', e => {
             e.preventDefault(); const fd = new FormData(e.target);
             const pr = Number(fd.get('purchaseRate')) || 0, g = Number(fd.get('gst')) || 0, sr = Number(fd.get('saleRate')) || 0;
-            const lc = Number((pr * (1 + g / 100)).toFixed(2));
+            const mrpV = Number(fd.get('mrp')) || sr;
+            const hsnV = (fd.get('hsn') || '').trim() || '0000';
+            const isRspP = (g === 40 || isRspNotifiedHsn(hsnV)) && mrpV > 0;
+            const lc = isRspP ? Number((pr + (mrpV * g) / (100 + g)).toFixed(2)) : Number((pr * (1 + g / 100)).toFixed(2));
             if (prod) {
-              prod.name = fd.get('name').trim(); prod.mlName = (fd.get('mlName') || '').trim(); prod.barcode = (fd.get('barcode') || '').trim(); prod.hsn = (fd.get('hsn') || '').trim() || '0000';
-              prod.gst = g; prod.purchaseRate = pr; prod.landingCost = lc; prod.saleRate = sr; prod.mrp = Number(fd.get('mrp')) || sr; prod.stock = Number(fd.get('stock')) || 0; prod.minStock = Math.max(0, Number(fd.get('minStock')) || 0); prod.reorder = prod.minStock; prod.category = (fd.get('category') || '').trim() || 'Supermarket';
+              prod.name = fd.get('name').trim(); prod.barcode = (fd.get('barcode') || '').trim(); prod.hsn = hsnV;
+              prod.gst = g; prod.purchaseRate = pr; prod.landingCost = lc; prod.saleRate = sr; prod.mrp = mrpV; prod.stock = Number(fd.get('stock')) || 0; prod.minStock = Math.max(0, Number(fd.get('minStock')) || 0); prod.reorder = prod.minStock; prod.category = (fd.get('category') || '').trim() || 'Supermarket'; prod.lastSupplier = (fd.get('lastSupplier') || '').trim();
             } else {
-              biz.products.push({ id: 'p_' + Date.now(), sku: '890' + Math.floor(100 + Math.random() * 900), barcode: (fd.get('barcode') || '').trim(), name: fd.get('name').trim(), category: 'Supermarket', hsn: (fd.get('hsn') || '').trim() || '0000', gst: g, purchaseRate: pr, landingCost: lc, saleRate: sr, mrp: Number(fd.get('mrp')) || sr, stock: Number(fd.get('stock')) || 0, reorder: 5, priceTiers: [] , minStock: Math.max(0, Number(fd.get('minStock')) || 0) });
+              biz.products.push({ id: 'p_' + Date.now(), sku: '890' + Math.floor(100 + Math.random() * 900), barcode: (fd.get('barcode') || '').trim(), name: fd.get('name').trim(), category: (fd.get('category') || '').trim() || 'Supermarket', lastSupplier: (fd.get('lastSupplier') || '').trim(), hsn: hsnV, gst: g, purchaseRate: pr, landingCost: lc, saleRate: sr, mrp: mrpV, stock: Number(fd.get('stock')) || 0, reorder: 5, priceTiers: [], minStock: Math.max(0, Number(fd.get('minStock')) || 0) });
             }
             savePlatform(biz.id); closeModal(); showToast('Product Master saved!'); renderRoot();
           });
@@ -8098,6 +8368,10 @@ STRICT RULES:
         el.querySelectorAll('[data-pm-tier]').forEach(btn => btn.addEventListener('click', () => {
           const p = biz.products.find(x => x.id === btn.dataset.pmTier); if (!p) return;
           openMultiPriceModal(p, (tiers) => { p.priceTiers = tiers; savePlatform(biz.id); renderRoot(); });
+        }));
+        el.querySelectorAll('[data-pm-rule]').forEach(btn => btn.addEventListener('click', () => {
+          const p = biz.products.find(x => x.id === btn.dataset.pmRule); if (!p) return;
+          openCustomPriceRulesModal([p], biz, () => { renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
         }));
       }
 
@@ -8892,8 +9166,17 @@ STRICT RULES:
           }));
           return Object.values(map).sort((a, b) => a.hsn.localeCompare(b.hsn) || (a.rate - b.rate));
         };
+        const b2bHsnRows = aggHsn(b2bSales);
+        const b2cHsnRows = aggHsn([...b2clSales, ...b2csSales]);
         const outHsnRows = aggHsn(sales);
         const inHsnRows = aggHsn(purs);
+        if (!gf.hsnView) gf.hsnView = 'b2b';
+        const activeHsnRows = gf.hsnView === 'b2b' ? b2bHsnRows : (gf.hsnView === 'b2c' ? b2cHsnRows : outHsnRows);
+        const activeHsnTitle = gf.hsnView === 'b2b'
+          ? `B2B HSN Summary — GSTR-1 Table 12A (${b2bSales.length} B2B Invoices)`
+          : (gf.hsnView === 'b2c'
+            ? `B2C HSN Summary — GSTR-1 Table 12B (${b2clSales.length + b2csSales.length} B2C Invoices)`
+            : `Combined Outward HSN Summary (${sales.length} Total Invoices)`);
 
         const docFrom = sales.length ? sales[0].invoiceNo : '—';
         const docTo = sales.length ? sales[sales.length - 1].invoiceNo : '—';
@@ -8972,11 +9255,16 @@ STRICT RULES:
             ` : gf.tab === 'hsn' ? `
               <!-- Dedicated HSN-Wise Summary Tab (Portal Upload Ready — Outward Table 12 & Inward!) -->
               <div class="space-y-5">
-                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 class="text-sm sm:text-base font-extrabold text-slate-900">HSN-Wise Summary of Outward Supplies (GSTR-1 Table 12 — Portal Upload)</h3>
-                      <p class="text-xs text-slate-500">Grouped by HSN/SAC, UQC, and Tax Rate (including 40% RSP-based tobacco items). Click Portal JSON or Excel/CSV above to upload to GST Portal.</p>
+                      <h3 class="text-sm sm:text-base font-extrabold text-slate-900">${escapeHtml(activeHsnTitle)}</h3>
+                      <p class="text-xs text-slate-500">As per latest GSTN Table 12 rules, B2B (Table 12A) and B2C (Table 12B) HSN summaries are separated for direct GST Portal upload.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <button type="button" data-hsn-view="b2b" class="px-3 py-1.5 rounded-xl text-xs font-bold ${gf.hsnView === 'b2b' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">B2B HSN (12A) · ${b2bHsnRows.length}</button>
+                      <button type="button" data-hsn-view="b2c" class="px-3 py-1.5 rounded-xl text-xs font-bold ${gf.hsnView === 'b2c' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">B2C HSN (12B) · ${b2cHsnRows.length}</button>
+                      <button type="button" data-hsn-view="all" class="px-3 py-1.5 rounded-xl text-xs font-bold ${gf.hsnView === 'all' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Combined · ${outHsnRows.length}</button>
                     </div>
                   </div>
                   <div class="overflow-x-auto">
@@ -8985,7 +9273,7 @@ STRICT RULES:
                         <tr><th class="px-3 py-2">HSN/SAC</th><th class="px-3 py-2">Description</th><th class="px-3 py-2">UQC</th><th class="px-3 py-2 text-center">Rate %</th><th class="px-3 py-2 text-center">Total Qty</th><th class="px-3 py-2 text-right">Total Value</th><th class="px-3 py-2 text-right">Taxable Value</th><th class="px-3 py-2 text-right">IGST</th><th class="px-3 py-2 text-right">CGST</th><th class="px-3 py-2 text-right">SGST</th></tr>
                       </thead>
                       <tbody class="divide-y divide-slate-100">
-                        ${outHsnRows.length ? outHsnRows.map(h => `<tr><td class="px-3 py-2 font-mono font-bold">${escapeHtml(h.hsn)}${h.isRsp ? ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px]">RSP</span>' : ''}</td><td class="px-3 py-2 text-xs truncate max-w-[160px]">${escapeHtml(h.desc)}</td><td class="px-3 py-2 text-xs font-mono">${h.uqc}</td><td class="px-3 py-2 text-center font-bold">${h.rate}%</td><td class="px-3 py-2 text-center font-semibold">${h.qty}</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(h.totalVal)}</td><td class="px-3 py-2 text-right">${fmtINR(h.taxable)}</td><td class="px-3 py-2 text-right">${fmtINR(h.igst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.cgst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.sgst)}</td></tr>`).join('') : `<tr><td colspan="10" class="p-6 text-center text-xs text-slate-400">No outward sales HSN data in ${escapeHtml(rng.label)}.</td></tr>`}
+                        ${activeHsnRows.length ? activeHsnRows.map(h => `<tr><td class="px-3 py-2 font-mono font-bold">${escapeHtml(h.hsn)}${h.isRsp ? ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px]">RSP</span>' : ''}</td><td class="px-3 py-2 text-xs truncate max-w-[160px]">${escapeHtml(h.desc)}</td><td class="px-3 py-2 text-xs font-mono">${h.uqc}</td><td class="px-3 py-2 text-center font-bold">${h.rate}%</td><td class="px-3 py-2 text-center font-semibold">${h.qty}</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(h.totalVal)}</td><td class="px-3 py-2 text-right">${fmtINR(h.taxable)}</td><td class="px-3 py-2 text-right">${fmtINR(h.igst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.cgst)}</td><td class="px-3 py-2 text-right">${fmtINR(h.sgst)}</td></tr>`).join('') : `<tr><td colspan="10" class="p-6 text-center text-xs text-slate-400">No ${gf.hsnView.toUpperCase()} sales HSN data in ${escapeHtml(rng.label)}.</td></tr>`}
                       </tbody>
                     </table>
                   </div>
@@ -9125,6 +9413,8 @@ STRICT RULES:
           } catch (err) { showToast('Invalid GSTR-2B JSON file', 'error'); }
         });
 
+        el.querySelectorAll('[data-hsn-view]').forEach(b => b.addEventListener('click', () => { gf.hsnView = b.dataset.hsnView; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); }));
+
         // Official GST Portal JSON Export
         document.getElementById('gf-json-btn').addEventListener('click', () => {
           const payload = {
@@ -9133,7 +9423,10 @@ STRICT RULES:
             period: rng.label,
             b2b: b2bSales.map(s => ({ ctin: (s.customerGstin || s.customerPhone || '').toUpperCase(), inv: [{ inum: s.invoiceNo, idt: s.date, val: s.grandTotal, txval: s.taxableTotal, camt: s.cgstTotal, samt: s.sgstTotal, iamt: s.igstTotal }] })),
             b2cs: [{ typ: 'OE', txval: b2csSales.reduce((a, b) => a + (Number(b.taxableTotal) || 0), 0), camt: b2csSales.reduce((a, b) => a + (Number(b.cgstTotal) || 0), 0), samt: b2csSales.reduce((a, b) => a + (Number(b.sgstTotal) || 0), 0), iamt: b2csSales.reduce((a, b) => a + (Number(b.igstTotal) || 0), 0) }],
-            hsn: { data: outHsnRows.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.desc, uqc: h.uqc, qty: h.qty, rt: h.rate, txval: Number(h.taxable.toFixed(2)), iamt: Number(h.igst.toFixed(2)), camt: Number(h.cgst.toFixed(2)), samt: Number(h.sgst.toFixed(2)), val: Number(h.totalVal.toFixed(2)) })) },
+            hsn: {
+              hsn_b2b: b2bHsnRows.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.desc, uqc: h.uqc, qty: h.qty, rt: h.rate, txval: Number(h.taxable.toFixed(2)), iamt: Number(h.igst.toFixed(2)), camt: Number(h.cgst.toFixed(2)), samt: Number(h.sgst.toFixed(2)), val: Number(h.totalVal.toFixed(2)) })),
+              hsn_b2c: b2cHsnRows.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.desc, uqc: h.uqc, qty: h.qty, rt: h.rate, txval: Number(h.taxable.toFixed(2)), iamt: Number(h.igst.toFixed(2)), camt: Number(h.cgst.toFixed(2)), samt: Number(h.sgst.toFixed(2)), val: Number(h.totalVal.toFixed(2)) }))
+            },
             gstr3b: { outTaxable, outCgst, outSgst, outIgst, inTaxable, inCgst, inSgst, inIgst, netPayable: (outCgst + outSgst + outIgst) - (inCgst + inSgst + inIgst) }
           };
           downloadJSON(`GST_${gf.tab.toUpperCase()}_${rng.from || 'all'}.json`, payload);
@@ -9143,7 +9436,7 @@ STRICT RULES:
         // Excel / CSV / PDF / Print Export
         document.getElementById('gf-export-btn').addEventListener('click', () => {
           if (gf.tab === 'hsn') {
-            openMultiExportModal(`HSN Summary (${rng.label})`, ['HSN/SAC', 'Description', 'UQC', 'Rate %', 'Qty', 'Total Value', 'Taxable Value', 'IGST', 'CGST', 'SGST'], outHsnRows.map(h => [h.hsn, h.desc, h.uqc, h.rate, h.qty, h.totalVal.toFixed(2), h.taxable.toFixed(2), h.igst.toFixed(2), h.cgst.toFixed(2), h.sgst.toFixed(2)]), `HSN-Summary-${rng.from || 'all'}`);
+            openMultiExportModal(`${activeHsnTitle} (${rng.label})`, ['HSN/SAC', 'Description', 'UQC', 'Rate %', 'Qty', 'Total Value', 'Taxable Value', 'IGST', 'CGST', 'SGST'], activeHsnRows.map(h => [h.hsn, h.desc, h.uqc, h.rate, h.qty, h.totalVal.toFixed(2), h.taxable.toFixed(2), h.igst.toFixed(2), h.cgst.toFixed(2), h.sgst.toFixed(2)]), `HSN-${gf.hsnView.toUpperCase()}-${rng.from || 'all'}`);
           } else if (gf.tab === 'gstr3b' || gf.tab === 'gstr9') {
             openMultiExportModal(`${gf.tab.toUpperCase()} Summary (${rng.label})`, ['Section', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total Tax'], [
               ['Outward Taxable Supplies', (outTaxable - nilExemptOut).toFixed(2), outCgst.toFixed(2), outSgst.toFixed(2), outIgst.toFixed(2), (outCgst+outSgst+outIgst).toFixed(2)],
