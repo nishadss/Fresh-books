@@ -1144,13 +1144,17 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         if (syncPollTimer) clearInterval(syncPollTimer);
         if (!isCloudEnabled()) return;
         syncPollTimer = setInterval(async () => {
-          // Only auto-refresh when user is not typing inside an input/textarea
+          // Never interrupt active Purchase Entry or Sales POS drafts (e.g., while answering a phone call!)
           const activeTag = document.activeElement ? document.activeElement.tagName : '';
           if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
           if (!document.getElementById('modal-root').classList.contains('hidden')) return;
           const ok = await pullPlatformFromCloud(true);
-          if (ok && platform.session) renderRoot();
-        }, 12000);
+          if (!ok || !platform.session) return;
+          const hasActivePur = currentView === 'purchase' && purchaseForm.subTab === 'entry' && (purchaseForm.supplierName || purchaseForm.billNo || (purchaseCart || []).some(x => x.name && x.name.trim()));
+          const hasActivePos = currentView === 'sales' && posForm.subTab === 'pos' && (posCart || []).some(x => x.name && x.name.trim());
+          if (hasActivePur || hasActivePos) return;
+          renderRoot();
+        }, 30000);
       }
 
       let platform = loadPlatform();
@@ -1180,6 +1184,85 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         date: todayISO(0), taxType: 'INTRA', paymentStatus: 'Bank / UPI',
         subTab: 'entry', scanStatus: '', scanNeedsReview: false, uploadedImagePreview: '', pasteText: ''
       };
+
+      const PUR_DRAFT_KEY = 'freshbooks_purchase_draft_v1';
+      const POS_DRAFT_KEY = 'freshbooks_pos_draft_v1';
+      const LAST_VIEW_KEY = 'freshbooks_last_view_v1';
+
+      function savePurchaseDraft() {
+        try {
+          const hasData = (purchaseForm.supplierName || '').trim() || (purchaseForm.billNo || '').trim() || (purchaseCart || []).some(x => (x.name || '').trim() || Number(x.rate) > 0 || Number(x.esp) > 0);
+          if (!hasData) { localStorage.removeItem(PUR_DRAFT_KEY); return; }
+          const lightForm = {
+            editingId: purchaseForm.editingId || null,
+            supplierName: purchaseForm.supplierName || '',
+            supplierGstin: purchaseForm.supplierGstin || '',
+            supplierAddress: purchaseForm.supplierAddress || '',
+            billNo: purchaseForm.billNo || '',
+            date: purchaseForm.date || todayISO(0),
+            taxType: purchaseForm.taxType || 'INTRA',
+            paymentStatus: purchaseForm.paymentStatus || 'Bank / UPI',
+            subTab: purchaseForm.subTab || 'entry',
+            scanStatus: purchaseForm.scanStatus || '',
+            pasteText: (purchaseForm.pasteText || '').slice(0, 20000)
+          };
+          localStorage.setItem(PUR_DRAFT_KEY, JSON.stringify({ form: lightForm, cart: purchaseCart, ts: Date.now() }));
+        } catch (e) {}
+      }
+
+      function clearPurchaseDraft() {
+        try { localStorage.removeItem(PUR_DRAFT_KEY); } catch (e) {}
+      }
+
+      function savePosDraft() {
+        try {
+          const hasData = (posCart || []).some(x => (x.name || '').trim() && Number(x.rate) > 0);
+          if (!hasData) { localStorage.removeItem(POS_DRAFT_KEY); return; }
+          localStorage.setItem(POS_DRAFT_KEY, JSON.stringify({ form: posForm, cart: posCart, ts: Date.now() }));
+        } catch (e) {}
+      }
+
+      function clearPosDraft() {
+        try { localStorage.removeItem(POS_DRAFT_KEY); } catch (e) {}
+      }
+
+      // Auto-restore unsaved Purchase / Sales drafts & last active view if a phone call reloaded the browser tab!
+      (function restoreLiveDrafts() {
+        try {
+          const rawPur = localStorage.getItem(PUR_DRAFT_KEY);
+          if (rawPur) {
+            const d = JSON.parse(rawPur);
+            if (d && Array.isArray(d.cart) && d.cart.length && (Date.now() - (d.ts || 0)) < 24 * 3600 * 1000) {
+              Object.assign(purchaseForm, d.form || {});
+              purchaseCart = d.cart;
+            }
+          }
+          const rawPos = localStorage.getItem(POS_DRAFT_KEY);
+          if (rawPos) {
+            const d = JSON.parse(rawPos);
+            if (d && Array.isArray(d.cart) && d.cart.length && (Date.now() - (d.ts || 0)) < 24 * 3600 * 1000) {
+              Object.assign(posForm, d.form || {});
+              posCart = d.cart;
+            }
+          }
+          const lv = localStorage.getItem(LAST_VIEW_KEY);
+          if (lv && platform.session) currentView = lv;
+        } catch (e) {}
+      })();
+
+      // Save drafts immediately when a phone call arrives or app goes to background!
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          savePurchaseDraft();
+          savePosDraft();
+          try { if (platform.session && currentView) localStorage.setItem(LAST_VIEW_KEY, currentView); } catch (e) {}
+        }
+      });
+      window.addEventListener('pagehide', () => {
+        savePurchaseDraft();
+        savePosDraft();
+        try { if (platform.session && currentView) localStorage.setItem(LAST_VIEW_KEY, currentView); } catch (e) {}
+      });
       let accountsFilter = { book: 'ALL', search: '', viewTab: 'ledger', formType: 'Payment', selectedParty: '', prefillAmount: '' };
       let inventorySearch = '';
       let reportTab = 'sales';
@@ -5058,6 +5141,7 @@ STRICT RULES:
       }
 
       function renderSales(el, biz, focusTarget = null) {
+        savePosDraft();
         if (posForm.subTab === 'pos' && posCart.length === 0) {
           posCart.push(createBlankPosRow());
         }
@@ -5884,6 +5968,7 @@ STRICT RULES:
 
       // ================= 3. PURCHASE ENTRY =================
       function renderPurchase(el, biz, focusTarget = null) {
+        savePurchaseDraft();
         if (purchaseForm.subTab === 'entry' && purchaseCart.length === 0) {
           purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, mrp: 0, rate: 0, gst: 5, esp: 0, priceTiers: [] });
         }
@@ -6201,6 +6286,7 @@ STRICT RULES:
             if (tEl) tEl.textContent = fmtINR(taxSum);
             if (gEl) gEl.textContent = fmtINR(gstSum);
             if (grEl) grEl.textContent = fmtINR(grandSum);
+            savePurchaseDraft();
           };
 
           const focusVisiblePurField = (idx, field) => {
@@ -6425,6 +6511,7 @@ STRICT RULES:
             renderRoot();
           });
           document.getElementById('pur-clear-btn').addEventListener('click', () => {
+            clearPurchaseDraft();
             purchaseCart = []; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
             purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
             renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
@@ -6586,6 +6673,7 @@ STRICT RULES:
               }
               savePlatform(biz.id);
               closeModal();
+              clearPurchaseDraft();
               purchaseCart = []; purchaseForm.editingId = null; purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = ''; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
               showToast(isEdit ? `Purchase ${record.billNo} updated!` : `Purchase ${record.billNo} confirmed & stock updated with ESP!`);
               renderRoot();
@@ -9770,6 +9858,8 @@ STRICT RULES:
       });
 
       document.getElementById('logout-btn').addEventListener('click', () => {
+        clearPurchaseDraft(); clearPosDraft();
+        try { localStorage.removeItem(LAST_VIEW_KEY); } catch (e) {}
         platform.session = null; posCart = []; purchaseCart = []; saveLocalOnly();
         document.getElementById('login-password').value = ''; renderRoot();
       });
@@ -9856,7 +9946,7 @@ STRICT RULES:
         if (!__navHistory.length || __navHistory[__navHistory.length - 1] !== viewId) {
           __navHistory.push(viewId);
           if (__navHistory.length > 30) __navHistory.shift();
-          try { window.history.pushState({ fbView: viewId }, ''); } catch (e) {}
+          try { window.history.pushState({ fbView: viewId }, ''); localStorage.setItem(LAST_VIEW_KEY, viewId); } catch (e) {}
         }
       }
       function goBackInApp() {
