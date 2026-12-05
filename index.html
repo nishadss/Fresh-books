@@ -1050,6 +1050,23 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         return await res.json();
       }
 
+      async function cloudDeleteRow(rowId) {
+        const cfg = getCloudConfig();
+        if (cfg.provider === 'firebase' && cfg.projectId && cfg.apiKey) {
+          const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/erp_store/${encodeURIComponent(rowId)}?key=${encodeURIComponent(cfg.apiKey)}`;
+          await fetch(endpoint, { method: 'DELETE' });
+          return true;
+        }
+        if (cfg.url && cfg.key) {
+          await fetch(`${cfg.url}/rest/v1/erp_store?id=eq.${encodeURIComponent(rowId)}`, {
+            method: 'DELETE',
+            headers: { 'apikey': cfg.key, 'Authorization': `Bearer ${cfg.key}` }
+          });
+          return true;
+        }
+        return false;
+      }
+
       async function pushPlatformToCloud(specificBizId = null) {
         if (!isCloudEnabled()) return;
         cloudStatus = 'syncing';
@@ -1086,7 +1103,17 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
             if (bizRows.length > 0) {
               const cloudBizList = bizRows.map(r => r.data);
               const cloudIds = new Set(cloudBizList.map(b => b.id));
-              const localOnly = (platform.businesses || []).filter(b => b && b.id && !cloudIds.has(b.id) && b.id !== 'biz_main');
+              const getOwnerUser = (b) => {
+                const o = (b && Array.isArray(b.users)) ? (b.users.find(u => u.isOwner) || b.users[0]) : null;
+                return o && o.username ? String(o.username).trim().toLowerCase() : '';
+              };
+              const cloudUsernames = new Set(cloudBizList.map(getOwnerUser).filter(Boolean));
+              const localOnly = (platform.businesses || []).filter(b => {
+                if (!b || !b.id || b.id === 'biz_main' || cloudIds.has(b.id)) return false;
+                const u = getOwnerUser(b);
+                if (u && cloudUsernames.has(u)) return false; // Prevent duplicate shop card for same owner username!
+                return true;
+              });
               platform.businesses = [...cloudBizList, ...localOnly];
               if (localOnly.length > 0) {
                 for (const lb of localOnly) {
@@ -3604,10 +3631,18 @@ STRICT RULES:
                           <div class="text-xs text-slate-500 mt-0.5">Owner: <span class="font-semibold text-slate-700">${escapeHtml(owner.name)}</span> · GSTIN: ${escapeHtml(biz.settings.gstin || 'Not set yet')}</div>
                         </div>
                         ${biz.id !== 'biz_main' ? `
-                          <button data-sa-toggle="${biz.id}" class="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50">${biz.active ? 'Suspend' : 'Activate'}</button>
+                          <div class="flex items-center gap-1.5 shrink-0">
+                            <button data-sa-toggle="${biz.id}" class="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50">${biz.active ? 'Suspend' : 'Activate'}</button>
+                            <button data-sa-delete="${biz.id}" class="px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700" title="Delete duplicate/unused business"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                          </div>
                         ` : `<span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">Your Store</span>`}
                       </div>
-                      <div class="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 gap-2 text-xs">
+                      <div class="mt-2.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                        <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">${(biz.sales || []).length} Sales</span>
+                        <span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">${(biz.purchases || []).length} Purchases</span>
+                        <span class="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">${(biz.products || []).length} Products</span>
+                      </div>
+                      <div class="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 gap-2 text-xs">
                         <div><span class="text-slate-400 block text-[10px] uppercase font-semibold">Owner Login ID</span><span class="font-mono font-bold text-slate-800">${escapeHtml(owner.username)}</span></div>
                         <div><span class="text-slate-400 block text-[10px] uppercase font-semibold">Password</span><span class="font-mono font-bold text-slate-800">${escapeHtml(owner.password)}</span></div>
                       </div>
@@ -3644,6 +3679,33 @@ STRICT RULES:
           platform.session = { type: 'superadmin', businessId: biz.id, userId: owner.id, impersonating: true };
           currentView = 'dashboard'; posCart = []; purchaseCart = []; saveLocalOnly(); renderRoot();
         }));
+        el.querySelectorAll('[data-sa-delete]').forEach(btn => btn.addEventListener('click', () => {
+          const biz = platform.businesses.find(b => b.id === btn.dataset.saDelete);
+          if (!biz || biz.id === 'biz_main') return;
+          const cntSales = (biz.sales || []).length, cntPur = (biz.purchases || []).length, cntProd = (biz.products || []).length;
+          openModal('Delete Business — ' + biz.settings.storeName, `
+            <div class="space-y-4 text-xs sm:text-sm">
+              <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900">
+                <div class="font-bold">Permanently delete "${escapeHtml(biz.settings.storeName)}"?</div>
+                <div class="mt-1">This store currently has <strong>${cntSales} Sales, ${cntPur} Purchases, and ${cntProd} Products</strong>. Deleting it removes it from both Firebase Cloud and this device.</div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" id="cancel-sa-del" class="px-4 py-2 border rounded-xl text-xs font-semibold">Cancel</button>
+                <button type="button" id="confirm-sa-del" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold">Yes, Delete Permanently</button>
+              </div>
+            </div>
+          `, 'max-w-md');
+          document.getElementById('cancel-sa-del').addEventListener('click', closeModal);
+          document.getElementById('confirm-sa-del').addEventListener('click', async () => {
+            closeModal();
+            platform.businesses = platform.businesses.filter(b => b.id !== biz.id);
+            saveLocalOnly();
+            try { await cloudDeleteRow('biz_' + biz.id); } catch (e) {}
+            showToast('Deleted "' + biz.settings.storeName + '" from Cloud & device!', 'info');
+            renderSuperAdminClients(el); if (window.lucide) lucide.createIcons();
+          });
+        }));
+
         el.querySelectorAll('[data-sa-reset]').forEach(btn => btn.addEventListener('click', () => {
           const biz = platform.businesses.find(b => b.id === btn.dataset.saReset); if (!biz) return;
           const owner = biz.users.find(u => u.isOwner) || biz.users[0];
