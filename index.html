@@ -2266,8 +2266,12 @@ STRICT RULES:
           });
         }
 
+        const fb = parseBillText(rawText, storeGstin);
+        if (fb.items.length > items.length) {
+          items.length = 0;
+          fb.items.forEach(x => items.push(x));
+        }
         if (items.length === 0) {
-          const fb = parseBillText(rawText, storeGstin);
           return {
             parsed: {
               supplierName: supplierName || fb.supplierName,
@@ -2702,7 +2706,55 @@ STRICT RULES:
         ];
       }
 
-      function openBillPhotoEditorModal(pagesOrUrl, el, biz) {
+      function applyBillEnhanceToCanvas(canvas, mode = 'auto', sharpBoost = 1.3) {
+        if (!canvas || !canvas.width || !canvas.height || mode === 'orig') return;
+        try {
+          const cw = canvas.width, ch = canvas.height;
+          const ctx = canvas.getContext('2d');
+          const imgData = ctx.getImageData(0, 0, cw, ch);
+          const d = imgData.data;
+          const totalPx = cw * ch;
+          const gray = new Uint8Array(totalPx);
+          const hist = new Uint32Array(256);
+          for (let p = 0, i = 0; p < totalPx; p++, i += 4) {
+            const g = Math.round(0.22 * d[i] + 0.50 * d[i + 1] + 0.28 * d[i + 2]);
+            gray[p] = g;
+            hist[g]++;
+          }
+          let acc = 0, lo = 0, hi = 255;
+          for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= totalPx * 0.02) { lo = v; break; } }
+          acc = 0;
+          for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= totalPx * 0.03) { hi = v; break; } }
+          const span = Math.max(25, hi - lo);
+          const stretched = new Uint8Array(totalPx);
+          const cMult = mode === 'bw' ? 1.85 : 1.25;
+          for (let p = 0; p < totalPx; p++) {
+            let v = ((gray[p] - lo) * 255) / span;
+            v = (v - 128) * cMult + 128;
+            if (mode === 'bw') {
+              if (v > 185) v = 255;
+              else if (v < 95) v = Math.max(0, v * 0.45);
+            }
+            stretched[p] = v < 0 ? 0 : (v > 255 ? 255 : Math.round(v));
+          }
+          const amt = Math.max(0.4, Math.min(2.2, Number(sharpBoost) || 1.3));
+          for (let y = 1; y < ch - 1; y++) {
+            const rowOff = y * cw;
+            for (let x = 1; x < cw - 1; x++) {
+              const idx = rowOff + x;
+              const center = stretched[idx];
+              const blur = (stretched[idx - 1] + stretched[idx + 1] + stretched[idx - cw] + stretched[idx + cw]) * 0.25;
+              let sharp = center + (center - blur) * amt;
+              sharp = sharp < 0 ? 0 : (sharp > 255 ? 255 : Math.round(sharp));
+              const o = idx * 4;
+              d[o] = d[o + 1] = d[o + 2] = sharp;
+            }
+          }
+          ctx.putImageData(imgData, 0, 0);
+        } catch (e) {}
+      }
+
+      function openBillPhotoEditorModal(pagesOrUrl, el, biz, initialEnhance = 'auto') {
         const normalizePg = (p) => {
           if (typeof p === 'string') return { rawUrl: p, rotDeg: 0, quad: defaultQuad() };
           return {
@@ -2738,6 +2790,20 @@ STRICT RULES:
               </div>
             </div>
 
+            <!-- Clarity & Sharpness Enhance Controls -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200 rounded-xl px-2.5 py-2 text-[11px]">
+              <div class="flex items-center gap-1">
+                <span class="font-extrabold text-emerald-900 mr-1">Clarity:</span>
+                <button type="button" data-bpe-enh="auto" class="px-2 py-1 rounded-lg font-bold ${initialEnhance==='auto'?'bg-emerald-600 text-white':'bg-white border border-emerald-200 text-emerald-800'}">✨ Auto</button>
+                <button type="button" data-bpe-enh="bw" class="px-2 py-1 rounded-lg font-bold ${initialEnhance==='bw'?'bg-emerald-600 text-white':'bg-white border border-emerald-200 text-emerald-800'}">📄 B&amp;W Sharp</button>
+                <button type="button" data-bpe-enh="orig" class="px-2 py-1 rounded-lg font-bold ${initialEnhance==='orig'?'bg-emerald-600 text-white':'bg-white border border-emerald-200 text-emerald-800'}">Original</button>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="font-bold text-slate-600">Sharpness:</span>
+                <input type="range" id="bpe-sharp-slider" min="0.5" max="2.0" step="0.1" value="${initialEnhance==='bw'?'1.7':'1.2'}" class="w-20 accent-emerald-600" />
+              </div>
+            </div>
+
             <div class="relative bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center p-3 select-none" style="min-height:240px;">
               <div id="bpe-stage" class="relative inline-block max-w-full" style="touch-action:none;">
                 <canvas id="bpe-canvas" class="block max-w-full max-h-[50vh] rounded"></canvas>
@@ -2763,6 +2829,8 @@ STRICT RULES:
 
         const canvas = document.getElementById('bpe-canvas');
         const stage = document.getElementById('bpe-stage');
+        let enhanceMode = initialEnhance || 'auto';
+        let sharpLevel = initialEnhance === 'bw' ? 1.7 : 1.2;
         const poly = document.getElementById('bpe-quad-poly');
         if (!canvas || !stage || !poly) return;
 
@@ -2812,8 +2880,19 @@ STRICT RULES:
           ctx.rotate((pg.rotDeg * Math.PI) / 180);
           ctx.drawImage(currentImg, -(currentImg.naturalWidth * sc) / 2, -(currentImg.naturalHeight * sc) / 2, currentImg.naturalWidth * sc, currentImg.naturalHeight * sc);
           ctx.restore();
+          if (enhanceMode !== 'orig') applyBillEnhanceToCanvas(canvas, enhanceMode, sharpLevel);
           syncQuadOverlay();
         };
+        document.querySelectorAll('[data-bpe-enh]').forEach(btn => btn.addEventListener('click', () => {
+          enhanceMode = btn.dataset.bpeEnh;
+          document.querySelectorAll('[data-bpe-enh]').forEach(b => {
+            const on = b.dataset.bpeEnh === enhanceMode;
+            b.className = 'px-2 py-1 rounded-lg font-bold ' + (on ? 'bg-emerald-600 text-white' : 'bg-white border border-emerald-200 text-emerald-800');
+          });
+          drawPreview();
+        }));
+        const sharpSlider = document.getElementById('bpe-sharp-slider');
+        if (sharpSlider) sharpSlider.addEventListener('input', e => { sharpLevel = Number(e.target.value) || 1.2; drawPreview(); });
 
         const loadActivePage = () => {
           renderPageTabs();
@@ -2930,6 +3009,7 @@ STRICT RULES:
 
             // Apply 4-corner perspective warp to straighten tilted bills into a flat rectangle!
             const outC = warpPerspectiveCanvas(rotC, pg.quad, maxDim);
+            if (enhanceMode !== 'orig') applyBillEnhanceToCanvas(outC, enhanceMode, sharpLevel);
             const outUrl = outC.toDataURL('image/jpeg', 0.95);
             rotC.width = 0; rotC.height = 0;
             outC.width = 0; outC.height = 0;
@@ -3006,8 +3086,28 @@ STRICT RULES:
           purchaseForm.scanStatus = totalItemsAdded
             ? `Scanned ${pages.length} page(s)! Detected ${firstSupplier || purchaseForm.supplierName || 'Party'} & ${totalItemsAdded} item(s). Verify Qty/Rate/MRP & set ESP.`
             : `Scanned ${pages.length} page(s) — tap Crop / Rotate to align the 4 corners tightly, or connect a free Gemini AI Key for dense/creased paper bills.`;
-          showToast(totalItemsAdded ? `Detected ${totalItemsAdded} item(s) across ${pages.length} page(s)!` : 'Scan finished — verify or adjust corners', totalItemsAdded ? 'success' : 'info');
+          showToast(totalItemsAdded ? `Detected ${totalItemsAdded} item(s) across ${pages.length} page(s)!` : 'Items not clear enough — enhance sharpness or retake photo', totalItemsAdded ? 'success' : 'error');
           renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          if (totalItemsAdded === 0) {
+            openModal('Low Clarity — Items Could Not Be Read', `
+              <div class="space-y-3 text-xs">
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                  <strong>Bill items were not clear enough to detect automatically.</strong> (Supplier/header may have been read, but the small item table text needs higher sharpness or tighter crop.)
+                </div>
+                ${purchaseForm.scanPreviewUrl ? `<img src="${purchaseForm.scanPreviewUrl}" alt="Scanned Preview" class="w-full max-h-44 object-contain rounded-xl border bg-slate-900" />` : ''}
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button type="button" id="lc-enhance-btn" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">✨ Boost Sharpness (B&amp;W) &amp; Re-Scan</button>
+                  <button type="button" id="lc-retake-btn" class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold">📷 Retake Clear Close Photo</button>
+                </div>
+                <div class="flex justify-end pt-1">
+                  <button type="button" id="lc-close-btn" class="px-3.5 py-1.5 border rounded-lg font-semibold text-slate-600">Enter Manually</button>
+                </div>
+              </div>
+            `, 'max-w-md');
+            document.getElementById('lc-close-btn').addEventListener('click', closeModal);
+            document.getElementById('lc-enhance-btn').addEventListener('click', () => { closeModal(); openBillPhotoEditorModal(pages, el, biz, 'bw'); });
+            document.getElementById('lc-retake-btn').addEventListener('click', () => { closeModal(); openCameraScannerModal(el, biz); });
+          }
         });
 
         loadActivePage();
