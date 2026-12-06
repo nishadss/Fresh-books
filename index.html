@@ -778,7 +778,7 @@ create policy "Allow public access to erp_store"
         { id: 'reports', label: 'Business Reports', icon: 'bar-chart-3', perm: 'reports', subtitle: 'Sales, Purchase, Returns, GSTR-3B, HSN, Day Book & Cash Book' },
         { id: 'gst_filings', label: 'GST Filings (GSTR)', icon: 'landmark', perm: 'gstReports', subtitle: 'Dedicated Indian GST compliance returns: GSTR-1, GSTR-2A / 2B (ITC) & GSTR-3B' },
         { id: 'accounting_pro', label: 'Accounting & Tax', icon: 'scale', perm: 'accounts', subtitle: 'Chart of Accounts, Vouchers (F4-F7), Fixed Assets & Depreciation, P&L, Balance Sheet, TDS/TCS & Income Tax' },
-        { id: 'staff_hr', label: 'Staff Attendance & Payroll', icon: 'fingerprint', perm: 'dashboard', subtitle: 'Selfie + GPS Geofence + Biometric Punch-In/Out, Break Tracking & Monthly Salary Register' },
+        { id: 'staff_hr', label: 'Staff Attendance & Payroll', icon: 'fingerprint', perm: 'staff_self', subtitle: 'Selfie + GPS Punch-In/Out, My Attendance Days & Monthly Salary Balance' },
         { id: 'users', label: 'Staff & Permissions', icon: 'shield-check', perm: 'users', subtitle: 'Create staff login IDs and assign module permissions' },
         { id: 'settings', label: 'Business Settings', icon: 'settings', perm: 'users', subtitle: 'Manage your supermarket profile, GSTIN, backup & data' }
       ];
@@ -1400,6 +1400,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         if (perm === 'addParty') return !!(p.purchase || p.accounts);
         if (['enterPayment', 'enterReceipt', 'counterMgmt', 'partyDetails'].includes(perm)) return !!p.accounts;
         if (perm === 'gstReports') return !!p.reports;
+        if (perm === 'staff_self') return true;
         return false;
       }
 
@@ -9642,12 +9643,13 @@ STRICT RULES:
       }
 
       // ================= STAFF ATTENDANCE (SELFIE + GPS GEOFENCE + BIOMETRIC) & PAYROLL =================
-      let hrState = { tab: 'punch', month: todayISO(0).slice(0, 7), lastSelfie: '', lastGps: null, bioVerified: false };
+      let hrState = { tab: 'punch', month: todayISO(0).slice(0, 7), lastSelfie: '', lastGps: null, gpsLoading: false, gpsError: null, bioVerified: false };
 
       function ensureHrData(biz) {
         if (!biz.hrConfig) biz.hrConfig = { shopLat: null, shopLng: null, radiusMeters: 150, shiftHours: 9 };
         if (!Array.isArray(biz.attendance)) biz.attendance = [];
         if (!Array.isArray(biz.staffSalaries)) biz.staffSalaries = [];
+        if (!Array.isArray(biz.salaryPayments)) biz.salaryPayments = [];
       }
 
       function haversineMeters(lat1, lon1, lat2, lon2) {
@@ -9655,6 +9657,37 @@ STRICT RULES:
         const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
         const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
         return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+      }
+
+      // Robust 2-stage GPS fetch: tries High Accuracy GPS first, then falls back to Network/Wi-Fi location (works indoors!)
+      function getLivePositionWithFallback() {
+        return new Promise((resolve, reject) => {
+          if (!navigator.geolocation) {
+            reject({ code: 0, message: 'GPS / Location not supported on this device or browser.' });
+            return;
+          }
+          const formatErr = (err) => {
+            if (!navigator.onLine) return { code: 2, message: 'No Internet / Network error while verifying location.' };
+            if (err && err.code === 1) return { code: 1, message: 'Location permission denied — enable Location in browser/phone settings.' };
+            if (err && err.code === 2) return { code: 2, message: 'Location / GPS signal unavailable indoors or network error.' };
+            if (err && err.code === 3) return { code: 3, message: 'Location verification timed out — weak GPS or network signal.' };
+            return { code: 2, message: (err && err.message) ? err.message : 'Unable to verify location due to network/GPS error.' };
+          };
+          navigator.geolocation.getCurrentPosition(
+            pos => resolve({ pos, source: 'GPS' }),
+            err1 => {
+              // If permission explicitly denied, no need for fallback
+              if (err1 && err1.code === 1) { reject(formatErr(err1)); return; }
+              // Fallback to Network / Wi-Fi / Cell tower location for indoor shops
+              navigator.geolocation.getCurrentPosition(
+                pos => resolve({ pos, source: 'Network/Wi-Fi' }),
+                err2 => reject(formatErr(err2 || err1)),
+                { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+              );
+            },
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+          );
+        });
       }
 
       async function verifyDeviceBiometric(username) {
@@ -9689,6 +9722,13 @@ STRICT RULES:
         const myTodayRec = biz.attendance.find(a => a.userId === activeU.id && a.date === today);
         const monthRecs = biz.attendance.filter(a => (a.date || '').startsWith(st.month));
 
+        const pendingApprovals = biz.attendance.filter(r => r.approvalStatus === 'pending' || r.outApprovalStatus === 'pending');
+        const pendingCount = pendingApprovals.length;
+
+        const isGpsVerified = !!(st.lastGps && st.lastGps.inRange !== false);
+        const canPunchInNormal = !myTodayRec && !!st.lastSelfie && isGpsVerified;
+        const canPunchOutNormal = !!(myTodayRec && !myTodayRec.outTime && isGpsVerified);
+
         const calcWorkedMins = (rec) => {
           if (!rec || !rec.inTs) return 0;
           const endTs = rec.outTs || Date.now();
@@ -9697,13 +9737,47 @@ STRICT RULES:
           return Math.max(0, Math.round((endTs - rec.inTs - brkMs) / 60000));
         };
 
+        const runGpsVerification = async () => {
+          st.gpsLoading = true;
+          st.gpsError = null;
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          try {
+            const { pos, source } = await getLivePositionWithFallback();
+            const lat = pos.coords.latitude, lng = pos.coords.longitude;
+            const accuracy = pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null;
+            let dist = null, inRange = true;
+            if (biz.hrConfig.shopLat && biz.hrConfig.shopLng) {
+              dist = haversineMeters(lat, lng, biz.hrConfig.shopLat, biz.hrConfig.shopLng);
+              inRange = dist <= (Number(biz.hrConfig.radiusMeters) || 150);
+            }
+            st.lastGps = { lat, lng, accuracy, source, dist, inRange, ts: Date.now() };
+            st.gpsError = null;
+            st.gpsLoading = false;
+            showToast(
+              dist !== null
+                ? (inRange ? `Location verified inside shop (${dist}m · ${source}) ✓` : `Outside shop (${dist}m away) — move inside shop & retry.`)
+                : `Location verified (${source}) ✓`,
+              inRange ? 'success' : 'error'
+            );
+          } catch (errObj) {
+            st.lastGps = null;
+            st.gpsError = errObj || { code: 2, message: 'Unable to verify location due to network/GPS error.' };
+            st.gpsLoading = false;
+            showToast(st.gpsError.message, 'error');
+          }
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        };
+
         el.innerHTML = `
           <div class="space-y-5">
             <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap gap-1.5">
                 <button data-hr-tab="punch" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='punch' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Selfie &amp; GPS Punch-In / Out</button>
-                <button data-hr-tab="register" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='register' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Attendance Register &amp; Shop Map</button>
-                ${isAdmin ? `<button data-hr-tab="payroll" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='payroll' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Salary &amp; Payroll</button>` : ''}
+                <button data-hr-tab="register" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 ${st.tab==='register' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">
+                  <span>${isAdmin ? 'Attendance Register &amp; Shop Map' : 'My Attendance Days'}</span>
+                  ${isAdmin && pendingCount > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold">${pendingCount} Pending</span>` : ''}
+                </button>
+                <button data-hr-tab="payroll" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='payroll' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">${isAdmin ? 'Salary &amp; Payroll' : 'My Salary &amp; Balance'}</button>
               </div>
               <input id="hr-month-inp" type="month" value="${st.month}" class="px-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-white" />
             </div>
@@ -9713,32 +9787,64 @@ STRICT RULES:
                 <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
                   <div>
                     <h3 class="text-base font-extrabold text-slate-900">Staff Verification — ${escapeHtml(activeU.name)} (${today})</h3>
-                    <p class="text-xs text-slate-500">1. Capture live Selfie · 2. Verify Shop GPS Location · 3. Optional Fingerprint / Face ID · 4. Tap Punch In / Break / Punch Out.</p>
+                    <p class="text-xs text-slate-500"><strong>Mandatory:</strong> 1. Capture live Selfie · 2. Verify Shop Location (auto-runs after Selfie) · 3. Optional Fingerprint / Face ID · 4. Tap Punch In / Out.</p>
                   </div>
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <button type="button" id="hr-selfie-btn" class="px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i> ${st.lastSelfie ? 'Retake Selfie ✓' : '1. Take Selfie'}</button>
-                    <button type="button" id="hr-gps-btn" class="px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="map-pin" class="w-4 h-4"></i> ${st.lastGps ? 'GPS Captured ✓' : '2. Check GPS'}</button>
-                    <button type="button" id="hr-bio-btn" class="px-3 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="fingerprint" class="w-4 h-4"></i> ${st.bioVerified ? 'Biometric ✓' : '3. Face/Finger'}</button>
+                    <button type="button" id="hr-selfie-btn" class="px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i> ${st.lastSelfie ? '1. Selfie ✓' : '1. Take Selfie *'}</button>
+                    <button type="button" id="hr-gps-btn" ${st.gpsLoading ? 'disabled' : ''} class="px-3 py-2.5 rounded-xl ${isGpsVerified ? 'bg-emerald-100 border-emerald-300 text-emerald-900' : st.gpsError ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'} border text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="map-pin" class="w-4 h-4"></i> ${st.gpsLoading ? 'Verifying...' : isGpsVerified ? '2. Location ✓' : (st.lastGps || st.gpsError) ? '2. Retry GPS *' : '2. Verify GPS *'}</button>
+                    <button type="button" id="hr-bio-btn" class="px-3 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="fingerprint" class="w-4 h-4"></i> ${st.bioVerified ? '3. Biometric ✓' : '3. Face/Finger'}</button>
                   </div>
 
                   <div class="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
                     ${st.lastSelfie ? `<img src="${st.lastSelfie}" alt="Selfie" class="w-14 h-14 rounded-xl object-cover border border-slate-300" />` : `<div class="w-14 h-14 rounded-xl bg-slate-200 flex items-center justify-center text-slate-400 text-[10px] font-bold">No Selfie</div>`}
                     <div class="flex-1 space-y-1">
-                      <div><strong>GPS Status:</strong> ${st.lastGps ? `${st.lastGps.lat.toFixed(5)}, ${st.lastGps.lng.toFixed(5)} ${st.lastGps.dist !== null ? (st.lastGps.inRange ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">✓ Inside Shop (${st.lastGps.dist}m)</span>` : `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">⚠ Outside Shop (${st.lastGps.dist}m)</span>`) : '<span class="text-slate-500">(Shop GPS not pinned yet)</span>'}` : 'Tap Check GPS'}</div>
+                      <div>
+                        <strong>Location (Mandatory):</strong>
+                        ${st.gpsLoading
+                          ? '<span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold">Checking GPS &amp; Network...</span>'
+                          : st.lastGps
+                            ? `${st.lastGps.lat.toFixed(5)}, ${st.lastGps.lng.toFixed(5)} ${st.lastGps.dist !== null
+                                ? (st.lastGps.inRange
+                                    ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">✓ Verified Inside Shop (${st.lastGps.dist}m · ${escapeHtml(st.lastGps.source || 'GPS')})</span>`
+                                    : `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">✕ Outside Shop (${st.lastGps.dist}m away — Max ${biz.hrConfig.radiusMeters}m)</span>`)
+                                : `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">✓ Location Verified (${escapeHtml(st.lastGps.source || 'GPS')})</span>`}${st.lastGps.accuracy ? ` <span class="text-[10px] text-slate-400">±${st.lastGps.accuracy}m</span>` : ''}`
+                            : st.gpsError
+                              ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">⚠ Error: ${escapeHtml(st.gpsError.message)}</span>`
+                              : '<span class="text-rose-600 font-semibold">Not verified yet — required to punch</span>'}
+                      </div>
                       <div><strong>Biometric:</strong> ${st.bioVerified ? '<span class="text-emerald-700 font-bold">Verified via Face ID / Fingerprint ✓</span>' : '<span class="text-slate-500">Not verified yet (Optional)</span>'}</div>
                     </div>
                   </div>
 
                   <div class="grid grid-cols-2 gap-2.5 pt-1">
-                    <button type="button" id="hr-punch-in-btn" ${myTodayRec ? 'disabled' : ''} class="py-3 rounded-xl ${myTodayRec ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'} text-xs sm:text-sm font-extrabold">▶ Punch In</button>
-                    <button type="button" id="hr-punch-out-btn" ${(!myTodayRec || myTodayRec.outTime) ? 'disabled' : ''} class="py-3 rounded-xl ${(!myTodayRec || myTodayRec.outTime) ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm'} text-xs sm:text-sm font-extrabold">■ Punch Out</button>
+                    <button type="button" id="hr-punch-in-btn" ${myTodayRec ? 'disabled' : ''} class="py-3 rounded-xl ${myTodayRec ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : canPunchInNormal ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm' : 'bg-emerald-600/60 hover:bg-emerald-600 text-white'} text-xs sm:text-sm font-extrabold">▶ Punch In</button>
+                    <button type="button" id="hr-punch-out-btn" ${(!myTodayRec || myTodayRec.outTime) ? 'disabled' : ''} class="py-3 rounded-xl ${(!myTodayRec || myTodayRec.outTime) ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : canPunchOutNormal ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm' : 'bg-rose-600/60 hover:bg-rose-600 text-white'} text-xs sm:text-sm font-extrabold">■ Punch Out</button>
                     <button type="button" id="hr-break-start-btn" ${(!myTodayRec || myTodayRec.outTime || myTodayRec.breakStartTs) ? 'disabled' : ''} class="py-2.5 rounded-xl ${(!myTodayRec || myTodayRec.outTime || myTodayRec.breakStartTs) ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-amber-500 hover:bg-amber-600 text-white'} text-xs font-bold">☕ Start Interval / Break</button>
                     <button type="button" id="hr-break-end-btn" ${(!myTodayRec || !myTodayRec.breakStartTs) ? 'disabled' : ''} class="py-2.5 rounded-xl ${(!myTodayRec || !myTodayRec.breakStartTs) ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white'} text-xs font-bold">↩ End Interval / Resume</button>
                   </div>
+
+                  ${st.gpsError && (!myTodayRec || !myTodayRec.outTime) ? `
+                    <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2.5 text-xs">
+                      <div class="font-extrabold text-amber-900 flex items-center gap-1.5">
+                        <i data-lucide="shield-alert" class="w-4 h-4 text-amber-600"></i>
+                        <span>Location / Network Error — Request Admin Approval</span>
+                      </div>
+                      <p class="text-amber-800 text-[11px] leading-relaxed">Location could not be verified due to a GPS/Network error. You can submit your punch with Selfie for <strong>Admin Approval</strong>, or tap <strong>Retry GPS</strong> above.</p>
+                      <input type="text" id="hr-approval-note" placeholder="Optional note (e.g. No mobile signal inside shop)" class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs" />
+                      ${!myTodayRec ? `
+                        <button type="button" id="hr-req-in-btn" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm">⏳ Submit Punch In (Needs Admin Approval)</button>
+                      ` : `
+                        <button type="button" id="hr-req-out-btn" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm">⏳ Submit Punch Out (Needs Admin Approval)</button>
+                      `}
+                    </div>
+                  ` : ''}
                 </div>
 
                 <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-                  <h3 class="text-sm font-extrabold text-slate-900">Today's Shift Summary (${today})</h3>
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="text-sm font-extrabold text-slate-900">Today's Shift Summary (${today})</h3>
+                    ${myTodayRec && myTodayRec.approvalStatus === 'pending' ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold">⏳ Punch-In Pending Admin Approval</span>` : myTodayRec && myTodayRec.approvalStatus === 'rejected' ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-extrabold">✕ Punch-In Rejected</span>` : myTodayRec && myTodayRec.outApprovalStatus === 'pending' ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold">⏳ Punch-Out Pending Admin Approval</span>` : ''}
+                  </div>
                   ${myTodayRec ? `
                     <div class="grid grid-cols-2 gap-3 text-xs">
                       <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-slate-500 font-bold">Punch In</div><div class="text-base font-extrabold text-emerald-800">${escapeHtml(myTodayRec.inTime)}</div></div>
@@ -9746,7 +9852,7 @@ STRICT RULES:
                       <div class="p-3 rounded-xl bg-amber-50 border border-amber-200"><div class="text-slate-500 font-bold">Break / Interval</div><div class="text-base font-extrabold text-amber-800">${Math.round((myTodayRec.totalBreakMs || 0) / 60000)} mins${myTodayRec.breakStartTs ? ' (On Break)' : ''}</div></div>
                       <div class="p-3 rounded-xl bg-blue-50 border border-blue-200"><div class="text-slate-500 font-bold">Net Worked</div><div class="text-base font-extrabold text-blue-800">${(calcWorkedMins(myTodayRec) / 60).toFixed(2)} hrs</div></div>
                     </div>
-                  ` : `<div class="p-8 text-center text-xs text-slate-400 border-2 border-dashed rounded-xl">You have not punched in today. Take your Selfie &amp; check GPS above, then tap <strong>Punch In</strong>.</div>`}
+                  ` : `<div class="p-8 text-center text-xs text-slate-400 border-2 border-dashed rounded-xl">You have not punched in today. Take your <strong>Selfie</strong> &amp; verify <strong>Location</strong> above, then tap <strong>Punch In</strong>.</div>`}
                 </div>
               </div>
             ` : st.tab === 'register' ? `
@@ -9755,7 +9861,7 @@ STRICT RULES:
                   <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div>
                       <div class="font-extrabold text-blue-900 text-sm">Shop GPS Geofence Location</div>
-                      <div class="text-blue-800 mt-0.5">${biz.hrConfig.shopLat ? `Pinned: <strong>${biz.hrConfig.shopLat.toFixed(5)}, ${biz.hrConfig.shopLng.toFixed(5)}</strong> · Allowed Radius: <strong>${biz.hrConfig.radiusMeters}m</strong> · <a href="https://maps.google.com/?q=${biz.hrConfig.shopLat},${biz.hrConfig.shopLng}" target="_blank" class="underline font-bold">View on Map ↗</a>` : 'Not pinned yet — stand inside your supermarket and click Pin Shop Location.'}</div>
+                      <div class="text-blue-800 mt-0.5">${biz.hrConfig.shopLat ? `Pinned: <strong>${biz.hrConfig.shopLat.toFixed(5)}, ${biz.hrConfig.shopLng.toFixed(5)}</strong> · Allowed Radius: <strong>${biz.hrConfig.radiusMeters}m</strong> · <a href="https://maps.google.com/?q=${biz.hrConfig.shopLat},${biz.hrConfig.shopLng}" target="_blank" class="underline font-bold">View on Map ↗</a>` : 'Not pinned yet — stand inside your supermarket and click Pin Current Shop GPS.'}</div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                       <select id="hr-radius-sel" class="px-2.5 py-2 rounded-xl border border-blue-300 bg-white font-bold">${[50,100,150,250,500].map(r => `<option value="${r}" ${biz.hrConfig.radiusMeters===r?'selected':''}>${r}m radius</option>`).join('')}</select>
@@ -9763,20 +9869,70 @@ STRICT RULES:
                     </div>
                   </div>
                 ` : ''}
+
+                ${isAdmin && pendingCount > 0 ? `
+                  <div class="bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between">
+                      <h3 class="text-sm font-extrabold text-amber-950 flex items-center gap-1.5"><i data-lucide="shield-alert" class="w-4 h-4 text-amber-600"></i> Pending Location-Error Punch Approvals (${pendingCount})</h3>
+                    </div>
+                    <div class="space-y-2">
+                      ${pendingApprovals.slice().reverse().map(r => {
+                        const isInPend = r.approvalStatus === 'pending';
+                        const kind = isInPend ? 'in' : 'out';
+                        const errTxt = isInPend ? (r.gpsErrorReason || 'Location/Network Error') : (r.outGpsErrorReason || 'Location/Network Error');
+                        const noteTxt = isInPend ? (r.approvalNote || '') : (r.outApprovalNote || '');
+                        return `
+                          <div class="bg-white rounded-xl border border-amber-200 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div class="flex items-center gap-3">
+                              ${r.inSelfie ? `<img src="${r.inSelfie}" class="w-11 h-11 rounded-lg object-cover border" />` : `<div class="w-11 h-11 rounded-lg bg-slate-100 flex items-center justify-center text-[10px] text-slate-400">No Pic</div>`}
+                              <div>
+                                <div class="font-extrabold text-slate-900">${escapeHtml(r.userName)} · <span class="text-amber-700">${isInPend ? 'Punch In' : 'Punch Out'} (${escapeHtml(isInPend ? r.inTime : r.outTime)})</span></div>
+                                <div class="text-[11px] text-slate-600">${escapeHtml(r.date)} · <strong>Error:</strong> ${escapeHtml(errTxt)}</div>
+                                ${noteTxt ? `<div class="text-[11px] text-slate-500"><strong>Note:</strong> ${escapeHtml(noteTxt)}</div>` : ''}
+                              </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                              <button type="button" data-hr-approve-id="${r.id}" data-hr-approve-kind="${kind}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">✓ Approve</button>
+                              <button type="button" data-hr-reject-id="${r.id}" data-hr-reject-kind="${kind}" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs">✕ Reject</button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">Attendance Register (${st.month} · ${monthRecs.length} logs)</h3>
+                  ${(() => {
+                    const visibleRecs = isAdmin ? monthRecs : monthRecs.filter(r => r.userId === activeU.id);
+                    return `
+                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">${isAdmin ? 'Attendance Register' : 'My Worked Days'} (${st.month} · ${visibleRecs.length} ${visibleRecs.length === 1 ? 'day' : 'days'})</h3>
                   <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs">
-                      <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-2.5 py-2">Selfie</th><th class="px-2.5 py-2">Date / Staff</th><th class="px-2.5 py-2">In / Out</th><th class="px-2.5 py-2 text-center">Break / Hrs</th><th class="px-2.5 py-2">GPS &amp; Verification</th></tr></thead>
+                      <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-2.5 py-2">Selfie</th><th class="px-2.5 py-2">Date / Staff</th><th class="px-2.5 py-2">In / Out</th><th class="px-2.5 py-2 text-center">Break / Hrs</th><th class="px-2.5 py-2">Location &amp; Approval Status</th></tr></thead>
                       <tbody class="divide-y divide-slate-100">
-                        ${monthRecs.length ? monthRecs.slice().reverse().map(r => `
-                          <tr>
+                        ${visibleRecs.length ? visibleRecs.slice().reverse().map(r => `
+                          <tr class="${r.approvalStatus === 'rejected' ? 'bg-rose-50/40 opacity-75' : r.approvalStatus === 'pending' || r.outApprovalStatus === 'pending' ? 'bg-amber-50/40' : ''}">
                             <td class="px-2.5 py-2">${r.inSelfie ? `<img src="${r.inSelfie}" class="w-10 h-10 rounded-lg object-cover border" />` : '-'}</td>
                             <td class="px-2.5 py-2"><div class="font-bold">${escapeHtml(r.userName)}</div><div class="text-[10px] text-slate-500">${escapeHtml(r.date)}</div></td>
                             <td class="px-2.5 py-2"><div class="text-emerald-700 font-bold">In: ${escapeHtml(r.inTime)}</div><div class="text-rose-700 font-semibold">Out: ${escapeHtml(r.outTime || 'Active')}</div></td>
                             <td class="px-2.5 py-2 text-center"><div class="font-bold">${(calcWorkedMins(r)/60).toFixed(2)}h</div><div class="text-[10px] text-slate-500">Break ${Math.round((r.totalBreakMs||0)/60000)}m</div></td>
-                            <td class="px-2.5 py-2 space-y-0.5">
-                              ${r.inLat ? `<a href="https://maps.google.com/?q=${r.inLat},${r.inLng}" target="_blank" class="inline-block px-2 py-0.5 rounded font-bold text-[10px] ${r.inRange === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}">${r.inRange === false ? '⚠ Outside (' + r.inDist + 'm)' : '✓ Shop GPS' + (r.inDist != null ? ' (' + r.inDist + 'm)' : '')} ↗</a>` : '<span class="text-slate-400">No GPS</span>'}
+                            <td class="px-2.5 py-2 space-y-1">
+                              ${r.inLat
+                                ? `<a href="https://maps.google.com/?q=${r.inLat},${r.inLng}" target="_blank" class="inline-block px-2 py-0.5 rounded font-bold text-[10px] ${r.inRange === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}">${r.inRange === false ? '⚠ Outside (' + r.inDist + 'm)' : '✓ Verified GPS' + (r.inDist != null ? ' (' + r.inDist + 'm)' : '')} ↗</a>`
+                                : r.approvalStatus === 'pending'
+                                  ? `<div class="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">⏳ Pending Admin Approval (In)</div><div class="text-[10px] text-slate-500">${escapeHtml(r.gpsErrorReason || '')}</div>`
+                                  : r.approvalStatus === 'approved_admin'
+                                    ? `<div class="inline-block px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✓ Admin Approved (GPS Error)</div><div class="text-[10px] text-slate-400">by ${escapeHtml(r.approvedBy || 'Admin')}</div>`
+                                    : r.approvalStatus === 'rejected'
+                                      ? `<div class="inline-block px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">✕ Rejected by Admin</div>`
+                                      : '<span class="text-slate-400">No GPS</span>'}
+                              ${r.outApprovalStatus === 'pending'
+                                ? `<div><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">⏳ Punch-Out Pending Approval</span></div>`
+                                : r.outApprovalStatus === 'approved_admin'
+                                  ? `<div><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✓ Out Approved by ${escapeHtml(r.outApprovedBy || 'Admin')}</span></div>`
+                                  : r.outApprovalStatus === 'rejected'
+                                    ? `<div><span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">✕ Out Rejected</span></div>` : ''}
                               ${r.bioVerified ? `<div><span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-bold text-[10px]">Biometric ✓</span></div>` : ''}
                             </td>
                           </tr>
@@ -9784,39 +9940,96 @@ STRICT RULES:
                       </tbody>
                     </table>
                   </div>
+                    `;
+                  })()}
                 </div>
               </div>
             ` : `
-              <!-- Monthly Staff Salary & Payroll -->
-              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div><h3 class="text-sm sm:text-base font-extrabold text-slate-900">Monthly Staff Salary &amp; Payroll (${st.month})</h3><p class="text-xs text-slate-500">Set monthly salary per staff member, review attendance days, and post salary directly to Accounts &amp; P&amp;L.</p></div>
+              <!-- Monthly Staff Salary & Payroll (Admin Full View + Staff Self-Service View) -->
+              ${isAdmin ? `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div><h3 class="text-sm sm:text-base font-extrabold text-slate-900">Monthly Staff Salary &amp; Payroll (${st.month})</h3><p class="text-xs text-slate-500">Only verified or Admin-approved punches count toward Present Days. Track Paid Salary &amp; Balance Due per staff.</p></div>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-3 py-2">Staff</th><th class="px-3 py-2 text-right">Monthly Salary ₹</th><th class="px-3 py-2 text-center">Present Days</th><th class="px-3 py-2 text-right">Earned ₹</th><th class="px-3 py-2 text-right">Paid / Adv ₹</th><th class="px-3 py-2 text-right">Balance Due ₹</th><th class="px-3 py-2 text-right">Actions</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${(biz.users || []).map(u => {
+                          const salRec = biz.staffSalaries.find(s => s.userId === u.id) || { monthlySalary: 15000, advance: 0 };
+                          const uRecs = monthRecs.filter(r => r.userId === u.id && r.approvalStatus !== 'pending' && r.approvalStatus !== 'rejected');
+                          const uPend = monthRecs.filter(r => r.userId === u.id && (r.approvalStatus === 'pending' || r.outApprovalStatus === 'pending')).length;
+                          const days = uRecs.length;
+                          const hrs = uRecs.reduce((s, r) => s + calcWorkedMins(r) / 60, 0);
+                          const earned = Number(((salRec.monthlySalary / 30) * days).toFixed(2));
+                          const paidThisMonth = (biz.salaryPayments || []).filter(p => p.userId === u.id && p.month === st.month).reduce((s, p) => s + (Number(p.amount) || 0), 0) + (Number(salRec.advance) || 0);
+                          const balanceDue = Math.max(0, Number((earned - paidThisMonth).toFixed(2)));
+                          return `
+                            <tr>
+                              <td class="px-3 py-2 font-bold">${escapeHtml(u.name)}<div class="text-[10px] text-slate-400">${escapeHtml(u.role)} · ${hrs.toFixed(1)}h${uPend ? ` · <span class="text-amber-600 font-bold">${uPend} pending</span>` : ''}</div></td>
+                              <td class="px-3 py-2 text-right"><input type="number" step="500" min="0" data-hr-sal="${u.id}" value="${salRec.monthlySalary}" class="w-24 sm:w-28 px-2 py-1 border rounded-lg text-right font-bold" /></td>
+                              <td class="px-3 py-2 text-center font-bold">${days}</td>
+                              <td class="px-3 py-2 text-right font-semibold text-slate-700">${fmtINR(earned)}</td>
+                              <td class="px-3 py-2 text-right font-semibold text-blue-700">${fmtINR(paidThisMonth)}</td>
+                              <td class="px-3 py-2 text-right font-extrabold ${balanceDue > 0 ? 'text-emerald-700' : 'text-slate-400'}">${fmtINR(balanceDue)}</td>
+                              <td class="px-3 py-2 text-right whitespace-nowrap"><button type="button" data-hr-pay="${u.id}" data-amt="${balanceDue > 0 ? balanceDue : salRec.monthlySalary}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Pay / Advance</button></td>
+                            </tr>
+                          `;
+                        }).join('')}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-                <div class="overflow-x-auto">
-                  <table class="w-full text-left text-xs sm:text-sm">
-                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-3 py-2">Staff</th><th class="px-3 py-2 text-right">Monthly Salary ₹</th><th class="px-3 py-2 text-center">Present Days</th><th class="px-3 py-2 text-center">Worked Hrs</th><th class="px-3 py-2 text-right">Est. Payable</th><th class="px-3 py-2 text-right">Actions</th></tr></thead>
-                    <tbody class="divide-y divide-slate-100">
-                      ${(biz.users || []).map(u => {
-                        const salRec = biz.staffSalaries.find(s => s.userId === u.id) || { monthlySalary: 15000, advance: 0 };
-                        const uRecs = monthRecs.filter(r => r.userId === u.id);
-                        const days = uRecs.length;
-                        const hrs = uRecs.reduce((s, r) => s + calcWorkedMins(r) / 60, 0);
-                        const estPay = Math.max(0, Number(((salRec.monthlySalary / 30) * days - (Number(salRec.advance) || 0)).toFixed(2)));
-                        return `
-                          <tr>
-                            <td class="px-3 py-2 font-bold">${escapeHtml(u.name)}<div class="text-[10px] text-slate-400">${escapeHtml(u.role)}</div></td>
-                            <td class="px-3 py-2 text-right"><input type="number" step="500" min="0" data-hr-sal="${u.id}" value="${salRec.monthlySalary}" class="w-28 px-2 py-1 border rounded-lg text-right font-bold" /></td>
-                            <td class="px-3 py-2 text-center font-bold">${days}</td>
-                            <td class="px-3 py-2 text-center">${hrs.toFixed(1)}h</td>
-                            <td class="px-3 py-2 text-right font-extrabold text-emerald-700">${fmtINR(estPay)}</td>
-                            <td class="px-3 py-2 text-right whitespace-nowrap"><button type="button" data-hr-pay="${u.id}" data-amt="${estPay > 0 ? estPay : salRec.monthlySalary}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Pay &amp; Post</button></td>
-                          </tr>
-                        `;
-                      }).join('')}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              ` : (() => {
+                const salRec = biz.staffSalaries.find(s => s.userId === activeU.id) || { monthlySalary: 15000, advance: 0 };
+                const myApprovedRecs = monthRecs.filter(r => r.userId === activeU.id && r.approvalStatus !== 'pending' && r.approvalStatus !== 'rejected');
+                const myPendRecs = monthRecs.filter(r => r.userId === activeU.id && (r.approvalStatus === 'pending' || r.outApprovalStatus === 'pending'));
+                const days = myApprovedRecs.length;
+                const hrs = myApprovedRecs.reduce((s, r) => s + calcWorkedMins(r) / 60, 0);
+                const earned = Number(((salRec.monthlySalary / 30) * days).toFixed(2));
+                const myPays = (biz.salaryPayments || []).filter(p => p.userId === activeU.id && p.month === st.month);
+                const paidAmt = myPays.reduce((s, p) => s + (Number(p.amount) || 0), 0) + (Number(salRec.advance) || 0);
+                const balanceDue = Math.max(0, Number((earned - paidAmt).toFixed(2)));
+                return `
+                  <div class="space-y-4">
+                    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 class="text-base font-extrabold text-slate-900">My Salary &amp; Attendance Summary — ${escapeHtml(activeU.name)} (${st.month})</h3>
+                          <p class="text-xs text-slate-500">Live view of your approved worked days, earned salary, received payments, and remaining balance.</p>
+                        </div>
+                        ${myPendRecs.length ? `<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">⏳ ${myPendRecs.length} punch awaiting Admin approval</span>` : ''}
+                      </div>
+                      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-slate-500 font-bold">Monthly Salary</div><div class="text-lg font-extrabold text-slate-900 mt-0.5">${fmtINR(salRec.monthlySalary)}</div></div>
+                        <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200"><div class="text-blue-700 font-bold">Present Days</div><div class="text-lg font-extrabold text-blue-900 mt-0.5">${days} days</div><div class="text-[10px] text-blue-600">${hrs.toFixed(1)} hrs worked</div></div>
+                        <div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200"><div class="text-indigo-700 font-bold">Earned So Far</div><div class="text-lg font-extrabold text-indigo-900 mt-0.5">${fmtINR(earned)}</div></div>
+                        <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200"><div class="text-amber-800 font-bold">Received / Advance</div><div class="text-lg font-extrabold text-amber-900 mt-0.5">${fmtINR(paidAmt)}</div></div>
+                        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300"><div class="text-emerald-800 font-bold">Balance Receivable</div><div class="text-lg font-extrabold text-emerald-800 mt-0.5">${fmtINR(balanceDue)}</div></div>
+                      </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                      <h4 class="text-sm font-extrabold text-slate-900 mb-3">Salary &amp; Advance Payments Received (${st.month})</h4>
+                      <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                          <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Note / Mode</th><th class="px-3 py-2">Paid By</th><th class="px-3 py-2 text-right">Amount ₹</th></tr></thead>
+                          <tbody class="divide-y divide-slate-100">
+                            ${myPays.length ? myPays.slice().reverse().map(p => `
+                              <tr>
+                                <td class="px-3 py-2 font-semibold">${escapeHtml(p.date)}</td>
+                                <td class="px-3 py-2">${escapeHtml(p.note || 'Salary Payment')}</td>
+                                <td class="px-3 py-2 text-slate-500">${escapeHtml(p.paidBy || 'Admin')}</td>
+                                <td class="px-3 py-2 text-right font-extrabold text-emerald-700">${fmtINR(p.amount)}</td>
+                              </tr>
+                            `).join('') : `<tr><td colspan="4" class="p-5 text-center text-slate-400">No salary payments recorded yet in ${st.month}.</td></tr>`}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              })()}
             `}
           </div>
         `;
@@ -9825,7 +10038,7 @@ STRICT RULES:
         const mInp = document.getElementById('hr-month-inp');
         if (mInp) mInp.addEventListener('change', e => { st.month = e.target.value; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); });
 
-        // 1. Live Front-Camera Selfie Capture (compressed to tiny 200px JPEG thumbnail for Firebase!)
+        // 1. Live Front-Camera Selfie Capture -> automatically triggers mandatory Location verification!
         const selfieBtn = document.getElementById('hr-selfie-btn');
         if (selfieBtn) selfieBtn.addEventListener('click', async () => {
           if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('Camera unavailable on this browser', 'error'); return; }
@@ -9853,28 +10066,14 @@ STRICT RULES:
             const c = document.createElement('canvas'); c.width = 200; c.height = 200;
             c.getContext('2d').drawImage(vid, 0, 0, 200, 200);
             st.lastSelfie = c.toDataURL('image/jpeg', 0.65);
-            stopCam(); closeModal(); showToast('Selfie captured ✓', 'success');
-            renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+            stopCam(); closeModal(); showToast('Selfie captured ✓ Verifying location...', 'info');
+            runGpsVerification();
           });
         });
 
-        // 2. Live GPS Geofence Check
+        // 2. Live GPS Geofence Check (with automatic indoor Network/Wi-Fi fallback)
         const gpsBtn = document.getElementById('hr-gps-btn');
-        if (gpsBtn) gpsBtn.addEventListener('click', () => {
-          if (!navigator.geolocation) { showToast('GPS not supported on this device', 'error'); return; }
-          showToast('Fetching live GPS location...', 'info');
-          navigator.geolocation.getCurrentPosition(pos => {
-            const lat = pos.coords.latitude, lng = pos.coords.longitude;
-            let dist = null, inRange = true;
-            if (biz.hrConfig.shopLat && biz.hrConfig.shopLng) {
-              dist = haversineMeters(lat, lng, biz.hrConfig.shopLat, biz.hrConfig.shopLng);
-              inRange = dist <= (Number(biz.hrConfig.radiusMeters) || 150);
-            }
-            st.lastGps = { lat, lng, dist, inRange };
-            showToast(dist !== null ? (inRange ? `Verified inside shop (${dist}m) ✓` : `Warning: ${dist}m away from shop!`) : 'GPS captured ✓', inRange ? 'success' : 'error');
-            renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
-          }, () => showToast('Location permission denied — please enable GPS.', 'error'), { enableHighAccuracy: true, timeout: 12000 });
-        });
+        if (gpsBtn) gpsBtn.addEventListener('click', () => runGpsVerification());
 
         // 3. Biometric (Face ID / Fingerprint via WebAuthn)
         const bioBtn = document.getElementById('hr-bio-btn');
@@ -9885,20 +10084,54 @@ STRICT RULES:
           renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
         });
 
-        // 4. Punch In / Break / Punch Out actions
+        // 4. Mandatory Selfie + Verified Location Punch In
         const pInBtn = document.getElementById('hr-punch-in-btn');
         if (pInBtn) pInBtn.addEventListener('click', () => {
           if (!st.lastSelfie) { showToast('Please capture your live Selfie first!', 'error'); return; }
+          if (!st.lastGps) {
+            showToast('Location verification is mandatory! Checking location now...', 'error');
+            if (!st.gpsLoading && !st.gpsError) runGpsVerification();
+            return;
+          }
+          if (st.lastGps.inRange === false) {
+            showToast(`Outside shop location (${st.lastGps.dist}m away). Move inside the shop and tap Retry GPS.`, 'error');
+            return;
+          }
           biz.attendance.push({
             id: 'att_' + Date.now(), userId: activeU.id, userName: activeU.name, date: today,
             inTime: nowTimeIST(), inTs: Date.now(), inSelfie: st.lastSelfie,
-            inLat: st.lastGps ? st.lastGps.lat : null, inLng: st.lastGps ? st.lastGps.lng : null,
-            inDist: st.lastGps ? st.lastGps.dist : null, inRange: st.lastGps ? st.lastGps.inRange : true,
+            inLat: st.lastGps.lat, inLng: st.lastGps.lng,
+            inDist: st.lastGps.dist, inRange: st.lastGps.inRange,
+            inSource: st.lastGps.source || 'GPS',
+            approvalStatus: 'approved',
             bioVerified: st.bioVerified, totalBreakMs: 0, breakStartTs: null, outTime: '', outTs: null
           });
-          savePlatform(biz.id); showToast('Punched In successfully ✓', 'success');
+          st.lastGps = null; st.gpsError = null;
+          savePlatform(biz.id); showToast('Punched In with verified Selfie & Location ✓', 'success');
           renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
         });
+
+        // 4b. Request Punch In with Admin Approval (ONLY on GPS/Network Error)
+        const reqInBtn = document.getElementById('hr-req-in-btn');
+        if (reqInBtn) reqInBtn.addEventListener('click', () => {
+          if (!st.lastSelfie) { showToast('Please capture your live Selfie first!', 'error'); return; }
+          if (!st.gpsError) { showToast('Admin approval is only for GPS/Network errors.', 'error'); return; }
+          const noteEl = document.getElementById('hr-approval-note');
+          const note = noteEl ? noteEl.value.trim() : '';
+          biz.attendance.push({
+            id: 'att_' + Date.now(), userId: activeU.id, userName: activeU.name, date: today,
+            inTime: nowTimeIST(), inTs: Date.now(), inSelfie: st.lastSelfie,
+            inLat: null, inLng: null, inDist: null, inRange: false,
+            approvalStatus: 'pending',
+            gpsErrorReason: st.gpsError.message || 'Location / Network Error',
+            approvalNote: note,
+            bioVerified: st.bioVerified, totalBreakMs: 0, breakStartTs: null, outTime: '', outTs: null
+          });
+          st.gpsError = null;
+          savePlatform(biz.id); showToast('Punch In submitted for Admin Approval ⏳', 'info');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        });
+
         const brkStart = document.getElementById('hr-break-start-btn');
         if (brkStart && myTodayRec) brkStart.addEventListener('click', () => {
           myTodayRec.breakStartTs = Date.now();
@@ -9914,29 +10147,93 @@ STRICT RULES:
           savePlatform(biz.id); showToast('Resumed from break ✓', 'success');
           renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
         });
+
+        // 4c. Mandatory Verified Location Punch Out
         const pOutBtn = document.getElementById('hr-punch-out-btn');
         if (pOutBtn && myTodayRec) pOutBtn.addEventListener('click', () => {
+          if (!st.lastGps) {
+            showToast('Location verification is mandatory for Punch Out! Checking location...', 'error');
+            if (!st.gpsLoading && !st.gpsError) runGpsVerification();
+            return;
+          }
+          if (st.lastGps.inRange === false) {
+            showToast(`Outside shop location (${st.lastGps.dist}m away). Move inside the shop and tap Retry GPS.`, 'error');
+            return;
+          }
           if (myTodayRec.breakStartTs) {
             myTodayRec.totalBreakMs = (Number(myTodayRec.totalBreakMs) || 0) + Math.max(0, Date.now() - myTodayRec.breakStartTs);
             myTodayRec.breakStartTs = null;
           }
           myTodayRec.outTime = nowTimeIST(); myTodayRec.outTs = Date.now();
-          myTodayRec.outLat = st.lastGps ? st.lastGps.lat : null; myTodayRec.outLng = st.lastGps ? st.lastGps.lng : null;
-          savePlatform(biz.id); showToast('Punched Out successfully ✓', 'success');
+          myTodayRec.outLat = st.lastGps.lat; myTodayRec.outLng = st.lastGps.lng;
+          myTodayRec.outDist = st.lastGps.dist; myTodayRec.outApprovalStatus = 'approved';
+          st.lastGps = null; st.gpsError = null;
+          savePlatform(biz.id); showToast('Punched Out with verified Location ✓', 'success');
           renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
         });
 
-        // Pin Shop GPS
+        // 4d. Request Punch Out with Admin Approval (ONLY on GPS/Network Error)
+        const reqOutBtn = document.getElementById('hr-req-out-btn');
+        if (reqOutBtn && myTodayRec) reqOutBtn.addEventListener('click', () => {
+          if (!st.gpsError) { showToast('Admin approval is only for GPS/Network errors.', 'error'); return; }
+          const noteEl = document.getElementById('hr-approval-note');
+          const note = noteEl ? noteEl.value.trim() : '';
+          if (myTodayRec.breakStartTs) {
+            myTodayRec.totalBreakMs = (Number(myTodayRec.totalBreakMs) || 0) + Math.max(0, Date.now() - myTodayRec.breakStartTs);
+            myTodayRec.breakStartTs = null;
+          }
+          myTodayRec.outTime = nowTimeIST(); myTodayRec.outTs = Date.now();
+          myTodayRec.outLat = null; myTodayRec.outLng = null;
+          myTodayRec.outApprovalStatus = 'pending';
+          myTodayRec.outGpsErrorReason = st.gpsError.message || 'Location / Network Error';
+          myTodayRec.outApprovalNote = note;
+          st.gpsError = null;
+          savePlatform(biz.id); showToast('Punch Out submitted for Admin Approval ⏳', 'info');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        });
+
+        // Admin Approve / Reject Location-Error Punches
+        el.querySelectorAll('[data-hr-approve-id]').forEach(btn => btn.addEventListener('click', () => {
+          const rec = biz.attendance.find(a => a.id === btn.dataset.hrApproveId);
+          if (!rec) return;
+          if (btn.dataset.hrApproveKind === 'out') {
+            rec.outApprovalStatus = 'approved_admin';
+            rec.outApprovedBy = activeU.name;
+          } else {
+            rec.approvalStatus = 'approved_admin';
+            rec.approvedBy = activeU.name;
+          }
+          savePlatform(biz.id); showToast(`Approved ${rec.userName}'s punch ✓`, 'success');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        el.querySelectorAll('[data-hr-reject-id]').forEach(btn => btn.addEventListener('click', () => {
+          const rec = biz.attendance.find(a => a.id === btn.dataset.hrRejectId);
+          if (!rec) return;
+          if (btn.dataset.hrRejectKind === 'out') {
+            rec.outApprovalStatus = 'rejected';
+            rec.outApprovedBy = activeU.name;
+          } else {
+            rec.approvalStatus = 'rejected';
+            rec.approvedBy = activeU.name;
+          }
+          savePlatform(biz.id); showToast(`Rejected ${rec.userName}'s punch`, 'info');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+
+        // Pin Shop GPS (using robust 2-stage GPS + Network fallback)
         const pinBtn = document.getElementById('hr-pin-shop-btn');
-        if (pinBtn) pinBtn.addEventListener('click', () => {
-          if (!navigator.geolocation) { showToast('GPS unavailable', 'error'); return; }
-          navigator.geolocation.getCurrentPosition(pos => {
+        if (pinBtn) pinBtn.addEventListener('click', async () => {
+          showToast('Fetching Shop GPS location...', 'info');
+          try {
+            const { pos, source } = await getLivePositionWithFallback();
             biz.hrConfig.shopLat = pos.coords.latitude;
             biz.hrConfig.shopLng = pos.coords.longitude;
             biz.hrConfig.radiusMeters = Number(document.getElementById('hr-radius-sel').value) || 150;
-            savePlatform(biz.id); showToast('Shop GPS Location pinned ✓', 'success');
+            savePlatform(biz.id); showToast(`Shop GPS Location pinned (${source}) ✓`, 'success');
             renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
-          }, () => showToast('Allow GPS permission to pin shop location', 'error'), { enableHighAccuracy: true });
+          } catch (errObj) {
+            showToast((errObj && errObj.message) || 'Allow GPS permission to pin shop location', 'error');
+          }
         });
         const radSel = document.getElementById('hr-radius-sel');
         if (radSel) radSel.addEventListener('change', e => { biz.hrConfig.radiusMeters = Number(e.target.value) || 150; savePlatform(biz.id); });
@@ -9951,12 +10248,31 @@ STRICT RULES:
         }));
         el.querySelectorAll('[data-hr-pay]').forEach(btn => btn.addEventListener('click', () => {
           const u = (biz.users || []).find(x => x.id === btn.dataset.hrPay);
-          const amt = Number(btn.dataset.amt) || 0;
-          if (!u || amt <= 0) { showToast('Enter valid salary amount', 'error'); return; }
-          ensureAccountingProData(biz);
-          biz.vouchers.push({ id: 'v_' + Date.now(), type: 'Payment', date: todayISO(0), debitAccount: 'Staff Salary Account', creditAccount: 'Cash-in-Hand', amount: amt, narration: `Salary paid to ${u.name} (${st.month})`, createdBy: getActiveUser().name });
-          biz.expenses.push({ id: 'ex_' + Date.now(), date: todayISO(0), expenseType: 'Daily Expense', book: 'Cash', category: 'Staff Salary', vendorName: u.name, vendorGstin: '', billNo: `SAL-${st.month}`, taxableAmount: amt, gstPct: 0, gstAmount: 0, netAmount: amt, notes: `Monthly Salary (${st.month})` });
-          savePlatform(biz.id); showToast(`Paid ${fmtINR(amt)} salary to ${u.name} & posted to Accounts!`, 'success');
+          const defAmt = Number(btn.dataset.amt) || 0;
+          if (!u) return;
+          openModal(`Pay Salary / Advance — ${escapeHtml(u.name)}`, `
+            <div class="space-y-3 text-xs">
+              <div><label class="block font-bold text-slate-700 mb-1">Amount to Pay (₹)</label><input type="number" id="hr-pay-amt" step="100" min="1" value="${defAmt}" class="w-full px-3 py-2 border rounded-xl font-extrabold text-sm" /></div>
+              <div><label class="block font-bold text-slate-700 mb-1">Payment Mode / Note</label><input type="text" id="hr-pay-note" value="Salary (${st.month})" class="w-full px-3 py-2 border rounded-xl" /></div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="hr-pay-cancel" class="px-4 py-2 border rounded-xl font-semibold">Cancel</button>
+                <button type="button" id="hr-pay-confirm" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold">Pay &amp; Post to Accounts</button>
+              </div>
+            </div>
+          `, 'max-w-sm');
+          document.getElementById('hr-pay-cancel').addEventListener('click', closeModal);
+          document.getElementById('hr-pay-confirm').addEventListener('click', () => {
+            const amt = Number(document.getElementById('hr-pay-amt').value) || 0;
+            const note = (document.getElementById('hr-pay-note').value || '').trim() || `Salary (${st.month})`;
+            if (amt <= 0) { showToast('Enter valid salary amount', 'error'); return; }
+            ensureAccountingProData(biz);
+            biz.salaryPayments.push({ id: 'sp_' + Date.now(), userId: u.id, userName: u.name, month: st.month, date: todayISO(0), amount: amt, note, paidBy: getActiveUser().name });
+            biz.vouchers.push({ id: 'v_' + Date.now(), type: 'Payment', date: todayISO(0), debitAccount: 'Staff Salary Account', creditAccount: 'Cash-in-Hand', amount: amt, narration: `${note} — ${u.name}`, createdBy: getActiveUser().name });
+            biz.expenses.push({ id: 'ex_' + Date.now(), date: todayISO(0), expenseType: 'Daily Expense', book: 'Cash', category: 'Staff Salary', vendorName: u.name, vendorGstin: '', billNo: `SAL-${st.month}`, taxableAmount: amt, gstPct: 0, gstAmount: 0, netAmount: amt, notes: note });
+            closeModal(); savePlatform(biz.id);
+            showToast(`Paid ${fmtINR(amt)} to ${u.name} & updated balance ✓`, 'success');
+            renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          });
         }));
       }
 
