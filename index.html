@@ -201,6 +201,9 @@
             <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
             <span>Logout</span>
           </button>
+          <button id="quick-staff-punch-btn" type="button" class="hidden items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl shadow-sm transition shrink-0 whitespace-nowrap" title="Quick Staff Punch In / Out">
+            <span id="quick-staff-punch-label">▶ Punch In</span>
+          </button>
           <button id="quick-new-sale-btn" class="hidden items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl shadow-sm transition shrink-0 whitespace-nowrap">
             <i data-lucide="plus" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
             <span>New Bill</span>
@@ -3626,6 +3629,8 @@ STRICT RULES:
         document.getElementById('header-gstin-pill').classList.remove('xl:inline-flex');
         document.getElementById('quick-new-sale-btn').classList.add('hidden');
         document.getElementById('quick-new-sale-btn').classList.remove('inline-flex');
+        const saPunchBtn = document.getElementById('quick-staff-punch-btn');
+        if (saPunchBtn) { saPunchBtn.classList.add('hidden'); saPunchBtn.classList.remove('inline-flex'); }
         document.getElementById('return-superadmin-btn').classList.add('hidden');
         document.getElementById('return-superadmin-btn').classList.remove('inline-flex');
         const saBack = document.getElementById('back-home-btn');
@@ -4162,6 +4167,7 @@ STRICT RULES:
         const quickBtn = document.getElementById('quick-new-sale-btn');
         if (hasPerm('sales') && !biz.needsSetup) { quickBtn.classList.remove('hidden'); quickBtn.classList.add('inline-flex'); }
         else { quickBtn.classList.add('hidden'); quickBtn.classList.remove('inline-flex'); }
+        updateQuickStaffPunchBtn(biz);
 
         const container = document.getElementById('app-content');
         if (user.mustChangePassword && !platform.session.impersonating) {
@@ -9744,8 +9750,34 @@ STRICT RULES:
         }
       }
 
+      function updateQuickStaffPunchBtn(biz) {
+        const btn = document.getElementById('quick-staff-punch-btn');
+        const lbl = document.getElementById('quick-staff-punch-label');
+        if (!btn || !lbl) return;
+        const u = getActiveUser();
+        const isRegularStaff = !!(biz && !biz.needsSetup && u && !u.isOwner && !u.isSuperAdmin && u.role !== 'Business Owner' && !(platform.session && platform.session.impersonating));
+        if (!isRegularStaff) {
+          btn.classList.add('hidden'); btn.classList.remove('inline-flex');
+          return;
+        }
+        const todayRec = (biz.attendance || []).find(a => a.userId === u.id && a.date === todayISO(0));
+        btn.classList.remove('hidden', 'bg-emerald-600', 'hover:bg-emerald-700', 'bg-rose-600', 'hover:bg-rose-700', 'bg-emerald-100', 'hover:bg-emerald-200', 'text-white', 'text-emerald-800', 'border', 'border-emerald-300');
+        btn.classList.add('inline-flex');
+        if (!todayRec) {
+          btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
+          lbl.textContent = '▶ Punch In';
+        } else if (!todayRec.outTime) {
+          btn.classList.add('bg-rose-600', 'hover:bg-rose-700', 'text-white');
+          lbl.textContent = '■ Punch Out';
+        } else {
+          btn.classList.add('bg-emerald-100', 'hover:bg-emerald-200', 'text-emerald-800', 'border', 'border-emerald-300');
+          lbl.textContent = '✓ Punched Out';
+        }
+      }
+
       function renderStaffHR(el, biz) {
         ensureHrData(biz);
+        updateQuickStaffPunchBtn(biz);
         const st = hrState;
         const activeU = getActiveUser();
         const isAdmin = activeU.isOwner || hasPerm('users');
@@ -11273,6 +11305,7 @@ STRICT RULES:
       }
 
       // ================= 7. STAFF LOGINS & PERMISSIONS =================
+      const expandedStaffPerms = new Set();
       function renderUsers(el, biz) {
         ensureHrData(biz);
         ensureAccountingProData(biz);
@@ -11471,40 +11504,49 @@ STRICT RULES:
               </div>
               <button id="create-user-btn" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">+ Create Staff</button>
             </div>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="space-y-3">
               ${biz.users.map(u => {
                 const salRec = biz.staffSalaries.find(s => s.userId === u.id) || { monthlySalary: 15000 };
+                const isExp = expandedStaffPerms.has(u.id);
+                const enabledCount = u.isOwner ? PERMISSION_DEFS.length : PERMISSION_DEFS.filter(p => (u.permissions || {})[p.key] === true).length;
                 return `
-                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-                    <div class="flex items-start justify-between gap-3 pb-3 border-b">
-                      <div class="flex items-center gap-3">
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm transition">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <div class="flex items-center gap-3 min-w-0">
                         ${u.photo
-                          ? `<img src="${u.photo}" alt="${escapeHtml(u.name)}" class="w-12 h-12 rounded-xl object-cover border border-slate-300 shrink-0" />`
-                          : `<div class="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center font-extrabold text-slate-500 text-sm shrink-0">${escapeHtml((u.name || 'S').slice(0,2).toUpperCase())}</div>`}
-                        <div>
+                          ? `<img src="${u.photo}" alt="${escapeHtml(u.name)}" class="w-11 h-11 rounded-xl object-cover border border-slate-300 shrink-0" />`
+                          : `<div class="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center font-extrabold text-slate-500 text-sm shrink-0">${escapeHtml((u.name || 'S').slice(0,2).toUpperCase())}</div>`}
+                        <div class="min-w-0">
                           <div class="flex flex-wrap items-center gap-1.5">
                             <h3 class="text-sm font-extrabold text-slate-900">${escapeHtml(u.name)}</h3>
                             ${getRoleBadge(u)}
                           </div>
                           <div class="text-[11px] text-slate-500 mt-0.5">
                             ${escapeHtml(u.designation || u.role || 'Staff')}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''} · <strong class="text-emerald-700">${fmtINR(salRec.monthlySalary)}/mo</strong>
+                            ${u.loginEnabled !== false ? ` · ID: <span class="font-mono font-bold text-slate-800">${escapeHtml(u.username)}</span> · Pass: <span class="font-mono">${escapeHtml(u.password)}</span>` : ''}
                           </div>
-                          ${u.loginEnabled !== false ? `<div class="text-[11px] text-slate-500 mt-0.5">ID: <span class="font-mono font-bold text-slate-800">${escapeHtml(u.username)}</span> · Pass: <span class="font-mono">${escapeHtml(u.password)}</span></div>` : ''}
                         </div>
                       </div>
-                      <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                        ${u.loginEnabled !== false ? `<button type="button" data-copy-staff-link="${u.id}" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold">Copy Link</button>` : ''}
-                        <button type="button" data-edit-user="${u.id}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">Edit</button>
-                        ${!u.isOwner ? `<button type="button" data-del-user="${u.id}" class="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 text-[11px] font-bold">Delete</button>` : ''}
+                      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        ${u.loginEnabled !== false ? `
+                          <button type="button" data-toggle-perms="${u.id}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${isExp ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'}">
+                            <span class="text-sm leading-none">${isExp ? '−' : '+'}</span>
+                            <span>Permissions (${enabledCount})</span>
+                            <span class="text-[10px]">${isExp ? '▲' : '▼'}</span>
+                          </button>
+                          <button type="button" data-copy-staff-link="${u.id}" class="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">Copy Link</button>
+                        ` : ''}
+                        <button type="button" data-edit-user="${u.id}" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Edit</button>
+                        ${!u.isOwner ? `<button type="button" data-del-user="${u.id}" class="px-2 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 text-xs font-bold">Delete</button>` : ''}
                       </div>
                     </div>
 
-                    ${u.loginEnabled !== false ? `
-                      <div class="space-y-2">
+                    ${u.loginEnabled !== false && isExp ? `
+                      <div class="mt-3.5 pt-3.5 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                         ${PERMISSION_TREE.map(grp => `
-                          <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
+                          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
                             <div class="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-1.5">${grp.group}</div>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-2 border-l-2 border-slate-300">
+                            <div class="space-y-1.5 pl-2 border-l-2 border-slate-300">
                               ${grp.items.map(p => {
                                 const checked = u.isOwner ? true : (typeof (u.permissions || {})[p.key] === 'boolean' ? u.permissions[p.key] : false);
                                 return `<label class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-xs cursor-pointer"><input type="checkbox" data-perm-user="${u.id}" data-perm-key="${p.key}" ${checked ? 'checked' : ''} ${u.isOwner ? 'disabled' : ''} /><span>${p.label}</span></label>`;
@@ -11513,7 +11555,7 @@ STRICT RULES:
                           </div>
                         `).join('')}
                       </div>
-                    ` : `<div class="p-3 rounded-xl bg-slate-50 border border-dashed text-xs text-slate-500">App login is disabled for this staff member. Click <strong>Edit</strong> to enable Login ID &amp; Attendance access.</div>`}
+                    ` : ''}
                   </div>
                 `;
               }).join('')}
@@ -11522,6 +11564,12 @@ STRICT RULES:
         `;
 
         document.getElementById('create-user-btn').addEventListener('click', () => openStaffFormModal(null));
+        el.querySelectorAll('[data-toggle-perms]').forEach(btn => btn.addEventListener('click', () => {
+          const uid = btn.dataset.togglePerms;
+          if (expandedStaffPerms.has(uid)) expandedStaffPerms.delete(uid);
+          else expandedStaffPerms.add(uid);
+          renderUsers(el, biz); if (window.lucide) lucide.createIcons();
+        }));
         el.querySelectorAll('[data-edit-user]').forEach(btn => btn.addEventListener('click', () => {
           const u = biz.users.find(x => x.id === btn.dataset.editUser);
           if (u) openStaffFormModal(u);
@@ -11779,6 +11827,7 @@ STRICT RULES:
         if (lb) lb.click();
       });
       document.getElementById('quick-new-sale-btn').addEventListener('click', () => { if (hasPerm('sales')) { currentView = 'sales'; posForm.subTab = 'pos'; renderRoot(); } });
+      document.getElementById('quick-staff-punch-btn').addEventListener('click', () => { hrState.tab = 'punch'; currentView = 'staff_hr'; renderRoot(); });
 
       processInviteHash();
       renderRoot();
