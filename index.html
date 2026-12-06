@@ -2536,9 +2536,13 @@ STRICT RULES:
               dataUrl = await new Promise((resolve, reject) => {
                 const im = new Image();
                 im.onload = () => {
-                  const u = drawSharpToDataUrl(im, im.naturalWidth || im.width, im.naturalHeight || im.height);
+                  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+                  // If hardware photo orientation disagrees with live video stream orientation, fall back to video frame for exact WYSIWYG!
+                  const vidLandscape = vid.videoWidth >= vid.videoHeight;
+                  const imgLandscape = iw >= ih;
                   URL.revokeObjectURL(objUrl);
-                  resolve(u);
+                  if (vidLandscape !== imgLandscape) { resolve(''); return; }
+                  resolve(drawSharpToDataUrl(im, iw, ih));
                 };
                 im.onerror = (e) => { URL.revokeObjectURL(objUrl); reject(e); };
                 im.src = objUrl;
@@ -2886,7 +2890,7 @@ STRICT RULES:
           const objUrl = URL.createObjectURL(f);
           const ti = new Image();
           ti.onload = () => {
-            const maxDim = window.innerWidth < 768 ? 2400 : 2600;
+            const maxDim = window.innerWidth < 768 ? 1900 : 2400;
             const sc = Math.min(1, maxDim / Math.max(ti.naturalWidth || 1, ti.naturalHeight || 1));
             const c = document.createElement('canvas');
             c.width = Math.round((ti.naturalWidth || 1000) * sc);
@@ -2910,7 +2914,7 @@ STRICT RULES:
             const swap = pg.rotDeg === 90 || pg.rotDeg === 270;
             const fullW = swap ? im.naturalHeight : im.naturalWidth;
             const fullH = swap ? im.naturalWidth : im.naturalHeight;
-            const maxDim = window.innerWidth < 768 ? 2400 : 2600;
+            const maxDim = window.innerWidth < 768 ? 1900 : 2400;
             const baseScale = Math.min(1, maxDim / Math.max(fullW, fullH));
             const rotC = document.createElement('canvas');
             rotC.width = Math.max(1, Math.round(fullW * baseScale));
@@ -2970,9 +2974,10 @@ STRICT RULES:
 
             if (!parsedPage) {
               try {
-                const ocrOut = await extractStructuredImageOCR(straightenedUrl, biz.settings.gstin, 0);
+                const ocrOut = await extractStructuredImageOCR(straightenedUrl, biz.settings.gstin, null);
                 parsedPage = ocrOut.parsed;
                 rawPageText = ocrOut.rawText;
+                if (pIdx === 0 && ocrOut.previewUrl) purchaseForm.scanPreviewUrl = ocrOut.previewUrl;
               } catch (err) {
                 continue;
               }
@@ -3154,7 +3159,7 @@ STRICT RULES:
           return await Tesseract.recognize(canvasEl, 'eng');
         };
 
-        const anglesToTry = forcedDeg !== null ? [((forcedDeg % 360) + 360) % 360] : [0, 90, 270, 180];
+        const anglesToTry = forcedDeg !== null ? [((forcedDeg % 360) + 360) % 360] : [0, 180, 90, 270];
         let best = null;
 
         for (let idx = 0; idx < anglesToTry.length; idx++) {
@@ -3170,7 +3175,7 @@ STRICT RULES:
           if (!best || sc > best.score) {
             best = { score: sc, deg, res, txt, width: cwTmp, height: chTmp, previewUrl };
           }
-          if (forcedDeg !== null || sc >= 150) break;
+          if (forcedDeg !== null || sc >= 115) break;
         }
 
         const rawText = best ? best.txt : '';
@@ -3522,6 +3527,7 @@ STRICT RULES:
               if (hdrLineIdx === -1 && m[1].length < 6) return false; // outside header zone, require 6-8 digit HSN to avoid dates/pins!
               if (/^(19|20)\d{2}$/.test(m[1])) return false; // skip years
               if (/^6[789]\d{4}$/.test(m[1]) && m[1].length === 6) return false; // skip Kerala PIN codes 67xxxx-69xxxx
+              if (m[1].length === 6 && /^[6-9]\d{5}$/.test(m[1]) && /^\s+\d{4}\b/.test(normL.slice(m.index + m[1].length))) return false; // skip split 10-digit Indian phone numbers (e.g. 944790 1951)
               return true;
             });
             const bestHsnM = hsnMatches.find(m => m[1].length >= 6) || (hsnMatches.length ? hsnMatches[hsnMatches.length - 1] : null);
@@ -3551,6 +3557,9 @@ STRICT RULES:
               .replace(/^[^A-Za-z0-9]+/, '')
               .replace(/\s+/g, ' ')
               .trim();
+            // Skip contact/header lines (Mob, Phone, GPay, Email, GSTIN, PAN, Bank)
+            if (/\b(mob|mobile|phone|g\s*pay|whatsapp|customer\s*care|email|www\.|gstin|pan\s*:|tin\s*:|ifsc|fssai|authorised|dealer|trivandrum)\b/i.test(normL)) continue;
+            itemName = itemName.replace(/\s+[a-z]{1,2}\d{5,7}$/i, '').trim();
             if (!itemName || itemName.length < 3 || !/[A-Za-z]{2,}/.test(itemName)) continue;
             if (/^(total|sub\s*total|grand\s*total|cgst|sgst|igst|round\s*off|taxable|hsn|gstin|date|invoice|received)/i.test(itemName)) continue;
 
@@ -3633,6 +3642,8 @@ STRICT RULES:
               qty = 1;
             }
 
+            // Never add garbage rows with zero Buy Rate (e.g., phone numbers, headers, invoice numbers)
+            if (!rate || rate <= 0) continue;
             items.push({ name: itemName, hsn, qty, mrp, rate, gst });
           }
 
@@ -12112,7 +12123,7 @@ STRICT RULES:
           const objUrl = URL.createObjectURL(file);
           const tmpImg = new Image();
           tmpImg.onload = async () => {
-            const maxDim = window.innerWidth < 768 ? 2400 : 2600;
+            const maxDim = window.innerWidth < 768 ? 1900 : 2400;
             const sc = Math.min(1, maxDim / Math.max(tmpImg.naturalWidth || 1, tmpImg.naturalHeight || 1));
             const c = document.createElement('canvas');
             c.width = Math.round((tmpImg.naturalWidth || 1000) * sc);
