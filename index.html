@@ -9184,6 +9184,19 @@ STRICT RULES:
         if (!Array.isArray(biz.vouchers)) biz.vouchers = [];
         if (!Array.isArray(biz.fixedAssets)) biz.fixedAssets = [];
         if (!Array.isArray(biz.tdsEntries)) biz.tdsEntries = [];
+        // Ensure every staff member has a Current Liabilities ledger (Staff Payable — <Name>)
+        (biz.users || []).forEach(u => {
+          if (!u || u.isOwner) return;
+          const accId = 'coa_staff_' + u.id;
+          const expectedName = 'Staff Payable — ' + u.name;
+          const existing = biz.coaAccounts.find(a => a.id === accId || a.staffUserId === u.id);
+          if (!existing) {
+            biz.coaAccounts.push({ id: accId, name: expectedName, group: 'Current Liabilities', opening: 0, drCr: 'Cr', staffUserId: u.id });
+          } else {
+            existing.name = expectedName;
+            existing.group = 'Current Liabilities';
+          }
+        });
       }
 
       const IT_DEP_BLOCKS = [
@@ -9266,9 +9279,25 @@ STRICT RULES:
         };
 
         const directExpTotal = groupNet('Direct Expenses', false);
-        const indirectExpVouch = groupNet('Indirect Expenses', false);
-        const indirectExpModule = fyExps.reduce((s, x) => s + (Number(x.netAmount) || Number(x.taxableAmount) || 0), 0);
-        const totalIndirectExp = indirectExpVouch + indirectExpModule;
+        // Live Staff Salary from Attendance & Salary Payments for FY (prevents double-counting with Expense/Voucher logs)
+        const fyAttApproved = (biz.attendance || []).filter(r => inFy(r.date) && r.approvalStatus !== 'pending' && r.approvalStatus !== 'rejected');
+        const fySalaryEarned = (biz.users || []).reduce((sum, u) => {
+          const salRec = (biz.staffSalaries || []).find(s => s.userId === u.id);
+          const mSal = salRec ? (Number(salRec.monthlySalary) || 0) : 0;
+          if (mSal <= 0) return sum;
+          const days = fyAttApproved.filter(r => r.userId === u.id).length;
+          return sum + Number(((mSal / 30) * days).toFixed(2));
+        }, 0);
+        const fySalaryPaid = (biz.salaryPayments || []).filter(p => inFy(p.date)).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+        const fySalaryPayable = Math.max(0, Number((fySalaryEarned - fySalaryPaid).toFixed(2)));
+        const salAccBalObj = accBal['Staff Salary Account'] || { dr: 0, cr: 0 };
+        const salVouchNet = Math.max(0, salAccBalObj.dr - salAccBalObj.cr);
+        const fyStaffSalaryExp = Number(Math.max(fySalaryEarned, fySalaryPaid, salVouchNet).toFixed(2));
+
+        const indirectExpVouch = Math.max(0, groupNet('Indirect Expenses', false) - salVouchNet);
+        const indirectExpModule = fyExps.filter(x => x.category !== 'Staff Salary').reduce((s, x) => s + (Number(x.netAmount) || Number(x.taxableAmount) || 0), 0);
+        const otherIndirectExp = indirectExpVouch + indirectExpModule;
+        const totalIndirectExp = otherIndirectExp + fyStaffSalaryExp;
         const indirectIncTotal = groupNet('Indirect Incomes', true);
 
         // Fixed Assets & WDV Depreciation
@@ -9411,7 +9440,8 @@ STRICT RULES:
                       <div class="flex justify-between text-rose-700"><span>Less: Direct Expenses</span><span class="font-bold">-${fmtINR(directExpTotal)}</span></div>
                       <div class="flex justify-between py-2 border-y border-slate-200 font-extrabold text-slate-900"><span>Gross Profit</span><span>${fmtINR(grossProfit)}</span></div>
                       <div class="flex justify-between"><span>Add: Indirect Incomes</span><span class="font-bold text-emerald-700">${fmtINR(indirectIncTotal)}</span></div>
-                      <div class="flex justify-between text-rose-700"><span>Less: Indirect Expenses &amp; Depreciation</span><span class="font-bold">-${fmtINR(totalIndirectExp)}</span></div>
+                      <div class="flex justify-between text-rose-700"><span>Less: Staff Salary (Earned/Paid: ${fmtINR(fySalaryPaid)} paid${fySalaryPayable > 0 ? ', ' + fmtINR(fySalaryPayable) + ' due' : ''})</span><span class="font-bold">-${fmtINR(fyStaffSalaryExp)}</span></div>
+                      <div class="flex justify-between text-rose-700"><span>Less: Other Indirect Expenses &amp; Depreciation</span><span class="font-bold">-${fmtINR(otherIndirectExp)}</span></div>
                       <div class="flex justify-between pt-2 border-t-2 border-slate-900 text-base font-extrabold ${netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}"><span>Net Profit / (Loss)</span><span>${fmtINR(netProfit)}</span></div>
                     </div>
                   </div>
@@ -9426,8 +9456,9 @@ STRICT RULES:
                         <div class="flex justify-between text-rose-700"><span>Less: Drawings</span><span class="font-bold">-${fmtINR(drawingsBal)}</span></div>
                         <div class="flex justify-between"><span>Loans &amp; Liabilities</span><span class="font-bold">${fmtINR(loansBal)}</span></div>
                         <div class="flex justify-between"><span>Sundry Creditors</span><span class="font-bold">${fmtINR(sundryCreditors)}</span></div>
+                        <div class="flex justify-between"><span>Staff Salary Payable (Current Liability)</span><span class="font-bold text-amber-800">${fmtINR(fySalaryPayable)}</span></div>
                         <div class="flex justify-between"><span>GST / TDS / TCS Payable</span><span class="font-bold">${fmtINR(netGstPayable + tdsPayableTotal + tcsPayableTotal)}</span></div>
-                        <div class="flex justify-between pt-1.5 border-t font-extrabold text-slate-900"><span>Total Liabilities</span><span>${fmtINR(capitalBal + netProfit - drawingsBal + loansBal + sundryCreditors + netGstPayable + tdsPayableTotal + tcsPayableTotal)}</span></div>
+                        <div class="flex justify-between pt-1.5 border-t font-extrabold text-slate-900"><span>Total Liabilities</span><span>${fmtINR(capitalBal + netProfit - drawingsBal + loansBal + sundryCreditors + fySalaryPayable + netGstPayable + tdsPayableTotal + tcsPayableTotal)}</span></div>
                       </div>
                       <div class="space-y-1.5 bg-slate-50 p-3 rounded-xl border">
                         <div class="font-extrabold text-slate-900 uppercase border-b pb-1">Assets</div>
@@ -9779,7 +9810,10 @@ STRICT RULES:
                 </button>
                 <button data-hr-tab="payroll" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='payroll' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">${isAdmin ? 'Salary &amp; Payroll' : 'My Salary &amp; Balance'}</button>
               </div>
-              <input id="hr-month-inp" type="month" value="${st.month}" class="px-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-white" />
+              <div class="flex items-center gap-2">
+                ${isAdmin ? `<button type="button" id="hr-goto-create-staff" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Create Staff</button>` : ''}
+                <input id="hr-month-inp" type="month" value="${st.month}" class="px-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-white" />
+              </div>
             </div>
 
             ${st.tab === 'punch' ? `
@@ -10037,6 +10071,8 @@ STRICT RULES:
         el.querySelectorAll('[data-hr-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.hrTab; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); }));
         const mInp = document.getElementById('hr-month-inp');
         if (mInp) mInp.addEventListener('change', e => { st.month = e.target.value; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); });
+        const gotoStaffBtn = document.getElementById('hr-goto-create-staff');
+        if (gotoStaffBtn) gotoStaffBtn.addEventListener('click', () => { currentView = 'users'; renderRoot(); setTimeout(() => { const b = document.getElementById('create-user-btn'); if (b) b.click(); }, 60); });
 
         // 1. Live Front-Camera Selfie Capture -> automatically triggers mandatory Location verification!
         const selfieBtn = document.getElementById('hr-selfie-btn');
@@ -11238,55 +11274,277 @@ STRICT RULES:
 
       // ================= 7. STAFF LOGINS & PERMISSIONS =================
       function renderUsers(el, biz) {
+        ensureHrData(biz);
+        ensureAccountingProData(biz);
+
+        const compressStaffPhoto = (file) => new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              const c = document.createElement('canvas'); c.width = 160; c.height = 160;
+              const ctx = c.getContext('2d');
+              const s = Math.min(img.width, img.height);
+              ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 160, 160);
+              resolve(c.toDataURL('image/jpeg', 0.72));
+            };
+            img.onerror = () => resolve('');
+            img.src = reader.result;
+          };
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(file);
+        });
+
+        const getRoleBadge = (u) => {
+          if (u.isOwner) return '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold">Owner</span>';
+          if (u.loginEnabled === false) return '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">Payroll Only (No Login)</span>';
+          const p = u.permissions || {};
+          const anyModule = Object.keys(p).some(k => p[k] === true);
+          if (!anyModule) return '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Attendance &amp; My Salary Only</span>';
+          if (p.sales && !p.purchase && !p.accounts) return '<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-extrabold">Billing + Attendance</span>';
+          return '<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-extrabold">Custom Permissions + Attendance</span>';
+        };
+
+        const openStaffFormModal = (editUser = null) => {
+          const isEdit = !!editUser;
+          const salRec = isEdit ? (biz.staffSalaries.find(s => s.userId === editUser.id) || { monthlySalary: 15000 }) : { monthlySalary: 15000 };
+          let uploadedPhoto = isEdit ? (editUser.photo || '') : '';
+          const loginOn = isEdit ? (editUser.loginEnabled !== false) : true;
+
+          openModal(isEdit ? `Edit Staff — ${escapeHtml(editUser.name)}` : 'Create Staff & Login', `
+            <form id="staff-modal-form" class="space-y-4 text-xs">
+              <div class="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div id="staff-photo-preview" class="w-14 h-14 rounded-xl bg-slate-200 flex items-center justify-center overflow-hidden shrink-0 border border-slate-300">
+                  ${uploadedPhoto ? `<img src="${uploadedPhoto}" class="w-full h-full object-cover" />` : `<span class="text-[10px] font-bold text-slate-400">Photo</span>`}
+                </div>
+                <div class="flex-1">
+                  <label class="block font-bold text-slate-700 mb-1">Staff Photo (Optional)</label>
+                  <input type="file" id="staff-photo-input" accept="image/*" class="text-[11px] w-full" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div><label class="block font-bold mb-1">Staff Name *</label><input name="name" required value="${isEdit ? escapeHtml(editUser.name) : ''}" placeholder="e.g., Rahul K" class="w-full px-3 py-2 text-sm border rounded-xl" /></div>
+                <div><label class="block font-bold mb-1">Designation / Role</label><input name="designation" value="${isEdit ? escapeHtml(editUser.designation || editUser.role || '') : 'Staff'}" placeholder="Cashier / Helper / Manager" class="w-full px-3 py-2 text-sm border rounded-xl" /></div>
+                <div><label class="block font-bold mb-1">Monthly Salary (₹) *</label><input name="monthlySalary" type="number" step="500" min="0" required value="${salRec.monthlySalary}" class="w-full px-3 py-2 text-sm border rounded-xl font-extrabold text-emerald-700" /></div>
+                <div><label class="block font-bold mb-1">Phone Number</label><input name="phone" value="${isEdit ? escapeHtml(editUser.phone || '') : ''}" placeholder="10-digit mobile" class="w-full px-3 py-2 text-sm border rounded-xl" /></div>
+              </div>
+
+              ${!(isEdit && editUser.isOwner) ? `
+                <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+                  <label class="flex items-center gap-2 font-extrabold text-emerald-900 cursor-pointer">
+                    <input type="checkbox" id="staff-login-toggle" name="loginEnabled" ${loginOn ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                    <span>Give App Login Access (User ID &amp; Permissions)</span>
+                  </label>
+
+                  <div id="staff-login-fields" class="${loginOn ? '' : 'hidden'} space-y-3">
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <div><label class="block font-bold mb-1">Login ID *</label><input name="username" id="staff-uname-inp" ${loginOn ? 'required' : ''} value="${isEdit ? escapeHtml(editUser.username || '') : ''}" placeholder="e.g., rahul" class="w-full px-3 py-2 text-sm border rounded-xl bg-white font-mono" /></div>
+                      <div><label class="block font-bold mb-1">Password *</label><input name="password" id="staff-pwd-inp" ${loginOn ? 'required' : ''} value="${isEdit ? escapeHtml(editUser.password || '1234') : '1234'}" class="w-full px-3 py-2 text-sm border rounded-xl bg-white font-mono" /></div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                      <div class="font-bold text-slate-700">Quick Permission Presets:</div>
+                      <div class="flex flex-wrap gap-1.5">
+                        <button type="button" data-preset="attendance" class="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold hover:bg-emerald-100">📍 Attendance &amp; My Salary Only</button>
+                        <button type="button" data-preset="cashier" class="px-2.5 py-1.5 rounded-lg bg-white border border-blue-300 text-blue-800 font-bold hover:bg-blue-100">🧾 Billing / Cashier + Attendance</button>
+                        <button type="button" data-preset="manager" class="px-2.5 py-1.5 rounded-lg bg-white border border-indigo-300 text-indigo-800 font-bold hover:bg-indigo-100">🏪 Manager + Attendance</button>
+                      </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto p-1">
+                      ${PERMISSION_DEFS.map(p => {
+                        const chk = isEdit ? !!(editUser.permissions && editUser.permissions[p.key]) : false;
+                        return `<label class="flex items-center gap-2 p-2 bg-white border rounded-lg text-xs cursor-pointer"><input type="checkbox" name="perm_${p.key}" data-modal-perm="${p.key}" ${chk ? 'checked' : ''} /><span>${p.label}</span></label>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="text-[11px] text-slate-500">Auto-accounting: Creating staff automatically adds <strong>Staff Payable</strong> under <strong>Current Liabilities</strong> and syncs Attendance &amp; Salary to P&amp;L and Balance Sheet.</div>
+
+              <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" id="cancel-staff-modal" class="px-4 py-2 border rounded-xl text-xs font-semibold">Cancel</button>
+                <button type="submit" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold">${isEdit ? 'Save Changes' : 'Create Staff'}</button>
+              </div>
+            </form>
+          `, 'max-w-lg');
+
+          document.getElementById('cancel-staff-modal').addEventListener('click', closeModal);
+          const photoInp = document.getElementById('staff-photo-input');
+          if (photoInp) photoInp.addEventListener('change', async e => {
+            const f = e.target.files && e.target.files[0]; if (!f) return;
+            uploadedPhoto = await compressStaffPhoto(f);
+            const prev = document.getElementById('staff-photo-preview');
+            if (prev && uploadedPhoto) prev.innerHTML = `<img src="${uploadedPhoto}" class="w-full h-full object-cover" />`;
+          });
+
+          const loginToggle = document.getElementById('staff-login-toggle');
+          const loginFields = document.getElementById('staff-login-fields');
+          const unameInp = document.getElementById('staff-uname-inp');
+          const pwdInp = document.getElementById('staff-pwd-inp');
+          if (loginToggle && loginFields) {
+            loginToggle.addEventListener('change', () => {
+              const on = loginToggle.checked;
+              loginFields.classList.toggle('hidden', !on);
+              if (unameInp) unameInp.required = on;
+              if (pwdInp) pwdInp.required = on;
+            });
+          }
+
+          document.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
+            const preset = btn.dataset.preset;
+            const map = {
+              attendance: [],
+              cashier: ['sales', 'parties'],
+              manager: ['dashboard', 'sales', 'purchase', 'products', 'parties', 'reports', 'expenses']
+            };
+            const allow = map[preset] || [];
+            document.querySelectorAll('[data-modal-perm]').forEach(cb => { cb.checked = allow.includes(cb.dataset.modalPerm); });
+            showToast(preset === 'attendance' ? 'Set to Attendance & My Salary Only ✓' : preset === 'cashier' ? 'Set to Billing + Attendance ✓' : 'Set to Manager + Attendance ✓', 'info');
+          }));
+
+          document.getElementById('staff-modal-form').addEventListener('submit', e => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const name = (fd.get('name') || '').trim();
+            const designation = (fd.get('designation') || 'Staff').trim();
+            const phone = (fd.get('phone') || '').trim();
+            const mSal = Math.max(0, Number(fd.get('monthlySalary')) || 0);
+            const hasLogin = (isEdit && editUser.isOwner) ? true : (fd.get('loginEnabled') === 'on');
+            const uname = hasLogin ? (fd.get('username') || '').trim().toLowerCase() : (isEdit ? (editUser.username || ('staff_' + Date.now())) : ('staff_' + Date.now()));
+            const pwd = hasLogin ? (fd.get('password') || '1234').trim() : (isEdit ? (editUser.password || '1234') : '1234');
+
+            if (hasLogin && !(isEdit && editUser.isOwner)) {
+              const clash = uname === platform.superAdmin.username || platform.businesses.some(b => b.users.some(u => u.username === uname && (!isEdit || u.id !== editUser.id)));
+              if (clash) { showToast('Login ID already exists — choose another ID', 'error'); return; }
+            }
+
+            const perms = {};
+            if (isEdit && editUser.isOwner) {
+              Object.assign(perms, editUser.permissions || {});
+            } else {
+              PERMISSION_DEFS.forEach(p => { perms[p.key] = fd.get('perm_' + p.key) === 'on'; });
+            }
+
+            let targetUid = isEdit ? editUser.id : ('u_' + Date.now());
+            if (isEdit) {
+              editUser.name = name;
+              editUser.designation = designation;
+              editUser.role = editUser.isOwner ? editUser.role : designation;
+              editUser.phone = phone;
+              editUser.photo = uploadedPhoto;
+              if (!editUser.isOwner) {
+                editUser.loginEnabled = hasLogin;
+                editUser.username = uname;
+                editUser.password = pwd;
+                editUser.permissions = perms;
+              }
+            } else {
+              biz.users.push({
+                id: targetUid, name, username: uname, password: pwd,
+                role: designation, designation, phone, photo: uploadedPhoto,
+                joiningDate: todayISO(0), loginEnabled: hasLogin,
+                isOwner: false, mustChangePassword: false, active: true, permissions: perms
+              });
+            }
+
+            let sRec = biz.staffSalaries.find(s => s.userId === targetUid);
+            if (!sRec) biz.staffSalaries.push({ userId: targetUid, monthlySalary: mSal, advance: 0 });
+            else sRec.monthlySalary = mSal;
+
+            ensureAccountingProData(biz);
+            savePlatform(biz.id);
+            closeModal();
+            showToast(isEdit ? 'Staff details updated ✓' : 'Staff created & linked to Accounts ✓', 'success');
+            renderRoot();
+          });
+        };
+
         el.innerHTML = `
           <div class="space-y-5">
             <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <div class="text-xs sm:text-sm text-emerald-900"><span class="font-bold">Staff Logins &amp; Permissions:</span> Create Login IDs for cashiers, purchase staff, or accountant.</div>
-              <button id="create-user-btn" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold">Add Staff Login</button>
+              <div>
+                <div class="text-sm font-extrabold text-emerald-950">Staff Creation, Login Links &amp; Permissions</div>
+                <div class="text-xs text-emerald-800 mt-0.5">Create staff with Photo, Monthly Salary, Login ID &amp; Role (Attendance-Only, Billing, or Manager). Auto-linked to P&amp;L &amp; Balance Sheet.</div>
+              </div>
+              <button id="create-user-btn" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">+ Create Staff</button>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              ${biz.users.map(u => `
-                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                  <div class="flex justify-between pb-3 border-b">
-                    <div><h3 class="text-sm font-bold">${escapeHtml(u.name)}</h3><div class="text-xs text-slate-500">ID: <span class="font-mono font-semibold">${escapeHtml(u.username)}</span> · Pass: <span class="font-mono">${escapeHtml(u.password)}</span></div></div>
-                    ${!u.isOwner ? `<button data-del-user="${u.id}" class="text-xs text-rose-600 font-semibold">Delete</button>` : `<span class="text-[11px] font-semibold bg-amber-50 text-amber-700 px-2 py-0.5 rounded">Owner</span>`}
-                  </div>
-                  <div class="mt-3 space-y-2.5">
-                    ${PERMISSION_TREE.map(grp => `
-                      <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
-                        <div class="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-1.5">${grp.group}</div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-2 border-l-2 border-slate-300">
-                          ${grp.items.map(p => {
-                            const checked = u.isOwner ? true : (typeof u.permissions[p.key] === 'boolean' ? u.permissions[p.key] : false);
-                            return `<label class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-xs cursor-pointer"><input type="checkbox" data-perm-user="${u.id}" data-perm-key="${p.key}" ${checked ? 'checked' : ''} ${u.isOwner ? 'disabled' : ''} /><span>${p.label}</span></label>`;
-                          }).join('')}
+              ${biz.users.map(u => {
+                const salRec = biz.staffSalaries.find(s => s.userId === u.id) || { monthlySalary: 15000 };
+                return `
+                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                    <div class="flex items-start justify-between gap-3 pb-3 border-b">
+                      <div class="flex items-center gap-3">
+                        ${u.photo
+                          ? `<img src="${u.photo}" alt="${escapeHtml(u.name)}" class="w-12 h-12 rounded-xl object-cover border border-slate-300 shrink-0" />`
+                          : `<div class="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center font-extrabold text-slate-500 text-sm shrink-0">${escapeHtml((u.name || 'S').slice(0,2).toUpperCase())}</div>`}
+                        <div>
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <h3 class="text-sm font-extrabold text-slate-900">${escapeHtml(u.name)}</h3>
+                            ${getRoleBadge(u)}
+                          </div>
+                          <div class="text-[11px] text-slate-500 mt-0.5">
+                            ${escapeHtml(u.designation || u.role || 'Staff')}${u.phone ? ` · ${escapeHtml(u.phone)}` : ''} · <strong class="text-emerald-700">${fmtINR(salRec.monthlySalary)}/mo</strong>
+                          </div>
+                          ${u.loginEnabled !== false ? `<div class="text-[11px] text-slate-500 mt-0.5">ID: <span class="font-mono font-bold text-slate-800">${escapeHtml(u.username)}</span> · Pass: <span class="font-mono">${escapeHtml(u.password)}</span></div>` : ''}
                         </div>
                       </div>
-                    `).join('')}
+                      <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                        ${u.loginEnabled !== false ? `<button type="button" data-copy-staff-link="${u.id}" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold">Copy Link</button>` : ''}
+                        <button type="button" data-edit-user="${u.id}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">Edit</button>
+                        ${!u.isOwner ? `<button type="button" data-del-user="${u.id}" class="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 text-[11px] font-bold">Delete</button>` : ''}
+                      </div>
+                    </div>
+
+                    ${u.loginEnabled !== false ? `
+                      <div class="space-y-2">
+                        ${PERMISSION_TREE.map(grp => `
+                          <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
+                            <div class="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-1.5">${grp.group}</div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-2 border-l-2 border-slate-300">
+                              ${grp.items.map(p => {
+                                const checked = u.isOwner ? true : (typeof (u.permissions || {})[p.key] === 'boolean' ? u.permissions[p.key] : false);
+                                return `<label class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-xs cursor-pointer"><input type="checkbox" data-perm-user="${u.id}" data-perm-key="${p.key}" ${checked ? 'checked' : ''} ${u.isOwner ? 'disabled' : ''} /><span>${p.label}</span></label>`;
+                              }).join('')}
+                            </div>
+                          </div>
+                        `).join('')}
+                      </div>
+                    ` : `<div class="p-3 rounded-xl bg-slate-50 border border-dashed text-xs text-slate-500">App login is disabled for this staff member. Click <strong>Edit</strong> to enable Login ID &amp; Attendance access.</div>`}
                   </div>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
           </div>
         `;
-        document.getElementById('create-user-btn').addEventListener('click', () => {
-          openModal('Add Staff Login', `<form id="new-user-form" class="space-y-4"><div class="grid grid-cols-2 gap-3"><div class="col-span-2"><label class="block text-xs font-semibold mb-1">Staff Name *</label><input name="name" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">Login ID *</label><input name="username" required class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div><label class="block text-xs font-semibold mb-1">Temp Password *</label><input name="password" required value="1234" class="w-full px-3 py-2 text-sm border rounded-lg" /></div><div class="col-span-2"><label class="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" name="mustChange" checked /><span>Require staff to set their own password on first login</span></label></div></div><div class="grid grid-cols-2 gap-2">${PERMISSION_DEFS.map(p => `<label class="flex items-center gap-2 p-2 border rounded-lg text-xs"><input type="checkbox" name="perm_${p.key}" ${p.key === 'dashboard' || p.key === 'sales' ? 'checked' : ''} /><span>${p.label}</span></label>`).join('')}</div><div class="flex justify-end gap-2"><button type="button" id="cancel-user-modal" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold">Create</button></div></form>`, 'max-w-lg');
-          document.getElementById('cancel-user-modal').addEventListener('click', closeModal);
-          document.getElementById('new-user-form').addEventListener('submit', e => {
-            e.preventDefault(); const fd = new FormData(e.target), uname = fd.get('username').trim().toLowerCase();
-            if (uname === platform.superAdmin.username || platform.businesses.some(b => b.users.some(u => u.username === uname))) { showToast('Login ID already exists', 'error'); return; }
-            const perms = {}; PERMISSION_DEFS.forEach(p => { perms[p.key] = fd.get('perm_' + p.key) === 'on'; });
-            biz.users.push({ id: 'u_' + Date.now(), name: fd.get('name').trim(), username: uname, password: fd.get('password').trim(), role: 'Staff', isOwner: false, mustChangePassword: fd.get('mustChange') === 'on', active: true, permissions: perms });
-            savePlatform(biz.id); closeModal(); showToast('Staff login created!'); renderRoot();
-          });
-        });
+
+        document.getElementById('create-user-btn').addEventListener('click', () => openStaffFormModal(null));
+        el.querySelectorAll('[data-edit-user]').forEach(btn => btn.addEventListener('click', () => {
+          const u = biz.users.find(x => x.id === btn.dataset.editUser);
+          if (u) openStaffFormModal(u);
+        }));
+        el.querySelectorAll('[data-copy-staff-link]').forEach(btn => btn.addEventListener('click', () => {
+          const u = biz.users.find(x => x.id === btn.dataset.copyStaffLink);
+          if (!u) return;
+          const appUrl = window.location.origin + window.location.pathname;
+          const shareText = `${biz.settings.storeName || 'Supermarket'} — Staff App Login\nLink: ${appUrl}\nLogin ID: ${u.username}\nPassword: ${u.password}`;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(shareText).then(() => showToast(`Copied login link & credentials for ${u.name} ✓`, 'success')).catch(() => showToast(appUrl, 'info'));
+          } else {
+            showToast(`Link: ${appUrl} | ID: ${u.username}`, 'info');
+          }
+        }));
         el.querySelectorAll('[data-perm-user]').forEach(cb => cb.addEventListener('change', () => {
           const u = biz.users.find(x => x.id === cb.dataset.permUser); if (!u) return;
-          u.permissions[cb.dataset.permKey] = cb.checked; savePlatform(biz.id); showToast('Permission updated'); renderRoot();
+          if (!u.permissions) u.permissions = {};
+          u.permissions[cb.dataset.permKey] = cb.checked; savePlatform(biz.id); showToast('Permission updated ✓'); renderRoot();
         }));
         el.querySelectorAll('[data-del-user]').forEach(btn => btn.addEventListener('click', () => {
           const i = biz.users.findIndex(x => x.id === btn.dataset.delUser);
-          if (i > -1) { biz.users.splice(i, 1); savePlatform(biz.id); renderRoot(); }
+          if (i > -1) { biz.users.splice(i, 1); savePlatform(biz.id); showToast('Staff removed', 'info'); renderRoot(); }
         }));
       }
 
@@ -11365,9 +11623,11 @@ STRICT RULES:
           const match = biz.users.find(u => u.username === uname && u.password === pwd);
           if (match) {
             if (!biz.active) { errEl.textContent = 'This business account is suspended.'; errEl.classList.remove('hidden'); return; }
-            if (!match.active) { errEl.textContent = 'Your user account is disabled.'; errEl.classList.remove('hidden'); return; }
+            if (!match.active || match.loginEnabled === false) { errEl.textContent = 'App login is disabled for this staff account.'; errEl.classList.remove('hidden'); return; }
             platform.session = { type: 'tenant', businessId: biz.id, userId: match.id, impersonating: false };
-            currentView = 'dashboard'; posCart = []; purchaseCart = []; saveLocalOnly(); renderRoot(); return;
+            const firstAllowedNav = TENANT_NAV_ITEMS.find(n => hasPerm(n.perm));
+            currentView = hasPerm('dashboard') ? 'dashboard' : (firstAllowedNav ? firstAllowedNav.id : 'staff_hr');
+            posCart = []; purchaseCart = []; saveLocalOnly(); renderRoot(); return;
           }
         }
         errEl.textContent = 'Invalid Login ID or Password.'; errEl.classList.remove('hidden');
