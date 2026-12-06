@@ -6252,7 +6252,7 @@ STRICT RULES:
             posForm.customerName = s.customerName; posForm.customerPhone = s.customerGstin || s.customerPhone || '';
             posForm.date = s.date; posForm.taxType = s.taxType || 'INTRA'; posForm.taxMode = s.taxMode || 'INCLUSIVE'; posForm.paymentMode = s.paymentMode || 'Cash';
             posForm.billDiscount = s.billDiscount || 0; posForm.splitCash = s.splitCash || ''; posForm.splitUpi = s.splitUpi || ''; posForm.splitBank = s.splitBank || '';
-            posCart = (s.items || []).map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn, qty: it.qty, rate: it.rate, discountPct: it.discountPct || 0, gst: it.gst }));
+            posCart = (s.items || []).map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn, mrp: it.mrp || 0, qty: it.qty, rate: it.rate, discountPct: it.discountPct || 0, gst: it.gst }));
             posForm.subTab = 'pos'; renderRoot();
           }));
           el.querySelectorAll('[data-del-sale]').forEach(btn => btn.addEventListener('click', () => {
@@ -6267,6 +6267,7 @@ STRICT RULES:
               (s.items || []).forEach(it => { const prod = biz.products.find(p => p.id === it.productId); if (prod) prod.stock += (Number(it.qty) || 0); });
               biz.sales = biz.sales.filter(x => x.id !== s.id);
               biz.ledger = biz.ledger.filter(l => l.ref !== s.invoiceNo);
+              logAuditEvent(biz, 'Delete', 'Sales Bill', `Cancelled ${s.invoiceNo} (${s.customerName || 'Walk-in'} · ${fmtINR(s.grandTotal)})`);
               savePlatform(biz.id); closeModal(); showToast(`Bill ${s.invoiceNo} cancelled & stock restored`, 'info'); renderRoot();
             });
           }));
@@ -7111,7 +7112,7 @@ STRICT RULES:
             purchaseForm.editingId = p.id; purchaseForm.supplierName = p.supplierName; purchaseForm.supplierGstin = p.supplierGstin || '';
             purchaseForm.supplierAddress = p.supplierAddress || ''; purchaseForm.billNo = p.billNo; purchaseForm.date = p.date;
             purchaseForm.taxType = p.taxType || 'INTRA'; purchaseForm.paymentStatus = p.paymentStatus || 'Bank / UPI';
-            purchaseCart = (p.items || []).map(it => ({ productId: it.productId, isNewProduct: false, name: it.name, hsn: it.hsn, qty: it.qty, rate: it.rate, gst: it.gst, esp: it.esp || Number((it.rate * (1 + (it.gst || 0) / 100) * 1.10).toFixed(2)) }));
+            purchaseCart = (p.items || []).map(it => ({ productId: it.productId, isNewProduct: false, name: it.name, hsn: it.hsn, mrp: it.mrp || 0, qty: it.qty, rate: it.rate, gst: it.gst, esp: it.esp || Number((it.rate * (1 + (it.gst || 0) / 100) * 1.10).toFixed(2)) }));
             purchaseForm.subTab = 'entry'; renderRoot();
           }));
           el.querySelectorAll('[data-del-pur]').forEach(btn => btn.addEventListener('click', () => {
@@ -7129,6 +7130,7 @@ STRICT RULES:
               });
               biz.purchases = biz.purchases.filter(x => x.id !== p.id);
               biz.ledger = biz.ledger.filter(l => l.ref !== p.billNo);
+              logAuditEvent(biz, 'Delete', 'Purchase Bill', `Deleted ${p.billNo} (${p.supplierName || 'Supplier'} · ${fmtINR(p.grandTotal)})`);
               savePlatform(biz.id); closeModal(); showToast(`Purchase ${p.billNo} deleted & stock reversed`, 'info'); renderRoot();
             });
           }));
@@ -8988,6 +8990,7 @@ STRICT RULES:
                 qty: it.retQty, rate: it.rate, gst: it.gst, gstAmount: gstAmt, total: lineTotal, reason: rReason
               });
             });
+            logAuditEvent(biz, 'Create', isSalesRet ? 'Sales Return' : 'Purchase Return', `${chosen.length} item(s) returned against ${origBillNo} (${partyName})`);
             retState.selectedBillId = ''; retState.billItems = [];
             savePlatform(biz.id);
             showToast(`Saved ${chosen.length} returned item(s) against ${origBillNo} & updated stock!`);
@@ -9767,8 +9770,12 @@ STRICT RULES:
         const fyExps = (biz.expenses || []).filter(x => inFy(x.date));
         const fyVouch = (biz.vouchers || []).filter(v => inFy(v.date));
 
-        const totalSalesTaxable = fySales.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0);
-        const totalPurTaxable = fyPurs.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0);
+        const fySalesRets = (biz.salesReturns || []).filter(r => inFy(r.date));
+        const fyPurRets = (biz.purchaseReturns || []).filter(r => inFy(r.date));
+        const fySalesRetTaxable = fySalesRets.reduce((s, r) => s + Math.max(0, (Number(r.total) || 0) - (Number(r.gstAmount) || 0)), 0);
+        const fyPurRetTaxable = fyPurRets.reduce((s, r) => s + Math.max(0, (Number(r.total) || 0) - (Number(r.gstAmount) || 0)), 0);
+        const totalSalesTaxable = Math.max(0, fySales.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0) - fySalesRetTaxable);
+        const totalPurTaxable = Math.max(0, fyPurs.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0) - fyPurRetTaxable);
         const closingStockVal = (biz.products || []).reduce((s, p) => s + Math.max(0, Number(p.stock) || 0) * (Number(p.purchaseRate) || Number(p.landingCost) || 0), 0);
         const outGstTotal = fySales.reduce((s, x) => s + (Number(x.cgstTotal) || 0) + (Number(x.sgstTotal) || 0) + (Number(x.igstTotal) || 0), 0);
         const inGstTotal = fyPurs.reduce((s, x) => s + (Number(x.cgstTotal) || 0) + (Number(x.sgstTotal) || 0) + (Number(x.igstTotal) || 0), 0);
@@ -9851,7 +9858,7 @@ STRICT RULES:
         const investmentsBal = Math.max(0, groupNet('Investments', false));
         const otherCurAssetsBal = Math.max(0, groupNet('Current Assets', false) + groupNet('Stock-in-Hand', false) + groupNet('Deposits (Asset)', false) + groupNet('Loans & Advances (Asset)', false) + groupNet('Misc. Expenses (Asset)', false));
         const fin = getFinancialSummary(biz);
-        const cashBankTotal = Math.max(0, (fin.cashBalance || 0) + (fin.bankBalance || 0) + groupNet('Cash & Bank', false) + groupNet('Cash-in-Hand', false) + groupNet('Bank Accounts', false));
+        const cashBankTotal = Math.max(0, (fin.cashBal || 0) + (fin.bankBal || 0) + groupNet('Cash & Bank', false) + groupNet('Cash-in-Hand', false) + groupNet('Bank Accounts', false));
 
         // Supplier 194Q (> ₹50 Lakh FY Purchase Monitor)
         const supFyMap = {};
@@ -11061,16 +11068,21 @@ STRICT RULES:
         const sales = (biz.sales || []).filter(s => inRange(s.date));
         const purs = (biz.purchases || []).filter(p => inRange(p.date));
         const gstExps = (biz.expenses || []).filter(ex => inRange(ex.date) && (Number(ex.gstAmount) > 0 || ex.expenseType === 'GST Bill'));
-        const salesRets = (biz.returns || []).filter(r => r.kind === 'sales' && inRange(r.date));
+        const salesRets = (biz.salesReturns || []).filter(r => inRange(r.date));
+        const purRets = (biz.purchaseReturns || []).filter(r => inRange(r.date));
+        const sRetTaxable = salesRets.reduce((s, r) => s + Math.max(0, (Number(r.total) || 0) - (Number(r.gstAmount) || 0)), 0);
+        const sRetGst = salesRets.reduce((s, r) => s + (Number(r.gstAmount) || 0), 0);
+        const pRetTaxable = purRets.reduce((s, r) => s + Math.max(0, (Number(r.total) || 0) - (Number(r.gstAmount) || 0)), 0);
+        const pRetGst = purRets.reduce((s, r) => s + (Number(r.gstAmount) || 0), 0);
 
-        const outTaxable = sales.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0);
-        const outCgst = sales.reduce((s, x) => s + (Number(x.cgstTotal) || 0), 0);
-        const outSgst = sales.reduce((s, x) => s + (Number(x.sgstTotal) || 0), 0);
+        const outTaxable = Math.max(0, sales.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0) - sRetTaxable);
+        const outCgst = Math.max(0, sales.reduce((s, x) => s + (Number(x.cgstTotal) || 0), 0) - sRetGst / 2);
+        const outSgst = Math.max(0, sales.reduce((s, x) => s + (Number(x.sgstTotal) || 0), 0) - sRetGst / 2);
         const outIgst = sales.reduce((s, x) => s + (Number(x.igstTotal) || 0), 0);
 
-        const inTaxable = purs.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0);
-        const inCgst = purs.reduce((s, x) => s + (Number(x.cgstTotal) || 0), 0) + gstExps.reduce((s, x) => s + (Number(x.gstAmount) || 0) / 2, 0);
-        const inSgst = purs.reduce((s, x) => s + (Number(x.sgstTotal) || 0), 0) + gstExps.reduce((s, x) => s + (Number(x.gstAmount) || 0) / 2, 0);
+        const inTaxable = Math.max(0, purs.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0) - pRetTaxable);
+        const inCgst = Math.max(0, purs.reduce((s, x) => s + (Number(x.cgstTotal) || 0), 0) + gstExps.reduce((s, x) => s + (Number(x.gstAmount) || 0) / 2, 0) - pRetGst / 2);
+        const inSgst = Math.max(0, purs.reduce((s, x) => s + (Number(x.sgstTotal) || 0), 0) + gstExps.reduce((s, x) => s + (Number(x.gstAmount) || 0) / 2, 0) - pRetGst / 2);
         const inIgst = purs.reduce((s, x) => s + (Number(x.igstTotal) || 0), 0);
 
         const b2bSales = sales.filter(s => /^[0-9]{2}[A-Z0-9]{10,}$/i.test((s.customerGstin || s.customerPhone || '').trim()));
@@ -11195,7 +11207,7 @@ STRICT RULES:
                     <table class="w-full text-left text-xs">
                       <thead class="bg-slate-50 uppercase text-slate-500"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Note # / Orig Inv</th><th class="px-3 py-2">Party</th><th class="px-3 py-2 text-right">Return Value ₹</th></tr></thead>
                       <tbody class="divide-y divide-slate-100">
-                        ${salesRets.length ? salesRets.map(r => `<tr><td class="px-3 py-2">${escapeHtml(r.date)}</td><td class="px-3 py-2 font-mono font-bold">CN-${escapeHtml((r.id||'').slice(-5))} (${escapeHtml(r.refNo || '-')})</td><td class="px-3 py-2 font-semibold">${escapeHtml(r.partyName || 'Customer')}</td><td class="px-3 py-2 text-right font-extrabold text-rose-700">${fmtINR(r.amount || r.total || 0)}</td></tr>`).join('') : `<tr><td colspan="4" class="p-5 text-center text-slate-400">No Credit / Debit Notes (Sales Returns) in ${escapeHtml(rng.label)}.</td></tr>`}
+                        ${salesRets.length ? salesRets.map(r => `<tr><td class="px-3 py-2">${escapeHtml(r.date)}</td><td class="px-3 py-2 font-mono font-bold">${escapeHtml(r.refNo || 'CN')} (Orig: ${escapeHtml(r.origBill || '-')})</td><td class="px-3 py-2 font-semibold">${escapeHtml(r.partyName || 'Customer')}<div class="text-[10px] text-slate-400">${escapeHtml(r.itemName || '')} × ${r.qty || 1}</div></td><td class="px-3 py-2 text-right font-extrabold text-rose-700">${fmtINR(r.total || r.amount || 0)}</td></tr>`).join('') : `<tr><td colspan="4" class="p-5 text-center text-slate-400">No Credit / Debit Notes (Sales Returns) in ${escapeHtml(rng.label)}.</td></tr>`}
                       </tbody>
                     </table>
                   </div>
@@ -11473,7 +11485,7 @@ STRICT RULES:
             period: rng.label,
             b2b: b2bSales.map(s => ({ ctin: (s.customerGstin || s.customerPhone || '').toUpperCase(), inv: [{ inum: s.invoiceNo, idt: s.date, val: s.grandTotal, txval: s.taxableTotal, camt: s.cgstTotal, samt: s.sgstTotal, iamt: s.igstTotal }] })),
             b2cs: [{ typ: 'OE', txval: b2csSales.reduce((a, b) => a + (Number(b.taxableTotal) || 0), 0), camt: b2csSales.reduce((a, b) => a + (Number(b.cgstTotal) || 0), 0), samt: b2csSales.reduce((a, b) => a + (Number(b.sgstTotal) || 0), 0), iamt: b2csSales.reduce((a, b) => a + (Number(b.igstTotal) || 0), 0) }],
-            cdnr: salesRets.map((r, i) => ({ nt_num: 'CN-' + (r.id || String(i+1)).slice(-5), nt_dt: r.date, orig_inv: r.refNo || '', party: r.partyName || '', val: Number(r.amount || r.total || 0) })),
+            cdnr: salesRets.map((r, i) => ({ nt_num: r.refNo || ('SR-' + (i+1)), nt_dt: r.date, orig_inv: r.origBill || '', party: r.partyName || '', txval: Number(Math.max(0, (Number(r.total)||0) - (Number(r.gstAmount)||0)).toFixed(2)), gst: Number(r.gstAmount || 0), val: Number(r.total || 0) })),
             hsn: {
               hsn_b2b: b2bHsnRows.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.desc, uqc: h.uqc, qty: h.qty, rt: h.rate, txval: Number(h.taxable.toFixed(2)), iamt: Number(h.igst.toFixed(2)), camt: Number(h.cgst.toFixed(2)), samt: Number(h.sgst.toFixed(2)), val: Number(h.totalVal.toFixed(2)) })),
               hsn_b2c: b2cHsnRows.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.desc, uqc: h.uqc, qty: h.qty, rt: h.rate, txval: Number(h.taxable.toFixed(2)), iamt: Number(h.igst.toFixed(2)), camt: Number(h.cgst.toFixed(2)), samt: Number(h.sgst.toFixed(2)), val: Number(h.totalVal.toFixed(2)) }))
@@ -11618,6 +11630,46 @@ STRICT RULES:
           const mo = String(s.date || '').slice(0, 7) || 'Unknown';
           if (!monthlySalesMap[mo]) monthlySalesMap[mo] = { month: mo, bills: 0, taxable: 0, gst: 0, turnover: 0, profit: 0 };
           monthlySalesMap[mo].bills += 1; monthlySalesMap[mo].taxable += s.taxableTotal; monthlySalesMap[mo].gst += gst; monthlySalesMap[mo].turnover += s.grandTotal; monthlySalesMap[mo].profit += billProfit;
+        });
+
+        // Deduct filtered Sales Returns so Daily, Monthly & Item-Wise Reports match GST & P&L 100%
+        (biz.salesReturns || []).forEach(r => {
+          if (f.fromDate && r.date < f.fromDate) return;
+          if (f.toDate && r.date > f.toDate) return;
+          if (pq && !(r.partyName || '').toLowerCase().includes(pq) && !(r.origBill || '').toLowerCase().includes(pq)) return;
+          if (iq && !(r.itemName || '').toLowerCase().includes(iq)) return;
+          const rTot = Number(r.total) || 0;
+          const rGst = Number(r.gstAmount) || 0;
+          const rTax = Math.max(0, rTot - rGst);
+          const rQty = Number(r.qty) || 0;
+          const rCost = getProdLanding(r.productId, r.itemName, r.rate) * rQty;
+          const rProf = rTot - rCost;
+
+          filteredSalesTotal = Math.max(0, filteredSalesTotal - rTot);
+          filteredSalesTaxable = Math.max(0, filteredSalesTaxable - rTax);
+          filteredSalesGst = Math.max(0, filteredSalesGst - rGst);
+          filteredSalesProfit -= rProf;
+
+          if (dailySalesMap[r.date]) {
+            dailySalesMap[r.date].taxable = Math.max(0, dailySalesMap[r.date].taxable - rTax);
+            dailySalesMap[r.date].gst = Math.max(0, dailySalesMap[r.date].gst - rGst);
+            dailySalesMap[r.date].turnover = Math.max(0, dailySalesMap[r.date].turnover - rTot);
+            dailySalesMap[r.date].profit -= rProf;
+          }
+          const mo = String(r.date || '').slice(0, 7) || 'Unknown';
+          if (monthlySalesMap[mo]) {
+            monthlySalesMap[mo].taxable = Math.max(0, monthlySalesMap[mo].taxable - rTax);
+            monthlySalesMap[mo].gst = Math.max(0, monthlySalesMap[mo].gst - rGst);
+            monthlySalesMap[mo].turnover = Math.max(0, monthlySalesMap[mo].turnover - rTot);
+            monthlySalesMap[mo].profit -= rProf;
+          }
+          const ik = (r.itemName || 'Item').toLowerCase();
+          if (itemSalesMap[ik]) {
+            itemSalesMap[ik].qty = Math.max(0, itemSalesMap[ik].qty - rQty);
+            itemSalesMap[ik].turnover = Math.max(0, itemSalesMap[ik].turnover - rTot);
+            itemSalesMap[ik].cost = Math.max(0, itemSalesMap[ik].cost - rCost);
+            itemSalesMap[ik].profit -= rProf;
+          }
         });
 
         const dailySalesRows = Object.values(dailySalesMap).sort((a, b) => b.date.localeCompare(a.date));
@@ -12476,7 +12528,26 @@ STRICT RULES:
           try {
             const data = JSON.parse(await f.text());
             if (!Array.isArray(data.products)) throw new Error('Invalid');
-            biz.products = data.products; biz.sales = data.sales || []; biz.purchases = data.purchases || []; biz.ledger = data.ledger || [];
+            biz.products = data.products;
+            biz.sales = data.sales || [];
+            biz.purchases = data.purchases || [];
+            biz.ledger = data.ledger || [];
+            if (Array.isArray(data.expenses)) biz.expenses = data.expenses;
+            if (Array.isArray(data.parties)) biz.parties = data.parties;
+            if (Array.isArray(data.accountHeads)) biz.accountHeads = data.accountHeads;
+            if (Array.isArray(data.salesReturns)) biz.salesReturns = data.salesReturns;
+            if (Array.isArray(data.purchaseReturns)) biz.purchaseReturns = data.purchaseReturns;
+            if (Array.isArray(data.coaAccounts)) biz.coaAccounts = data.coaAccounts;
+            if (Array.isArray(data.vouchers)) biz.vouchers = data.vouchers;
+            if (Array.isArray(data.fixedAssets)) biz.fixedAssets = data.fixedAssets;
+            if (Array.isArray(data.tdsEntries)) biz.tdsEntries = data.tdsEntries;
+            if (Array.isArray(data.attendance)) biz.attendance = data.attendance;
+            if (Array.isArray(data.staffSalaries)) biz.staffSalaries = data.staffSalaries;
+            if (Array.isArray(data.salaryPayments)) biz.salaryPayments = data.salaryPayments;
+            if (data.hrConfig) biz.hrConfig = data.hrConfig;
+            if (data.fyOpeningStock) biz.fyOpeningStock = data.fyOpeningStock;
+            if (Array.isArray(data.auditLogs)) biz.auditLogs = data.auditLogs;
+            if (data.brsCleared) biz.brsCleared = data.brsCleared;
             savePlatform(biz.id); showToast('Backup restored!'); renderRoot();
           } catch (err) { showToast('Invalid JSON file', 'error'); }
         });
