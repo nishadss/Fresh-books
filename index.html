@@ -62,7 +62,61 @@
       margin: 0;
     }
     input[type=number] { -moz-appearance: textfield; }
+    /* ================= THEME ENGINE (LIGHT / DARK / SYSTEM + 6 ACCENT PALETTES) ================= */
+    :root {
+      --acc-600: #059669; --acc-700: #047857; --acc-50: #ecfdf5; --acc-100: #d1fae5; --acc-200: #a7f3d0; --acc-300: #6ee7b7; --acc-800: #065f46;
+    }
+    html[data-accent="blue"]   { --acc-600: #2563eb; --acc-700: #1d4ed8; --acc-50: #eff6ff; --acc-100: #dbeafe; --acc-200: #bfdbfe; --acc-300: #93c5fd; --acc-800: #1e40af; }
+    html[data-accent="indigo"] { --acc-600: #4f46e5; --acc-700: #4338ca; --acc-50: #eef2ff; --acc-100: #e0e7ff; --acc-200: #c7d2fe; --acc-300: #a5b4fc; --acc-800: #3730a3; }
+    html[data-accent="purple"] { --acc-600: #7c3aed; --acc-700: #6d28d9; --acc-50: #f5f3ff; --acc-100: #ede9fe; --acc-200: #ddd6fe; --acc-300: #c4b5fd; --acc-800: #5b21b6; }
+    html[data-accent="amber"]  { --acc-600: #d97706; --acc-700: #b45309; --acc-50: #fffbeb; --acc-100: #fef3c7; --acc-200: #fde68a; --acc-300: #fcd34d; --acc-800: #92400e; }
+    html[data-accent="rose"]   { --acc-600: #e11d48; --acc-700: #be123c; --acc-50: #fff1f2; --acc-100: #ffe4e6; --acc-200: #fecdd3; --acc-300: #fda4af; --acc-800: #9f1239; }
+
+    html[data-accent]:not([data-accent="emerald"]) .bg-emerald-600 { background-color: var(--acc-600) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .hover\:bg-emerald-700:hover { background-color: var(--acc-700) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .bg-emerald-50 { background-color: var(--acc-50) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .bg-emerald-100 { background-color: var(--acc-100) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .border-emerald-200 { border-color: var(--acc-200) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .border-emerald-300 { border-color: var(--acc-300) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .text-emerald-700,
+    html[data-accent]:not([data-accent="emerald"]) .text-emerald-800 { color: var(--acc-700) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .nav-item.active { background-color: var(--acc-50) !important; color: var(--acc-700) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .nav-item.active svg { color: var(--acc-600) !important; }
+    html[data-accent]:not([data-accent="emerald"]) .accent-emerald-600 { accent-color: var(--acc-600) !important; }
+
+    html[data-theme="dark"], html[data-theme="dark"] body {
+      background-color: #0b1120 !important;
+      color: #f1f5f9 !important;
+    }
+    html[data-theme="dark"] .bg-white { background-color: #111827 !important; }
+    html[data-theme="dark"] .bg-slate-50, html[data-theme="dark"] .bg-slate-50\/60, html[data-theme="dark"] .bg-slate-50\/70 { background-color: #1e293b !important; }
+    html[data-theme="dark"] .bg-slate-100 { background-color: #1f2937 !important; }
+    html[data-theme="dark"] .bg-slate-200 { background-color: #334155 !important; }
+    html[data-theme="dark"] .hover\:bg-slate-50:hover, html[data-theme="dark"] .hover\:bg-slate-100:hover { background-color: #263244 !important; }
+    html[data-theme="dark"] .border-slate-100, html[data-theme="dark"] .border-slate-200, html[data-theme="dark"] .border-slate-300,
+    html[data-theme="dark"] .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #293548 !important; }
+    html[data-theme="dark"] .text-slate-900, html[data-theme="dark"] .text-slate-800 { color: #f8fafc !important; }
+    html[data-theme="dark"] .text-slate-700 { color: #e2e8f0 !important; }
+    html[data-theme="dark"] .text-slate-600 { color: #cbd5e1 !important; }
+    html[data-theme="dark"] .text-slate-500 { color: #94a3b8 !important; }
+    html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea {
+      background-color: #0f172a !important;
+      color: #f8fafc !important;
+      border-color: #334155 !important;
+    }
+    html[data-theme="dark"] .bg-emerald-50, html[data-theme="dark"] .bg-emerald-50\/70 { background-color: rgba(16, 185, 129, 0.14) !important; }
+    html[data-theme="dark"] .bg-blue-50, html[data-theme="dark"] .bg-blue-50\/70 { background-color: rgba(59, 130, 246, 0.14) !important; }
+    html[data-theme="dark"] .bg-amber-50, html[data-theme="dark"] .bg-amber-50\/40 { background-color: rgba(245, 158, 11, 0.14) !important; }
+    html[data-theme="dark"] .bg-rose-50, html[data-theme="dark"] .bg-rose-50\/40 { background-color: rgba(244, 63, 94, 0.14) !important; }
+    html[data-theme="dark"] .bg-indigo-50, html[data-theme="dark"] .bg-purple-50, html[data-theme="dark"] .bg-teal-50 { background-color: rgba(99, 102, 241, 0.14) !important; }
+    html[data-theme="dark"] .text-emerald-950, html[data-theme="dark"] .text-emerald-900, html[data-theme="dark"] .text-emerald-800 { color: #6ee7b7 !important; }
+    html[data-theme="dark"] .text-blue-950, html[data-theme="dark"] .text-blue-900, html[data-theme="dark"] .text-blue-800 { color: #93c5fd !important; }
+    html[data-theme="dark"] .text-amber-950, html[data-theme="dark"] .text-amber-900, html[data-theme="dark"] .text-amber-800 { color: #fcd34d !important; }
+    html[data-theme="dark"] .text-indigo-950, html[data-theme="dark"] .text-indigo-900, html[data-theme="dark"] .text-teal-950, html[data-theme="dark"] .text-teal-900 { color: #a5b4fc !important; }
+    html[data-theme="dark"] .nav-item.active { background-color: rgba(16, 185, 129, 0.18) !important; color: #6ee7b7 !important; }
+    html[data-theme="dark"] .nav-item.active svg { color: #34d399 !important; }
     @media print {
+      html[data-theme="dark"], html[data-theme="dark"] body, html[data-theme="dark"] .bg-white { background: #ffffff !important; color: #000000 !important; }
       body * { visibility: hidden; }
       #print-area, #print-area * { visibility: visible; }
       #print-area {
@@ -190,6 +244,7 @@
             <span class="hidden sm:inline">Install App</span>
           </button>
           <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Switch App Language (English / Malayalam)">EN | മല</button>
+          <button id="theme-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Theme: Light / Dark / System &amp; Colors">🎨 <span class="hidden sm:inline">Theme</span></button>
           <span id="header-gstin-pill" class="hidden items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full shrink-0">
             GSTIN: <span id="header-gstin" class="font-semibold text-slate-800">-</span>
           </span>
@@ -12737,6 +12792,94 @@ STRICT RULES:
       });
       document.getElementById('quick-new-sale-btn').addEventListener('click', () => { if (hasPerm('sales')) { currentView = 'sales'; posForm.subTab = 'pos'; renderRoot(); } });
       document.getElementById('quick-staff-punch-btn').addEventListener('click', () => { hrState.tab = 'punch'; currentView = 'staff_hr'; renderRoot(); });
+
+      // ================= THEME MANAGER (LIGHT / DARK / SYSTEM + 6 ACCENT COLORS) =================
+      const THEME_STORE_KEY = 'freshbooks_theme_v1';
+      const THEME_ACCENTS = [
+        { id: 'emerald', label: 'Emerald Green', hex: '#059669' },
+        { id: 'blue',    label: 'Ocean Blue',    hex: '#2563eb' },
+        { id: 'indigo',  label: 'Royal Indigo',  hex: '#4f46e5' },
+        { id: 'purple',  label: 'Deep Purple',   hex: '#7c3aed' },
+        { id: 'amber',   label: 'Warm Amber',    hex: '#d97706' },
+        { id: 'rose',    label: 'Crimson Rose',  hex: '#e11d48' }
+      ];
+      function getSavedTheme() {
+        try {
+          const t = JSON.parse(localStorage.getItem(THEME_STORE_KEY) || '{}');
+          return { mode: ['light','dark','system'].includes(t.mode) ? t.mode : 'system', accent: THEME_ACCENTS.some(a => a.id === t.accent) ? t.accent : 'emerald' };
+        } catch (e) { return { mode: 'system', accent: 'emerald' }; }
+      }
+      function applyAppTheme(cfg) {
+        const t = cfg || getSavedTheme();
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const resolved = t.mode === 'system' ? (prefersDark ? 'dark' : 'light') : t.mode;
+        document.documentElement.setAttribute('data-theme', resolved);
+        document.documentElement.setAttribute('data-accent', t.accent || 'emerald');
+        const accObj = THEME_ACCENTS.find(a => a.id === t.accent) || THEME_ACCENTS[0];
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#0b1120' : accObj.hex);
+        const btn = document.getElementById('theme-toggle-btn');
+        if (btn) btn.innerHTML = `${resolved === 'dark' ? '🌙' : t.mode === 'system' ? '💻' : '☀'} <span class="hidden sm:inline">Theme</span>`;
+      }
+      function saveAndApplyTheme(mode, accent) {
+        const cur = getSavedTheme();
+        const next = { mode: mode || cur.mode, accent: accent || cur.accent };
+        try { localStorage.setItem(THEME_STORE_KEY, JSON.stringify(next)); } catch (e) {}
+        applyAppTheme(next);
+        return next;
+      }
+      applyAppTheme();
+      if (window.matchMedia) {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        if (mq.addEventListener) mq.addEventListener('change', () => { if (getSavedTheme().mode === 'system') applyAppTheme(); });
+      }
+      const themeBtn = document.getElementById('theme-toggle-btn');
+      if (themeBtn) themeBtn.addEventListener('click', () => {
+        const renderThemeModal = () => {
+          const cur = getSavedTheme();
+          openModal('Appearance & Theme', `
+            <div class="space-y-4 text-xs">
+              <div class="space-y-2">
+                <div class="font-extrabold text-slate-700 uppercase tracking-wide">Display Mode</div>
+                <div class="grid grid-cols-3 gap-2">
+                  ${[
+                    { id: 'light', icon: '☀', label: 'Light Mode' },
+                    { id: 'dark', icon: '🌙', label: 'Dark Mode' },
+                    { id: 'system', icon: '💻', label: 'System Default' }
+                  ].map(m => `
+                    <button type="button" data-pick-mode="${m.id}" class="p-3 rounded-xl border-2 text-center font-bold transition ${cur.mode === m.id ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-slate-200 hover:border-slate-300 text-slate-700'}">
+                      <div class="text-lg mb-0.5">${m.icon}</div>
+                      <div>${m.label}</div>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="space-y-2">
+                <div class="font-extrabold text-slate-700 uppercase tracking-wide">Accent Color</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  ${THEME_ACCENTS.map(a => `
+                    <button type="button" data-pick-accent="${a.id}" class="flex items-center gap-2 px-3 py-2.5 rounded-xl border-2 font-bold transition ${cur.accent === a.id ? 'border-slate-900 bg-slate-50' : 'border-slate-200 hover:border-slate-300'}">
+                      <span class="w-4 h-4 rounded-full shrink-0" style="background:${a.hex};"></span>
+                      <span class="truncate">${a.label}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="flex justify-end pt-2 border-t"><button type="button" id="theme-modal-done" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold">Done</button></div>
+            </div>
+          `, 'max-w-md');
+          document.getElementById('theme-modal-done').addEventListener('click', closeModal);
+          document.querySelectorAll('[data-pick-mode]').forEach(b => b.addEventListener('click', () => {
+            saveAndApplyTheme(b.dataset.pickMode, null);
+            renderThemeModal();
+          }));
+          document.querySelectorAll('[data-pick-accent]').forEach(b => b.addEventListener('click', () => {
+            saveAndApplyTheme(null, b.dataset.pickAccent);
+            renderThemeModal();
+          }));
+        };
+        renderThemeModal();
+      });
 
       processInviteHash();
       renderRoot();
