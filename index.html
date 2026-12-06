@@ -280,7 +280,7 @@ create policy "Allow public access to erp_store"
         returns: 'റിട്ടേൺസ് (സെയിൽസ് / പർച്ചേസ്)', daily_closing: 'കൗണ്ടർ മാനേജ്മെന്റ് (ഓപ്പണിങ് / ക്ലോസിങ്)',
         accounts: 'പേയ്മെന്റ് & റെസീപ്റ്റ്', party_reports: 'കസ്റ്റമർ & സപ്ലയേഴ്സ്', ledger_view: 'ലെഡ്ജർ മാസ്റ്റർ',
         item_details: 'ഐറ്റം ഡീറ്റെയിൽസ്', expenses: 'ചെലവുകൾ (എക്സ്പെൻസ്)', reports: 'റിപ്പോർട്ടുകൾ',
-        gst_filings: 'ജി.എസ്.ടി ഫയലിംഗ് (GSTR)', users: 'സ്റ്റാഫ് & പെർമിഷൻസ്', settings: 'സെറ്റിംഗ്സ്'
+        gst_filings: 'ജി.എസ്.ടി ഫയലിംഗ് (GSTR)', accounting_pro: 'അക്കൗണ്ടിംഗ് & ഇൻകം ടാക്സ്', staff_hr: 'സ്റ്റാഫ് അറ്റൻഡൻസ് & സാലറി', users: 'സ്റ്റാഫ് & പെർമിഷൻസ്', settings: 'സെറ്റിംഗ്സ്'
       };
       function trNav(id, fallback) { return appLang === 'ml' && ML_LABELS[id] ? ML_LABELS[id] : fallback; }
 
@@ -407,7 +407,7 @@ create policy "Allow public access to erp_store"
 
         // Counter Management (Opening & Closing)
         'Counter Management — Opening & Cash Closing': 'കൗണ്ടർ മാനേജ്മെന്റ് — ഓപ്പണിങ് & ക്യാഷ് ക്ലോസിങ്',
-        'Count cash denominations, reconcile UPI app totals, and review today\'s credit, expenses & purchases.': 'നോട്ടുകൾ എണ്ണി ക്യാഷ് & UPI ടാലി ചെയ്യുകയും ഇന്നത്തെ ക്രെഡിറ്റ്, ചെലവുകൾ, പർച്ചേസ് എന്നിവ പരിശോധിക്കുകയും ചെയ്യുക.',
+        'Count cash denominations, reconcile UPI app totals, and review today\'s credit, expenses & purchases.': 'നോട്ടുകൾ എണ്ണി ക്യാഷ് & UPI ചെയ്യുകയും ഇന്നത്തെ ക്രെഡിറ്റ്, ചെലവുകൾ, പർച്ചേസ് എന്നിവ പരിശോധിക്കുകയും ചെയ്യുക.',
         'Print / Save PDF': 'പ്രിന്റ് / PDF സേവ്',
         'Save Day Closing': 'ക്ലോസിങ് സേവ് ചെയ്യുക',
         'Save Opening': 'ഓപ്പണിങ് സേവ്',
@@ -432,7 +432,7 @@ create policy "Allow public access to erp_store"
         'Actual Counted Cash': 'കയ്യിലുള്ള യഥാർത്ഥ ക്യാഷ്',
         'Cash Settled / Handed Over (₹):': 'സെറ്റിൽ ചെയ്ത / കൈമാറിയ ക്യാഷ് (₹):',
         'Remaining Float for Tomorrow': 'നാളത്തേക്ക് ബാക്കിയുള്ള ക്യാഷ്',
-        'UPI App Reconciliation (GPay / PhonePe)': 'UPI ആപ്പ് ടാലി (GPay / PhonePe)',
+        'UPI App Reconciliation (GPay / PhonePe)': 'UPI ആപ്പ് (GPay / PhonePe)',
         'System UPI (Sales + Receipts)': 'സിസ്റ്റം UPI (സെയിൽസ് + വരവ്)',
         'Actual Amount Received in UPI App (₹)': 'UPI ആപ്പിൽ ലഭിച്ച യഥാർത്ഥ തുക (₹)',
         'Closing Remarks / Notes': 'ക്ലോസിങ് കുറിപ്പുകൾ',
@@ -777,6 +777,8 @@ create policy "Allow public access to erp_store"
         { id: 'expenses', label: 'Expenses', icon: 'receipt-text', perm: 'accounts', subtitle: 'Record Daily Expenses, Petty Cash & GST Bill Expenses (with ITC)' },
         { id: 'reports', label: 'Business Reports', icon: 'bar-chart-3', perm: 'reports', subtitle: 'Sales, Purchase, Returns, GSTR-3B, HSN, Day Book & Cash Book' },
         { id: 'gst_filings', label: 'GST Filings (GSTR)', icon: 'landmark', perm: 'gstReports', subtitle: 'Dedicated Indian GST compliance returns: GSTR-1, GSTR-2A / 2B (ITC) & GSTR-3B' },
+        { id: 'accounting_pro', label: 'Accounting & Tax', icon: 'scale', perm: 'accounts', subtitle: 'Chart of Accounts, Vouchers (F4-F7), Fixed Assets & Depreciation, P&L, Balance Sheet, TDS/TCS & Income Tax' },
+        { id: 'staff_hr', label: 'Staff Attendance & Payroll', icon: 'fingerprint', perm: 'dashboard', subtitle: 'Selfie + GPS Geofence + Biometric Punch-In/Out, Break Tracking & Monthly Salary Register' },
         { id: 'users', label: 'Staff & Permissions', icon: 'shield-check', perm: 'users', subtitle: 'Create staff login IDs and assign module permissions' },
         { id: 'settings', label: 'Business Settings', icon: 'settings', perm: 'users', subtitle: 'Manage your supermarket profile, GSTIN, backup & data' }
       ];
@@ -1785,7 +1787,7 @@ STRICT RULES:
 1. Extract ONLY computer-printed product line items from the main item table (whether column is titled Description of Goods, Particulars, Commodity/Item, Name of Product, or ITEMS).
 2. COMPLETELY IGNORE all handwritten pen ticks, circles, numbers, Malayalam notes, signatures, stamps, and summary rows (CGST Output, SGST Output, Round Off, Total, Grand Total, HSN/SAC Summary table at bottom).
 3. If the photo is rotated 90/180/270 degrees, read it properly in the correct upright orientation.
-4. rate MUST be the unit taxable buy rate BEFORE GST (if Tally shows both "Rate (Incl. of Tax)" and "Rate", use the exclusive "Rate"; if a row has item discount and Net/Taxable Amt, use Net/Taxable Amt / qty).
+4. rate MUST be the unit taxable buy rate BEFORE GST (if shows both "Rate (Incl. of Tax)" and "Rate", use the exclusive "Rate"; if a row has item discount and Net/Taxable Amt, use Net/Taxable Amt / qty).
 5. mrp is unit printed MRP if shown in a column or inside the item name (e.g. "mrp 154"), else 0.
 6. gst must be the total GST percentage slab (0, 5, 12, 18, 28, or 40 — e.g. CGST 2.5% + SGST 2.5% = 5; check bottom HSN/Tax summary table if GST% is not shown on each row).
 7. qty, mrp, rate, and gst must be pure numbers.`;
@@ -4214,6 +4216,8 @@ STRICT RULES:
         else if (currentView === 'expenses') renderExpenses(container, biz);
         else if (currentView === 'party_reports') renderPartyReports(container, biz);
         else if (currentView === 'gst_filings') renderGstFilings(container, biz);
+        else if (currentView === 'accounting_pro') renderAccountingPro(container, biz);
+        else if (currentView === 'staff_hr') renderStaffHR(container, biz);
         else if (currentView === 'reports') renderReports(container, biz);
         else if (currentView === 'users') renderUsers(container, biz);
         else if (currentView === 'settings') renderSettings(container, biz);
@@ -6265,7 +6269,7 @@ STRICT RULES:
         document.getElementById('open-ai-key-btn').addEventListener('click', () => {
           openModal('AI Bill Reader (Optional Gemini API Key)', `
             <form id="ai-key-form" class="space-y-4">
-              <p class="text-xs text-slate-600">Standard digital PDFs (Tally, SAP, GST invoices) are read automatically for free without any API key. For handwritten or complex scanned bills, you can optionally paste your free Google AI Studio Gemini API Key here (saved only on this device).</p>
+              <p class="text-xs text-slate-600">Standard digital PDFs (GST Tax Invoices & Bills) are read automatically for free without any API key. For handwritten or complex scanned bills, you can optionally paste your free Google AI Studio Gemini API Key here (saved only on this device).</p>
               <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">Gemini API Key</label>
                 <input name="apiKey" value="${escapeHtml(getGeminiKey())}" placeholder="AIzaSy..." class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
@@ -9117,6 +9121,846 @@ STRICT RULES:
         return { from: gf.fromDate || '', to: gf.toDate || '', label: 'Custom Range' };
       }
 
+
+      // ================= OFFICIAL INDIAN GST HSN VALIDATOR =================
+      const GST_HSN_CHAPTERS = {
+        '01':'Live Animals','02':'Meat & Edible Meat Offal','03':'Fish & Seafood','04':'Dairy Produce, Curd, Butter, Eggs, Honey',
+        '05':'Products of Animal Origin','06':'Live Trees & Plants','07':'Edible Vegetables, Pulses, Onion, Peas','08':'Edible Fruits & Nuts (Cashew, Raisins)',
+        '09':'Coffee, Tea, Spices (Pepper, Turmeric, Chilli)','10':'Cereals (Rice, Wheat, Broken Rice)','11':'Milling Products (Atta, Maida, Puttu Podi, Rava)',
+        '12':'Oil Seeds (Gingelly, Copra, Kudampuli)','13':'Lac, Gums, Resins','14':'Vegetable Plaiting Materials','15':'Edible Oils & Fats (Coconut Oil, Sunflower Oil)',
+        '16':'Preparations of Meat or Fish','17':'Sugars, Jaggery & Confectionery','18':'Cocoa & Chocolate Preparations',
+        '19':'Cereal Preparations (Semiya, Macaroni, Biscuits, Noodles, Boost)','20':'Pickles, Jams & Fruit/Veg Preparations','21':'Misc. Edible Prep (Pan Masala, Instant Mixes, Sauces)',
+        '22':'Beverages, Water, Soft Drinks & Vinegar','23':'Animal Fodder, Oil Cakes (Pinnakku, Pellets)','24':'Tobacco, Cigarettes & Manufactured Tobacco (40% RSP)',
+        '25':'Salt, Sulphur, Cement & Minerals','27':'Mineral Fuels & Oils','28':'Inorganic Chemicals','29':'Organic Chemicals','30':'Pharmaceutical Products',
+        '32':'Paints, Dyes & Inks','33':'Cosmetics, Perfumes, Shampoo & Toothpaste','34':'Soaps, Detergents, Washing Powder & Candles',
+        '35':'Glues & Adhesives','36':'Matches & Pyrotechnics','38':'Mosquito Coils, Disinfectants & Misc. Chemicals','39':'Plastics, Carry Bags, Containers & Kits',
+        '40':'Rubber Articles','42':'Leather & Travel Bags','44':'Wood & Wood Articles','48':'Paper, Notebooks, Tissue & Glue Pads',
+        '49':'Printed Books & Newspapers','52':'Cotton & Textiles','61':'Knitted Garments','62':'Woven Garments','63':'Made-up Textile Articles (Towels, Mats)',
+        '64':'Footwear (Chappals, Sandals, Shoes)','66':'Umbrellas','69':'Ceramic Products','70':'Glassware','73':'Iron & Steel Household Articles',
+        '76':'Aluminium Utensils & Foil','82':'Knives, Blades & Hand Tools','84':'Machinery, Freezers & Appliances','85':'Electricals, Bulbs, Batteries & Electronics',
+        '90':'Optical & Measuring Instruments','94':'Furniture & Mattresses','95':'Toys & Sports Goods','96':'Brooms, Brushes, Pens & Misc. Articles','99':'Services (SAC)'
+      };
+
+      function validateGstHsn(rawCode) {
+        const code = String(rawCode || '').replace(/\s+/g, '');
+        if (!/^\d{4,8}$/.test(code) || code === '0000' || /^0+$/.test(code)) {
+          return { valid: false, code, reason: 'Must be a valid 4, 6, or 8 digit numeric GST HSN/SAC code (not 0000).' };
+        }
+        if (![4, 6, 8].includes(code.length)) {
+          return { valid: false, code, reason: 'GST Portal accepts 4, 6, or 8 digit HSN codes only.' };
+        }
+        const ch = code.slice(0, 2);
+        const chNum = parseInt(ch, 10);
+        if (chNum < 1 || chNum > 99 || ch === '77') {
+          return { valid: false, code, reason: `Chapter ${ch} is not a valid Indian GST Tariff Chapter.` };
+        }
+        const desc = GST_HSN_CHAPTERS[ch] || `GST Tariff Chapter ${ch}`;
+        return { valid: true, code, chapter: ch, desc, isRsp: isRspNotifiedHsn(code) };
+      }
+
+      // ================= TALLY ACCOUNTING, VOUCHERS (F4-F7), FIXED ASSETS, P&L, BALANCE SHEET, TDS/TCS & INCOME TAX =================
+      let accProState = { tab: 'vouchers', vType: 'Contra', fy: '2026-27', taxRegimeDed: 150000 };
+
+      function ensureAccountingProData(biz) {
+        if (!Array.isArray(biz.coaAccounts) || !biz.coaAccounts.length) {
+          biz.coaAccounts = [
+            { id: 'coa_cap', name: 'Owner Capital Account', group: 'Capital Account', opening: 0, drCr: 'Cr' },
+            { id: 'coa_draw', name: 'Owner Drawings Account', group: 'Drawings Account', opening: 0, drCr: 'Dr' },
+            { id: 'coa_loan_sec', name: 'Bank Term Loan / OD', group: 'Loans & Liabilities', opening: 0, drCr: 'Cr' },
+            { id: 'coa_loan_unsec', name: 'Unsecured Loans', group: 'Loans & Liabilities', opening: 0, drCr: 'Cr' },
+            { id: 'coa_cash', name: 'Cash-in-Hand', group: 'Cash & Bank', opening: 0, drCr: 'Dr' },
+            { id: 'coa_bank', name: 'Primary Bank Account', group: 'Cash & Bank', opening: 0, drCr: 'Dr' },
+            { id: 'coa_dep', name: 'Depreciation Account', group: 'Indirect Expenses', opening: 0, drCr: 'Dr' },
+            { id: 'coa_rent', name: 'Shop Rent Account', group: 'Indirect Expenses', opening: 0, drCr: 'Dr' },
+            { id: 'coa_elec', name: 'Electricity & Water', group: 'Indirect Expenses', opening: 0, drCr: 'Dr' },
+            { id: 'coa_sal', name: 'Staff Salary Account', group: 'Indirect Expenses', opening: 0, drCr: 'Dr' },
+            { id: 'coa_freight', name: 'Freight & Loading (Direct)', group: 'Direct Expenses', opening: 0, drCr: 'Dr' },
+            { id: 'coa_misc_inc', name: 'Commission & Other Income', group: 'Indirect Incomes', opening: 0, drCr: 'Cr' },
+            { id: 'coa_tds_pay', name: 'TDS Payable (Sec 194Q/C/I/J)', group: 'Duties & Taxes', opening: 0, drCr: 'Cr' },
+            { id: 'coa_tcs_pay', name: 'TCS Payable (Sec 206C)', group: 'Duties & Taxes', opening: 0, drCr: 'Cr' }
+          ];
+        }
+        if (!Array.isArray(biz.vouchers)) biz.vouchers = [];
+        if (!Array.isArray(biz.fixedAssets)) biz.fixedAssets = [];
+        if (!Array.isArray(biz.tdsEntries)) biz.tdsEntries = [];
+      }
+
+      const IT_DEP_BLOCKS = [
+        { key: 'building', label: 'Building / Shop Premises', rate: 10 },
+        { key: 'furniture', label: 'Furniture, Racks & Fixtures', rate: 10 },
+        { key: 'machinery', label: 'Plant, Freezers, AC & Machinery', rate: 15 },
+        { key: 'vehicles', label: 'Delivery Vehicles', rate: 15 },
+        { key: 'computers', label: 'Computers, POS & Barcode Printers', rate: 40 }
+      ];
+
+      function computeIndianIncomeTax(taxableIncome, ded80) {
+        const inc = Math.max(0, Number(taxableIncome) || 0);
+        // FY 2026-27 New Tax Regime u/s 115BAC (0-4L:0%, 4-8L:5%, 8-12L:10%, 12-16L:15%, 16-20L:20%, 20-24L:25%, >24L:30%; Sec 87A rebate up to 12L)
+        const calcNew = (x) => {
+          let t = 0;
+          if (x > 2400000) { t += (x - 2400000) * 0.30; x = 2400000; }
+          if (x > 2000000) { t += (x - 2000000) * 0.25; x = 2000000; }
+          if (x > 1600000) { t += (x - 1600000) * 0.20; x = 1600000; }
+          if (x > 1200000) { t += (x - 1200000) * 0.15; x = 1200000; }
+          if (x > 800000)  { t += (x - 800000) * 0.10;  x = 800000; }
+          if (x > 400000)  { t += (x - 400000) * 0.05; }
+          if (inc <= 1200000) t = 0; // Sec 87A rebate
+          const cess = t * 0.04;
+          return { baseTax: t, cess, total: t + cess };
+        };
+        // Old Tax Regime (0-2.5L:0%, 2.5-5L:5%, 5-10L:20%, >10L:30%; Sec 87A rebate up to 5L)
+        const oldNet = Math.max(0, inc - Math.max(0, Number(ded80) || 0));
+        const calcOld = (x) => {
+          let t = 0;
+          if (x > 1000000) { t += (x - 1000000) * 0.30; x = 1000000; }
+          if (x > 500000)  { t += (x - 500000) * 0.20;  x = 500000; }
+          if (x > 250000)  { t += (x - 250000) * 0.05; }
+          if (oldNet <= 500000) t = 0;
+          const cess = t * 0.04;
+          return { taxable: oldNet, baseTax: t, cess, total: t + cess };
+        };
+        return { newRegime: calcNew(inc), oldRegime: calcOld(oldNet) };
+      }
+
+      function renderAccountingPro(el, biz) {
+        ensureAccountingProData(biz);
+        const st = accProState;
+        const startYr = Number((st.fy || '2026-27').split('-')[0]) || 2026;
+        const fyFrom = `${startYr}-04-01`, fyTo = `${startYr + 1}-03-31`;
+        const inFy = (d) => (!d || (d >= fyFrom && d <= fyTo));
+
+        // Compute Live Accounting Balances from Sales, Purchases, Expenses, Stock, Vouchers & Fixed Assets!
+        const fySales = (biz.sales || []).filter(s => inFy(s.date));
+        const fyPurs = (biz.purchases || []).filter(p => inFy(p.date));
+        const fyExps = (biz.expenses || []).filter(x => inFy(x.date));
+        const fyVouch = (biz.vouchers || []).filter(v => inFy(v.date));
+
+        const totalSalesTaxable = fySales.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0);
+        const totalPurTaxable = fyPurs.reduce((s, x) => s + (Number(x.taxableTotal) || 0), 0);
+        const closingStockVal = (biz.products || []).reduce((s, p) => s + Math.max(0, Number(p.stock) || 0) * (Number(p.purchaseRate) || Number(p.landingCost) || 0), 0);
+        const outGstTotal = fySales.reduce((s, x) => s + (Number(x.cgstTotal) || 0) + (Number(x.sgstTotal) || 0) + (Number(x.igstTotal) || 0), 0);
+        const inGstTotal = fyPurs.reduce((s, x) => s + (Number(x.cgstTotal) || 0) + (Number(x.sgstTotal) || 0) + (Number(x.igstTotal) || 0), 0);
+        const netGstPayable = Math.max(0, outGstTotal - inGstTotal);
+
+        // Voucher balances per Account Name
+        const accBal = {};
+        const addBal = (name, dr, cr) => {
+          if (!accBal[name]) accBal[name] = { dr: 0, cr: 0 };
+          accBal[name].dr += Number(dr) || 0;
+          accBal[name].cr += Number(cr) || 0;
+        };
+        biz.coaAccounts.forEach(a => {
+          addBal(a.name, a.drCr === 'Dr' ? (Number(a.opening) || 0) : 0, a.drCr === 'Cr' ? (Number(a.opening) || 0) : 0);
+        });
+        fyVouch.forEach(v => {
+          addBal(v.debitAccount, v.amount, 0);
+          addBal(v.creditAccount, 0, v.amount);
+        });
+
+        const groupNet = (grpName, expectCr = false) => {
+          return biz.coaAccounts.filter(a => a.group === grpName).reduce((sum, a) => {
+            const b = accBal[a.name] || { dr: 0, cr: 0 };
+            return sum + (expectCr ? (b.cr - b.dr) : (b.dr - b.cr));
+          }, 0);
+        };
+
+        const directExpTotal = groupNet('Direct Expenses', false);
+        const indirectExpVouch = groupNet('Indirect Expenses', false);
+        const indirectExpModule = fyExps.reduce((s, x) => s + (Number(x.netAmount) || Number(x.taxableAmount) || 0), 0);
+        const totalIndirectExp = indirectExpVouch + indirectExpModule;
+        const indirectIncTotal = groupNet('Indirect Incomes', true);
+
+        // Fixed Assets & WDV Depreciation
+        const assetRows = (biz.fixedAssets || []).map(a => {
+          const cost = Number(a.cost) || 0;
+          const rate = Number(a.depRate) || 15;
+          const isHalf = a.putToUseHalfYear === true; // < 180 days in FY -> 50% of normal rate under IT Act!
+          const effRate = isHalf ? rate / 2 : rate;
+          const depAmt = Number(((cost * effRate) / 100).toFixed(2));
+          const wdv = Number(Math.max(0, cost - depAmt).toFixed(2));
+          return { ...a, cost, rate, effRate, depAmt, wdv };
+        });
+        const totalAssetWdv = assetRows.reduce((s, a) => s + a.wdv, 0);
+        const totalDepCalc = assetRows.reduce((s, a) => s + a.depAmt, 0);
+
+        const grossProfit = (totalSalesTaxable + closingStockVal) - (totalPurTaxable + directExpTotal);
+        const netProfit = grossProfit + indirectIncTotal - totalIndirectExp;
+
+        const capitalBal = groupNet('Capital Account', true);
+        const drawingsBal = groupNet('Drawings Account', false);
+        const loansBal = groupNet('Loans & Liabilities', true);
+        const tdsPayableTotal = (biz.tdsEntries || []).filter(t => inFy(t.date) && t.kind === 'TDS').reduce((s, x) => s + (Number(x.taxAmt) || 0), 0);
+        const tcsPayableTotal = (biz.tdsEntries || []).filter(t => inFy(t.date) && t.kind === 'TCS').reduce((s, x) => s + (Number(x.taxAmt) || 0), 0);
+
+        const { suppliers, customers } = getPartyLedgers(biz);
+        const sundryCreditors = suppliers.reduce((s, x) => s + Math.max(0, Number(x.balance) || 0), 0);
+        const sundryDebtors = customers.reduce((s, x) => s + Math.max(0, Number(x.balance) || 0), 0);
+        const fin = getFinancialSummary(biz);
+        const cashBankTotal = Math.max(0, (fin.cashBalance || 0) + (fin.bankBalance || 0) + groupNet('Cash & Bank', false));
+
+        // Supplier 194Q (> ₹50 Lakh FY Purchase Monitor)
+        const supFyMap = {};
+        fyPurs.forEach(p => {
+          const sn = (p.supplierName || 'Unknown').trim();
+          if (!supFyMap[sn]) supFyMap[sn] = { name: sn, gstin: p.supplierGstin || '', total: 0, count: 0 };
+          supFyMap[sn].total += Number(p.taxableTotal) || Number(p.grandTotal) || 0;
+          supFyMap[sn].count++;
+        });
+        const sup194qList = Object.values(supFyMap).sort((a, b) => b.total - a.total);
+        const taxCalc = computeIndianIncomeTax(Math.max(0, netProfit), st.taxRegimeDed);
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-ap-tab="vouchers" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='vouchers' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Vouchers (F4–F7)</button>
+                <button data-ap-tab="coa" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='coa' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Accounts &amp; Depreciation</button>
+                <button data-ap-tab="statements" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='statements' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">P&amp;L, Trial Bal &amp; Balance Sheet</button>
+                <button data-ap-tab="tds" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='tds' ? 'bg-purple-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">TDS (194Q) &amp; TCS</button>
+                <button data-ap-tab="incometax" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='incometax' ? 'bg-amber-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Income Tax Slabs</button>
+              </div>
+              <div class="flex items-center gap-2 text-xs">
+                <span class="font-bold text-slate-500">FY:</span>
+                <select id="ap-fy-sel" class="px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold bg-white">
+                  ${['2024-25','2025-26','2026-27','2027-28'].map(y => `<option value="${y}" ${st.fy===y?'selected':''}>FY ${y}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            ${st.tab === 'vouchers' ? `
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap gap-1.5">
+                    ${['Contra','Payment','Receipt','Journal'].map(vt => `<button type="button" data-ap-vtype="${vt}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${st.vType===vt ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">${vt} ${vt==='Contra'?'(F4)':vt==='Payment'?'(F5)':vt==='Receipt'?'(F6)':'(F7)'}</button>`).join('')}
+                  </div>
+                  <form id="ap-voucher-form" class="space-y-3 text-xs sm:text-sm">
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <div><label class="block text-xs font-semibold text-slate-600 mb-1">Date *</label><input name="date" type="date" required value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" /></div>
+                      <div><label class="block text-xs font-semibold text-slate-600 mb-1">Amount (₹) *</label><input name="amount" type="number" step="0.01" min="0.01" required placeholder="0.00" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-emerald-700 mb-1">Debit Account (Dr) *</label>
+                      <select name="debitAccount" required class="w-full px-3 py-2 border rounded-xl bg-white font-semibold">
+                        ${biz.coaAccounts.map(a => `<option value="${escapeHtml(a.name)}">${escapeHtml(a.name)} (${escapeHtml(a.group)})</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-rose-700 mb-1">Credit Account (Cr) *</label>
+                      <select name="creditAccount" required class="w-full px-3 py-2 border rounded-xl bg-white font-semibold">
+                        ${biz.coaAccounts.map((a, i) => `<option value="${escapeHtml(a.name)}" ${i===4?'selected':''}>${escapeHtml(a.name)} (${escapeHtml(a.group)})</option>`).join('')}
+                      </select>
+                    </div>
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Narration / Reference</label><input name="narration" placeholder="e.g., Cash deposited to SBI / Owner capital / Shop rent paid" class="w-full px-3 py-2 border rounded-xl" /></div>
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm">Save ${st.vType} Voucher</button>
+                  </form>
+                </div>
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <div class="flex items-center justify-between"><h3 class="text-sm font-extrabold text-slate-900">Voucher Register (${fyVouch.length} in FY ${st.fy})</h3></div>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-2.5 py-2">Date / Type</th><th class="px-2.5 py-2">Debit (Dr) → Credit (Cr)</th><th class="px-2.5 py-2 text-right">Amount</th><th class="px-2 py-2"></th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${fyVouch.length ? fyVouch.slice().reverse().map(v => `<tr><td class="px-2.5 py-2"><div class="font-bold">${escapeHtml(v.date)}</div><span class="px-1.5 py-0.5 rounded bg-slate-100 font-bold text-[10px]">${escapeHtml(v.type)}</span></td><td class="px-2.5 py-2"><div class="font-semibold text-emerald-800">Dr: ${escapeHtml(v.debitAccount)}</div><div class="text-rose-700">Cr: ${escapeHtml(v.creditAccount)}</div>${v.narration ? `<div class="text-[10px] text-slate-400">${escapeHtml(v.narration)}</div>` : ''}</td><td class="px-2.5 py-2 text-right font-extrabold">${fmtINR(v.amount)}</td><td class="px-2 py-2 text-right"><button type="button" data-del-vouch="${v.id}" class="text-rose-600 hover:underline font-bold">Del</button></td></tr>`).join('') : `<tr><td colspan="4" class="p-6 text-center text-slate-400">No accounting vouchers in FY ${st.fy} yet. Record Contra, Payment, Receipt or Journal entries on the left.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ` : st.tab === 'coa' ? `
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div class="flex items-center justify-between"><h3 class="text-sm font-extrabold text-slate-900">Chart of Accounts (${biz.coaAccounts.length})</h3><button id="ap-add-coa-btn" type="button" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Add Ledger Head</button></div>
+                  <div class="overflow-x-auto max-h-96 overflow-y-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-slate-50 text-slate-500 uppercase sticky top-0"><tr><th class="px-2.5 py-2">Account Head</th><th class="px-2.5 py-2">Account Group</th><th class="px-2.5 py-2 text-right">Opening</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${biz.coaAccounts.map(a => `<tr><td class="px-2.5 py-2 font-bold text-slate-900">${escapeHtml(a.name)}</td><td class="px-2.5 py-2"><span class="px-2 py-0.5 rounded bg-slate-100 text-[11px] font-semibold">${escapeHtml(a.group)}</span></td><td class="px-2.5 py-2 text-right font-semibold">${fmtINR(a.opening)} ${a.drCr}</td></tr>`).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div><h3 class="text-sm font-extrabold text-slate-900">Fixed Assets &amp; IT Act Depreciation (WDV)</h3><p class="text-[11px] text-slate-500">Total WDV: <strong>${fmtINR(totalAssetWdv)}</strong> · FY Depreciation: <strong class="text-rose-700">${fmtINR(totalDepCalc)}</strong></p></div>
+                    <div class="flex gap-1.5">
+                      <button id="ap-add-asset-btn" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Add Asset</button>
+                      ${totalDepCalc > 0 ? `<button id="ap-post-dep-btn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Post Dep. Journal</button>` : ''}
+                    </div>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-2 py-2">Asset &amp; Block</th><th class="px-2 py-2 text-right">Cost</th><th class="px-2 py-2 text-center">Rate</th><th class="px-2 py-2 text-right">Dep.</th><th class="px-2 py-2 text-right">WDV</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${assetRows.length ? assetRows.map(a => `<tr><td class="px-2 py-2 font-bold">${escapeHtml(a.name)}<div class="text-[10px] text-slate-400">${escapeHtml(a.blockLabel || '')}${a.putToUseHalfYear ? ' · Half-Yr (<180d)' : ''}</div></td><td class="px-2 py-2 text-right">${fmtINR(a.cost)}</td><td class="px-2 py-2 text-center font-bold">${a.effRate}%</td><td class="px-2 py-2 text-right text-rose-700 font-semibold">${fmtINR(a.depAmt)}</td><td class="px-2 py-2 text-right font-extrabold text-emerald-700">${fmtINR(a.wdv)}</td></tr>`).join('') : `<tr><td colspan="5" class="p-6 text-center text-slate-400">No fixed assets added yet (Freezers, Racks, POS PC, Vehicles). Click + Add Asset.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ` : st.tab === 'statements' ? `
+              <div class="space-y-5">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  <!-- Trading & Profit & Loss Account -->
+                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                    <h3 class="text-sm sm:text-base font-extrabold text-slate-900 border-b pb-2">Trading &amp; Profit &amp; Loss Account (FY ${st.fy})</h3>
+                    <div class="space-y-1.5 text-xs sm:text-sm">
+                      <div class="flex justify-between"><span>Sales Revenue (Taxable)</span><span class="font-bold text-emerald-700">${fmtINR(totalSalesTaxable)}</span></div>
+                      <div class="flex justify-between"><span>Add: Closing Stock Value</span><span class="font-bold text-emerald-700">${fmtINR(closingStockVal)}</span></div>
+                      <div class="flex justify-between text-rose-700"><span>Less: Purchases (Taxable)</span><span class="font-bold">-${fmtINR(totalPurTaxable)}</span></div>
+                      <div class="flex justify-between text-rose-700"><span>Less: Direct Expenses</span><span class="font-bold">-${fmtINR(directExpTotal)}</span></div>
+                      <div class="flex justify-between py-2 border-y border-slate-200 font-extrabold text-slate-900"><span>Gross Profit</span><span>${fmtINR(grossProfit)}</span></div>
+                      <div class="flex justify-between"><span>Add: Indirect Incomes</span><span class="font-bold text-emerald-700">${fmtINR(indirectIncTotal)}</span></div>
+                      <div class="flex justify-between text-rose-700"><span>Less: Indirect Expenses &amp; Depreciation</span><span class="font-bold">-${fmtINR(totalIndirectExp)}</span></div>
+                      <div class="flex justify-between pt-2 border-t-2 border-slate-900 text-base font-extrabold ${netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}"><span>Net Profit / (Loss)</span><span>${fmtINR(netProfit)}</span></div>
+                    </div>
+                  </div>
+                  <!-- Balance Sheet -->
+                  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                    <h3 class="text-sm sm:text-base font-extrabold text-slate-900 border-b pb-2">Balance Sheet (As of ${fyTo})</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                      <div class="space-y-1.5 bg-slate-50 p-3 rounded-xl border">
+                        <div class="font-extrabold text-slate-900 uppercase border-b pb-1">Liabilities &amp; Capital</div>
+                        <div class="flex justify-between"><span>Capital Account</span><span class="font-bold">${fmtINR(capitalBal)}</span></div>
+                        <div class="flex justify-between"><span>Add: Net Profit</span><span class="font-bold text-emerald-700">${fmtINR(netProfit)}</span></div>
+                        <div class="flex justify-between text-rose-700"><span>Less: Drawings</span><span class="font-bold">-${fmtINR(drawingsBal)}</span></div>
+                        <div class="flex justify-between"><span>Loans &amp; Liabilities</span><span class="font-bold">${fmtINR(loansBal)}</span></div>
+                        <div class="flex justify-between"><span>Sundry Creditors</span><span class="font-bold">${fmtINR(sundryCreditors)}</span></div>
+                        <div class="flex justify-between"><span>GST / TDS / TCS Payable</span><span class="font-bold">${fmtINR(netGstPayable + tdsPayableTotal + tcsPayableTotal)}</span></div>
+                        <div class="flex justify-between pt-1.5 border-t font-extrabold text-slate-900"><span>Total Liabilities</span><span>${fmtINR(capitalBal + netProfit - drawingsBal + loansBal + sundryCreditors + netGstPayable + tdsPayableTotal + tcsPayableTotal)}</span></div>
+                      </div>
+                      <div class="space-y-1.5 bg-slate-50 p-3 rounded-xl border">
+                        <div class="font-extrabold text-slate-900 uppercase border-b pb-1">Assets</div>
+                        <div class="flex justify-between"><span>Fixed Assets (Net WDV)</span><span class="font-bold">${fmtINR(totalAssetWdv)}</span></div>
+                        <div class="flex justify-between"><span>Closing Stock</span><span class="font-bold">${fmtINR(closingStockVal)}</span></div>
+                        <div class="flex justify-between"><span>Sundry Debtors</span><span class="font-bold">${fmtINR(sundryDebtors)}</span></div>
+                        <div class="flex justify-between"><span>Cash &amp; Bank Balances</span><span class="font-bold">${fmtINR(cashBankTotal)}</span></div>
+                        <div class="flex justify-between pt-1.5 border-t font-extrabold text-slate-900"><span>Total Assets</span><span>${fmtINR(totalAssetWdv + closingStockVal + sundryDebtors + cashBankTotal)}</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ` : st.tab === 'tds' ? `
+              <div class="space-y-5">
+                <!-- Section 194Q Automatic ₹50 Lakh Supplier Monitor -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <div>
+                    <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Section 194Q Supplier Purchase Monitor (₹50 Lakh Threshold — FY ${st.fy})</h3>
+                    <p class="text-xs text-slate-500">Under Sec 194Q, if purchases from a single supplier exceed <strong>₹50,00,000</strong> in a Financial Year (and seller did not collect TCS u/s 206C(1H)), deduct <strong>0.1% TDS</strong> on the excess amount (or 5% u/s 206AA if PAN is unavailable).</p>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-2">Supplier</th><th class="px-3 py-2 text-right">FY Purchases</th><th class="px-3 py-2 text-right">Excess &gt; ₹50L</th><th class="px-3 py-2 text-right">194Q TDS (0.1%)</th><th class="px-3 py-2 text-center">Status</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${sup194qList.length ? sup194qList.map(s => {
+                          const excess = Math.max(0, s.total - 5000000);
+                          const tds194q = Number((excess * 0.001).toFixed(2));
+                          return `<tr><td class="px-3 py-2 font-bold">${escapeHtml(s.name)}</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(s.total)}</td><td class="px-3 py-2 text-right ${excess > 0 ? 'text-rose-700 font-bold' : 'text-slate-400'}">${fmtINR(excess)}</td><td class="px-3 py-2 text-right font-extrabold text-purple-700">${fmtINR(tds194q)}</td><td class="px-3 py-2 text-center">${excess > 0 ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px]">194Q Applicable</span>' : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">Below ₹50L</span>'}</td></tr>`;
+                        }).join('') : `<tr><td colspan="5" class="p-6 text-center text-slate-400">No supplier purchases recorded in FY ${st.fy} yet.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- TDS / TCS Deduction Calculator & Register -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                    <h3 class="text-sm font-extrabold text-slate-900">Record TDS / TCS Entry</h3>
+                    <form id="ap-tds-form" class="space-y-3 text-xs">
+                      <div class="grid grid-cols-2 gap-2">
+                        <div><label class="block font-semibold mb-1">Type</label><select name="kind" class="w-full px-2.5 py-2 border rounded-xl bg-white font-bold"><option value="TDS">TDS Deducted</option><option value="TCS">TCS Collected</option></select></div>
+                        <div><label class="block font-semibold mb-1">Date</label><input name="date" type="date" required value="${todayISO(0)}" class="w-full px-2.5 py-2 border rounded-xl" /></div>
+                      </div>
+                      <div><label class="block font-semibold mb-1">Section &amp; Rate *</label>
+                        <select name="section" class="w-full px-2.5 py-2 border rounded-xl bg-white font-semibold">
+                          <option value="194Q|0.1">Sec 194Q — Purchase &gt; ₹50L (0.1%)</option>
+                          <option value="206C(1H)|0.1">Sec 206C(1H) — TCS on Sales &gt; ₹50L (0.1%)</option>
+                          <option value="194C|1">Sec 194C — Contractor / Transport Ind. (1%)</option>
+                          <option value="194C|2">Sec 194C — Contractor / Transport Co. (2%)</option>
+                          <option value="194I|10">Sec 194I — Shop / Building Rent (10%)</option>
+                          <option value="194J|10">Sec 194J — Professional / CA Fees (10%)</option>
+                          <option value="194H|2">Sec 194H — Commission / Brokerage (2%)</option>
+                        </select>
+                      </div>
+                      <div><label class="block font-semibold mb-1">Party Name *</label><input name="party" required placeholder="Supplier / Landlord / CA Name" class="w-full px-3 py-2 border rounded-xl" /></div>
+                      <div class="grid grid-cols-2 gap-2">
+                        <div><label class="block font-semibold mb-1">PAN (Optional)</label><input name="pan" placeholder="ABCDE1234F" class="w-full px-3 py-2 border rounded-xl font-mono uppercase" /></div>
+                        <div><label class="block font-semibold mb-1">Taxable Amount (₹) *</label><input name="baseAmt" type="number" step="0.01" min="1" required placeholder="0.00" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                      </div>
+                      <button type="submit" class="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold">Calculate &amp; Save TDS/TCS</button>
+                    </form>
+                  </div>
+                  <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <h3 class="text-sm font-extrabold text-slate-900">TDS / TCS Challan Register (ITNS 281)</h3>
+                      <div class="text-xs font-bold text-purple-700">TDS: ${fmtINR(tdsPayableTotal)} · TCS: ${fmtINR(tcsPayableTotal)}</div>
+                    </div>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-2 py-2">Date / Sec</th><th class="px-2 py-2">Party / PAN</th><th class="px-2 py-2 text-right">Base</th><th class="px-2 py-2 text-right">Tax</th><th class="px-2 py-2"></th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${(biz.tdsEntries || []).length ? (biz.tdsEntries || []).slice().reverse().map(t => `<tr><td class="px-2 py-2"><div>${escapeHtml(t.date)}</div><span class="px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 font-bold text-[10px]">${escapeHtml(t.kind)} ${escapeHtml(t.section)} (${t.rate}%)</span></td><td class="px-2 py-2 font-bold">${escapeHtml(t.party)}<div class="text-[10px] font-mono text-slate-400">${escapeHtml(t.pan || 'No PAN')}</div></td><td class="px-2 py-2 text-right">${fmtINR(t.baseAmt)}</td><td class="px-2 py-2 text-right font-extrabold text-purple-700">${fmtINR(t.taxAmt)}</td><td class="px-2 py-2 text-right"><button type="button" data-del-tds="${t.id}" class="text-rose-600 font-bold">Del</button></td></tr>`).join('') : `<tr><td colspan="5" class="p-6 text-center text-slate-400">No TDS/TCS entries recorded yet.</td></tr>`}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ` : `
+              <!-- Income Tax Computation & Slab Checker (FY 2026-27 New vs Old Regime) -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                  <div>
+                    <h3 class="text-base font-extrabold text-slate-900">Income Tax Slab Computation (FY ${st.fy} — New vs Old Regime)</h3>
+                    <p class="text-xs text-slate-500">Auto-linked to your live Net Profit from P&amp;L: <strong class="text-emerald-700">${fmtINR(Math.max(0, netProfit))}</strong> (Turnover: ${fmtINR(totalSalesTaxable)})</p>
+                  </div>
+                  <div class="flex items-center gap-2 text-xs">
+                    <label class="font-bold text-slate-600">80C/80D Deductions (Old):</label>
+                    <input id="ap-80c-inp" type="number" step="1000" min="0" value="${st.taxRegimeDed}" class="w-28 px-2.5 py-1.5 border rounded-lg font-bold text-right" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
+                  <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                    <div class="font-extrabold text-emerald-900">New Tax Regime (u/s 115BAC)</div>
+                    <div class="text-[11px] text-emerald-800">0–4L: 0% · 4–8L: 5% · 8–12L: 10% (87A Rebate ≤ ₹12L) · 12–16L: 15% · 16–20L: 20% · 20–24L: 25% · &gt;24L: 30%</div>
+                    <div class="flex justify-between pt-2"><span>Base Tax</span><span class="font-bold">${fmtINR(taxCalc.newRegime.baseTax)}</span></div>
+                    <div class="flex justify-between"><span>Health &amp; Edu Cess (4%)</span><span class="font-bold">${fmtINR(taxCalc.newRegime.cess)}</span></div>
+                    <div class="flex justify-between pt-1.5 border-t border-emerald-300 text-base font-extrabold text-emerald-900"><span>Total Tax Payable</span><span>${fmtINR(taxCalc.newRegime.total)}</span></div>
+                  </div>
+                  <div class="p-4 rounded-2xl bg-blue-50 border border-blue-200 space-y-1.5">
+                    <div class="font-extrabold text-blue-900">Old Tax Regime (With 80C/80D)</div>
+                    <div class="text-[11px] text-blue-800">Taxable after ${fmtINR(st.taxRegimeDed)} deduction: <strong>${fmtINR(taxCalc.oldRegime.taxable)}</strong></div>
+                    <div class="flex justify-between pt-2"><span>Base Tax</span><span class="font-bold">${fmtINR(taxCalc.oldRegime.baseTax)}</span></div>
+                    <div class="flex justify-between"><span>Health &amp; Edu Cess (4%)</span><span class="font-bold">${fmtINR(taxCalc.oldRegime.cess)}</span></div>
+                    <div class="flex justify-between pt-1.5 border-t border-blue-300 text-base font-extrabold text-blue-900"><span>Total Tax Payable</span><span>${fmtINR(taxCalc.oldRegime.total)}</span></div>
+                  </div>
+                  <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+                    <div class="font-extrabold text-amber-900">Sec 44AD Presumptive Check</div>
+                    <div class="text-[11px] text-amber-800">For retail turnover ≤ ₹3 Cr (95%+ digital) or ≤ ₹2 Cr (cash):</div>
+                    <div class="flex justify-between pt-2"><span>6% Digital Profit</span><span class="font-bold">${fmtINR(totalSalesTaxable * 0.06)}</span></div>
+                    <div class="flex justify-between"><span>8% Cash Profit</span><span class="font-bold">${fmtINR(totalSalesTaxable * 0.08)}</span></div>
+                    <div class="text-[11px] text-amber-900 pt-1.5 border-t border-amber-300 font-semibold">Recommended: <strong>${taxCalc.newRegime.total <= taxCalc.oldRegime.total ? 'New Regime saves ' + fmtINR(taxCalc.oldRegime.total - taxCalc.newRegime.total) : 'Old Regime saves ' + fmtINR(taxCalc.newRegime.total - taxCalc.oldRegime.total)}</strong></div>
+                  </div>
+                </div>
+              </div>
+            `}
+          </div>
+        `;
+
+        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.apTab; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+        const fySel = document.getElementById('ap-fy-sel');
+        if (fySel) fySel.addEventListener('change', e => { st.fy = e.target.value; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); });
+        el.querySelectorAll('[data-ap-vtype]').forEach(b => b.addEventListener('click', () => { st.vType = b.dataset.apVtype; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+
+        const vForm = document.getElementById('ap-voucher-form');
+        if (vForm) vForm.addEventListener('submit', e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const dr = fd.get('debitAccount'), cr = fd.get('creditAccount'), amt = Number(fd.get('amount')) || 0;
+          if (dr === cr) { showToast('Debit and Credit accounts cannot be the same!', 'error'); return; }
+          biz.vouchers.push({ id: 'v_' + Date.now(), type: st.vType, date: fd.get('date') || todayISO(0), debitAccount: dr, creditAccount: cr, amount: amt, narration: (fd.get('narration') || '').trim(), createdBy: getActiveUser().name });
+          savePlatform(biz.id); showToast(`${st.vType} Voucher saved!`, 'success');
+          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        el.querySelectorAll('[data-del-vouch]').forEach(b => b.addEventListener('click', () => {
+          biz.vouchers = biz.vouchers.filter(v => v.id !== b.dataset.delVouch);
+          savePlatform(biz.id); showToast('Voucher deleted', 'info');
+          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+
+        const addCoaBtn = document.getElementById('ap-add-coa-btn');
+        if (addCoaBtn) addCoaBtn.addEventListener('click', () => {
+          openModal('Add Account Head', `
+            <form id="add-coa-form" class="space-y-3">
+              <div><label class="block text-xs font-semibold mb-1">Account Name *</label><input name="name" required placeholder="e.g., SBI CC Loan / Partner Drawings" class="w-full px-3 py-2 text-sm border rounded-xl" /></div>
+              <div><label class="block text-xs font-semibold mb-1">Account Group *</label><select name="group" class="w-full px-3 py-2 text-sm border rounded-xl bg-white">${['Capital Account','Drawings Account','Loans & Liabilities','Fixed Assets','Cash & Bank','Duties & Taxes','Direct Expenses','Indirect Expenses','Direct Incomes','Indirect Incomes'].map(g => `<option value="${g}">${g}</option>`).join('')}</select></div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="block text-xs font-semibold mb-1">Opening Balance (₹)</label><input name="opening" type="number" step="0.01" value="0" class="w-full px-3 py-2 text-sm border rounded-xl" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Dr / Cr</label><select name="drCr" class="w-full px-3 py-2 text-sm border rounded-xl bg-white"><option value="Dr">Dr (Debit)</option><option value="Cr">Cr (Credit)</option></select></div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t"><button type="button" id="cancel-coa" class="px-4 py-2 border rounded-xl text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">Create Account</button></div>
+            </form>
+          `, 'max-w-md');
+          document.getElementById('cancel-coa').addEventListener('click', closeModal);
+          document.getElementById('add-coa-form').addEventListener('submit', e => {
+            e.preventDefault(); const fd = new FormData(e.target);
+            biz.coaAccounts.push({ id: 'coa_' + Date.now(), name: fd.get('name').trim(), group: fd.get('group'), opening: Number(fd.get('opening')) || 0, drCr: fd.get('drCr') });
+            savePlatform(biz.id); closeModal(); showToast('Account Head created!', 'success');
+            renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          });
+        });
+
+        const addAssetBtn = document.getElementById('ap-add-asset-btn');
+        if (addAssetBtn) addAssetBtn.addEventListener('click', () => {
+          openModal('Add Fixed Asset (IT Act Depreciation)', `
+            <form id="add-asset-form" class="space-y-3">
+              <div><label class="block text-xs font-semibold mb-1">Asset Name *</label><input name="name" required placeholder="e.g., Blue Star Deep Freezer / POS Computer" class="w-full px-3 py-2 text-sm border rounded-xl" /></div>
+              <div><label class="block text-xs font-semibold mb-1">IT Act Asset Block &amp; WDV Rate *</label><select name="block" class="w-full px-3 py-2 text-sm border rounded-xl bg-white">${IT_DEP_BLOCKS.map(b => `<option value="${b.key}|${b.rate}|${b.label}">${b.label} (${b.rate}%)</option>`).join('')}</select></div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="block text-xs font-semibold mb-1">Cost / Opening WDV (₹) *</label><input name="cost" type="number" step="0.01" min="1" required class="w-full px-3 py-2 text-sm border rounded-xl font-bold" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Purchase Date</label><input name="purchaseDate" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 text-sm border rounded-xl" /></div>
+              </div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700"><input type="checkbox" name="halfYear" class="w-4 h-4 accent-emerald-600" /> Put to use for &lt; 180 days in FY (50% Half-Year Depreciation)</label>
+              <div class="flex justify-end gap-2 pt-2 border-t"><button type="button" id="cancel-asset" class="px-4 py-2 border rounded-xl text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold">Add Fixed Asset</button></div>
+            </form>
+          `, 'max-w-md');
+          document.getElementById('cancel-asset').addEventListener('click', closeModal);
+          document.getElementById('add-asset-form').addEventListener('submit', e => {
+            e.preventDefault(); const fd = new FormData(e.target);
+            const [bk, rt, lbl] = String(fd.get('block')).split('|');
+            biz.fixedAssets.push({ id: 'fa_' + Date.now(), name: fd.get('name').trim(), blockKey: bk, blockLabel: lbl, depRate: Number(rt) || 15, cost: Number(fd.get('cost')) || 0, purchaseDate: fd.get('purchaseDate') || todayISO(0), putToUseHalfYear: fd.get('halfYear') === 'on' });
+            savePlatform(biz.id); closeModal(); showToast('Fixed asset added!', 'success');
+            renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          });
+        });
+
+        const postDepBtn = document.getElementById('ap-post-dep-btn');
+        if (postDepBtn) postDepBtn.addEventListener('click', () => {
+          biz.vouchers.push({ id: 'v_' + Date.now(), type: 'Journal', date: todayISO(0), debitAccount: 'Depreciation Account', creditAccount: 'Owner Capital Account', amount: Number(totalDepCalc.toFixed(2)), narration: `FY ${st.fy} IT Act WDV Depreciation Posted`, createdBy: getActiveUser().name });
+          savePlatform(biz.id); showToast(`Posted Depreciation Journal of ${fmtINR(totalDepCalc)}!`, 'success');
+          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+        });
+
+        const tdsForm = document.getElementById('ap-tds-form');
+        if (tdsForm) tdsForm.addEventListener('submit', e => {
+          e.preventDefault(); const fd = new FormData(e.target);
+          const [sec, rt] = String(fd.get('section')).split('|');
+          const base = Number(fd.get('baseAmt')) || 0, rate = Number(rt) || 0;
+          const taxAmt = Number(((base * rate) / 100).toFixed(2));
+          biz.tdsEntries.push({ id: 'tds_' + Date.now(), kind: fd.get('kind'), date: fd.get('date') || todayISO(0), section: sec, rate, party: fd.get('party').trim(), pan: (fd.get('pan') || '').trim().toUpperCase(), baseAmt: base, taxAmt });
+          savePlatform(biz.id); showToast(`${fd.get('kind')} ${sec}: ${fmtINR(taxAmt)} recorded!`, 'success');
+          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        el.querySelectorAll('[data-del-tds]').forEach(b => b.addEventListener('click', () => {
+          biz.tdsEntries = biz.tdsEntries.filter(t => t.id !== b.dataset.delTds);
+          savePlatform(biz.id); showToast('TDS/TCS entry removed', 'info');
+          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+
+        const dedInp = document.getElementById('ap-80c-inp');
+        if (dedInp) dedInp.addEventListener('change', e => { st.taxRegimeDed = Math.max(0, Number(e.target.value) || 0); renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); });
+      }
+
+      // ================= STAFF ATTENDANCE (SELFIE + GPS GEOFENCE + BIOMETRIC) & PAYROLL =================
+      let hrState = { tab: 'punch', month: todayISO(0).slice(0, 7), lastSelfie: '', lastGps: null, bioVerified: false };
+
+      function ensureHrData(biz) {
+        if (!biz.hrConfig) biz.hrConfig = { shopLat: null, shopLng: null, radiusMeters: 150, shiftHours: 9 };
+        if (!Array.isArray(biz.attendance)) biz.attendance = [];
+        if (!Array.isArray(biz.staffSalaries)) biz.staffSalaries = [];
+      }
+
+      function haversineMeters(lat1, lon1, lat2, lon2) {
+        const R = 6371000, toRad = x => (x * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+        return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+      }
+
+      async function verifyDeviceBiometric(username) {
+        if (!window.PublicKeyCredential || !navigator.credentials) {
+          return { ok: false, msg: 'Biometric API unavailable on this browser (HTTPS + FaceID/Fingerprint required).' };
+        }
+        try {
+          const challenge = new Uint8Array(16);
+          crypto.getRandomValues(challenge);
+          const cred = await navigator.credentials.create({
+            publicKey: {
+              challenge,
+              rp: { name: 'FreshBooks ERP Attendance' },
+              user: { id: new TextEncoder().encode(username || 'staff'), name: username || 'staff', displayName: username || 'Staff' },
+              pubKeyCredParams: [{ alg: -7, type: 'public-key' }, { alg: -257, type: 'public-key' }],
+              authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
+              timeout: 45000
+            }
+          });
+          return { ok: !!cred, msg: cred ? 'Device Biometric (Face ID / Fingerprint) Verified ✓' : 'Verification cancelled' };
+        } catch (err) {
+          return { ok: false, msg: (err && err.message) ? err.message : 'Biometric cancelled or unavailable' };
+        }
+      }
+
+      function renderStaffHR(el, biz) {
+        ensureHrData(biz);
+        const st = hrState;
+        const activeU = getActiveUser();
+        const isAdmin = activeU.isOwner || hasPerm('users');
+        const today = todayISO(0);
+        const myTodayRec = biz.attendance.find(a => a.userId === activeU.id && a.date === today);
+        const monthRecs = biz.attendance.filter(a => (a.date || '').startsWith(st.month));
+
+        const calcWorkedMins = (rec) => {
+          if (!rec || !rec.inTs) return 0;
+          const endTs = rec.outTs || Date.now();
+          let brkMs = Number(rec.totalBreakMs) || 0;
+          if (rec.breakStartTs) brkMs += Math.max(0, endTs - rec.breakStartTs);
+          return Math.max(0, Math.round((endTs - rec.inTs - brkMs) / 60000));
+        };
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-hr-tab="punch" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='punch' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Selfie &amp; GPS Punch-In / Out</button>
+                <button data-hr-tab="register" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='register' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Attendance Register &amp; Shop Map</button>
+                ${isAdmin ? `<button data-hr-tab="payroll" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='payroll' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Salary &amp; Payroll</button>` : ''}
+              </div>
+              <input id="hr-month-inp" type="month" value="${st.month}" class="px-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-white" />
+            </div>
+
+            ${st.tab === 'punch' ? `
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div>
+                    <h3 class="text-base font-extrabold text-slate-900">Staff Verification — ${escapeHtml(activeU.name)} (${today})</h3>
+                    <p class="text-xs text-slate-500">1. Capture live Selfie · 2. Verify Shop GPS Location · 3. Optional Fingerprint / Face ID · 4. Tap Punch In / Break / Punch Out.</p>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button type="button" id="hr-selfie-btn" class="px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i> ${st.lastSelfie ? 'Retake Selfie ✓' : '1. Take Selfie'}</button>
+                    <button type="button" id="hr-gps-btn" class="px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="map-pin" class="w-4 h-4"></i> ${st.lastGps ? 'GPS Captured ✓' : '2. Check GPS'}</button>
+                    <button type="button" id="hr-bio-btn" class="px-3 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-xs font-bold flex items-center justify-center gap-1.5"><i data-lucide="fingerprint" class="w-4 h-4"></i> ${st.bioVerified ? 'Biometric ✓' : '3. Face/Finger'}</button>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                    ${st.lastSelfie ? `<img src="${st.lastSelfie}" alt="Selfie" class="w-14 h-14 rounded-xl object-cover border border-slate-300" />` : `<div class="w-14 h-14 rounded-xl bg-slate-200 flex items-center justify-center text-slate-400 text-[10px] font-bold">No Selfie</div>`}
+                    <div class="flex-1 space-y-1">
+                      <div><strong>GPS Status:</strong> ${st.lastGps ? `${st.lastGps.lat.toFixed(5)}, ${st.lastGps.lng.toFixed(5)} ${st.lastGps.dist !== null ? (st.lastGps.inRange ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">✓ Inside Shop (${st.lastGps.dist}m)</span>` : `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">⚠ Outside Shop (${st.lastGps.dist}m)</span>`) : '<span class="text-slate-500">(Shop GPS not pinned yet)</span>'}` : 'Tap Check GPS'}</div>
+                      <div><strong>Biometric:</strong> ${st.bioVerified ? '<span class="text-emerald-700 font-bold">Verified via Face ID / Fingerprint ✓</span>' : '<span class="text-slate-500">Not verified yet (Optional)</span>'}</div>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2.5 pt-1">
+                    <button type="button" id="hr-punch-in-btn" ${myTodayRec ? 'disabled' : ''} class="py-3 rounded-xl ${myTodayRec ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'} text-xs sm:text-sm font-extrabold">▶ Punch In</button>
+                    <button type="button" id="hr-punch-out-btn" ${(!myTodayRec || myTodayRec.outTime) ? 'disabled' : ''} class="py-3 rounded-xl ${(!myTodayRec || myTodayRec.outTime) ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm'} text-xs sm:text-sm font-extrabold">■ Punch Out</button>
+                    <button type="button" id="hr-break-start-btn" ${(!myTodayRec || myTodayRec.outTime || myTodayRec.breakStartTs) ? 'disabled' : ''} class="py-2.5 rounded-xl ${(!myTodayRec || myTodayRec.outTime || myTodayRec.breakStartTs) ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-amber-500 hover:bg-amber-600 text-white'} text-xs font-bold">☕ Start Interval / Break</button>
+                    <button type="button" id="hr-break-end-btn" ${(!myTodayRec || !myTodayRec.breakStartTs) ? 'disabled' : ''} class="py-2.5 rounded-xl ${(!myTodayRec || !myTodayRec.breakStartTs) ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white'} text-xs font-bold">↩ End Interval / Resume</button>
+                  </div>
+                </div>
+
+                <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <h3 class="text-sm font-extrabold text-slate-900">Today's Shift Summary (${today})</h3>
+                  ${myTodayRec ? `
+                    <div class="grid grid-cols-2 gap-3 text-xs">
+                      <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-slate-500 font-bold">Punch In</div><div class="text-base font-extrabold text-emerald-800">${escapeHtml(myTodayRec.inTime)}</div></div>
+                      <div class="p-3 rounded-xl bg-rose-50 border border-rose-200"><div class="text-slate-500 font-bold">Punch Out</div><div class="text-base font-extrabold text-rose-800">${escapeHtml(myTodayRec.outTime || 'On Duty')}</div></div>
+                      <div class="p-3 rounded-xl bg-amber-50 border border-amber-200"><div class="text-slate-500 font-bold">Break / Interval</div><div class="text-base font-extrabold text-amber-800">${Math.round((myTodayRec.totalBreakMs || 0) / 60000)} mins${myTodayRec.breakStartTs ? ' (On Break)' : ''}</div></div>
+                      <div class="p-3 rounded-xl bg-blue-50 border border-blue-200"><div class="text-slate-500 font-bold">Net Worked</div><div class="text-base font-extrabold text-blue-800">${(calcWorkedMins(myTodayRec) / 60).toFixed(2)} hrs</div></div>
+                    </div>
+                  ` : `<div class="p-8 text-center text-xs text-slate-400 border-2 border-dashed rounded-xl">You have not punched in today. Take your Selfie &amp; check GPS above, then tap <strong>Punch In</strong>.</div>`}
+                </div>
+              </div>
+            ` : st.tab === 'register' ? `
+              <div class="space-y-4">
+                ${isAdmin ? `
+                  <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div>
+                      <div class="font-extrabold text-blue-900 text-sm">Shop GPS Geofence Location</div>
+                      <div class="text-blue-800 mt-0.5">${biz.hrConfig.shopLat ? `Pinned: <strong>${biz.hrConfig.shopLat.toFixed(5)}, ${biz.hrConfig.shopLng.toFixed(5)}</strong> · Allowed Radius: <strong>${biz.hrConfig.radiusMeters}m</strong> · <a href="https://maps.google.com/?q=${biz.hrConfig.shopLat},${biz.hrConfig.shopLng}" target="_blank" class="underline font-bold">View on Map ↗</a>` : 'Not pinned yet — stand inside your supermarket and click Pin Shop Location.'}</div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <select id="hr-radius-sel" class="px-2.5 py-2 rounded-xl border border-blue-300 bg-white font-bold">${[50,100,150,250,500].map(r => `<option value="${r}" ${biz.hrConfig.radiusMeters===r?'selected':''}>${r}m radius</option>`).join('')}</select>
+                      <button type="button" id="hr-pin-shop-btn" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold">Pin Current Shop GPS</button>
+                    </div>
+                  </div>
+                ` : ''}
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">Attendance Register (${st.month} · ${monthRecs.length} logs)</h3>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-2.5 py-2">Selfie</th><th class="px-2.5 py-2">Date / Staff</th><th class="px-2.5 py-2">In / Out</th><th class="px-2.5 py-2 text-center">Break / Hrs</th><th class="px-2.5 py-2">GPS &amp; Verification</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${monthRecs.length ? monthRecs.slice().reverse().map(r => `
+                          <tr>
+                            <td class="px-2.5 py-2">${r.inSelfie ? `<img src="${r.inSelfie}" class="w-10 h-10 rounded-lg object-cover border" />` : '-'}</td>
+                            <td class="px-2.5 py-2"><div class="font-bold">${escapeHtml(r.userName)}</div><div class="text-[10px] text-slate-500">${escapeHtml(r.date)}</div></td>
+                            <td class="px-2.5 py-2"><div class="text-emerald-700 font-bold">In: ${escapeHtml(r.inTime)}</div><div class="text-rose-700 font-semibold">Out: ${escapeHtml(r.outTime || 'Active')}</div></td>
+                            <td class="px-2.5 py-2 text-center"><div class="font-bold">${(calcWorkedMins(r)/60).toFixed(2)}h</div><div class="text-[10px] text-slate-500">Break ${Math.round((r.totalBreakMs||0)/60000)}m</div></td>
+                            <td class="px-2.5 py-2 space-y-0.5">
+                              ${r.inLat ? `<a href="https://maps.google.com/?q=${r.inLat},${r.inLng}" target="_blank" class="inline-block px-2 py-0.5 rounded font-bold text-[10px] ${r.inRange === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}">${r.inRange === false ? '⚠ Outside (' + r.inDist + 'm)' : '✓ Shop GPS' + (r.inDist != null ? ' (' + r.inDist + 'm)' : '')} ↗</a>` : '<span class="text-slate-400">No GPS</span>'}
+                              ${r.bioVerified ? `<div><span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-bold text-[10px]">Biometric ✓</span></div>` : ''}
+                            </td>
+                          </tr>
+                        `).join('') : `<tr><td colspan="5" class="p-6 text-center text-slate-400">No attendance punches recorded in ${st.month}.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ` : `
+              <!-- Monthly Staff Salary & Payroll -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div><h3 class="text-sm sm:text-base font-extrabold text-slate-900">Monthly Staff Salary &amp; Payroll (${st.month})</h3><p class="text-xs text-slate-500">Set monthly salary per staff member, review attendance days, and post salary directly to Accounts &amp; P&amp;L.</p></div>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs sm:text-sm">
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-3 py-2">Staff</th><th class="px-3 py-2 text-right">Monthly Salary ₹</th><th class="px-3 py-2 text-center">Present Days</th><th class="px-3 py-2 text-center">Worked Hrs</th><th class="px-3 py-2 text-right">Est. Payable</th><th class="px-3 py-2 text-right">Actions</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${(biz.users || []).map(u => {
+                        const salRec = biz.staffSalaries.find(s => s.userId === u.id) || { monthlySalary: 15000, advance: 0 };
+                        const uRecs = monthRecs.filter(r => r.userId === u.id);
+                        const days = uRecs.length;
+                        const hrs = uRecs.reduce((s, r) => s + calcWorkedMins(r) / 60, 0);
+                        const estPay = Math.max(0, Number(((salRec.monthlySalary / 30) * days - (Number(salRec.advance) || 0)).toFixed(2)));
+                        return `
+                          <tr>
+                            <td class="px-3 py-2 font-bold">${escapeHtml(u.name)}<div class="text-[10px] text-slate-400">${escapeHtml(u.role)}</div></td>
+                            <td class="px-3 py-2 text-right"><input type="number" step="500" min="0" data-hr-sal="${u.id}" value="${salRec.monthlySalary}" class="w-28 px-2 py-1 border rounded-lg text-right font-bold" /></td>
+                            <td class="px-3 py-2 text-center font-bold">${days}</td>
+                            <td class="px-3 py-2 text-center">${hrs.toFixed(1)}h</td>
+                            <td class="px-3 py-2 text-right font-extrabold text-emerald-700">${fmtINR(estPay)}</td>
+                            <td class="px-3 py-2 text-right whitespace-nowrap"><button type="button" data-hr-pay="${u.id}" data-amt="${estPay > 0 ? estPay : salRec.monthlySalary}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Pay &amp; Post</button></td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `}
+          </div>
+        `;
+
+        el.querySelectorAll('[data-hr-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.hrTab; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); }));
+        const mInp = document.getElementById('hr-month-inp');
+        if (mInp) mInp.addEventListener('change', e => { st.month = e.target.value; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); });
+
+        // 1. Live Front-Camera Selfie Capture (compressed to tiny 200px JPEG thumbnail for Firebase!)
+        const selfieBtn = document.getElementById('hr-selfie-btn');
+        if (selfieBtn) selfieBtn.addEventListener('click', async () => {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('Camera unavailable on this browser', 'error'); return; }
+          let stream = null;
+          openModal('Capture Attendance Selfie', `
+            <div class="space-y-3 text-center">
+              <video id="hr-cam-video" autoplay playsinline class="w-full max-h-72 rounded-2xl bg-black object-cover"></video>
+              <div class="flex justify-center gap-2">
+                <button type="button" id="hr-cam-cancel" class="px-4 py-2 border rounded-xl text-xs font-semibold">Cancel</button>
+                <button type="button" id="hr-cam-snap" class="px-5 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold">Capture Selfie</button>
+              </div>
+            </div>
+          `, 'max-w-sm');
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 480 } }, audio: false });
+            const vid = document.getElementById('hr-cam-video');
+            if (vid) vid.srcObject = stream;
+          } catch (err) {
+            closeModal(); showToast('Could not open front camera — allow camera permission.', 'error'); return;
+          }
+          const stopCam = () => { if (stream) stream.getTracks().forEach(t => t.stop()); };
+          document.getElementById('hr-cam-cancel').addEventListener('click', () => { stopCam(); closeModal(); });
+          document.getElementById('hr-cam-snap').addEventListener('click', () => {
+            const vid = document.getElementById('hr-cam-video');
+            const c = document.createElement('canvas'); c.width = 200; c.height = 200;
+            c.getContext('2d').drawImage(vid, 0, 0, 200, 200);
+            st.lastSelfie = c.toDataURL('image/jpeg', 0.65);
+            stopCam(); closeModal(); showToast('Selfie captured ✓', 'success');
+            renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          });
+        });
+
+        // 2. Live GPS Geofence Check
+        const gpsBtn = document.getElementById('hr-gps-btn');
+        if (gpsBtn) gpsBtn.addEventListener('click', () => {
+          if (!navigator.geolocation) { showToast('GPS not supported on this device', 'error'); return; }
+          showToast('Fetching live GPS location...', 'info');
+          navigator.geolocation.getCurrentPosition(pos => {
+            const lat = pos.coords.latitude, lng = pos.coords.longitude;
+            let dist = null, inRange = true;
+            if (biz.hrConfig.shopLat && biz.hrConfig.shopLng) {
+              dist = haversineMeters(lat, lng, biz.hrConfig.shopLat, biz.hrConfig.shopLng);
+              inRange = dist <= (Number(biz.hrConfig.radiusMeters) || 150);
+            }
+            st.lastGps = { lat, lng, dist, inRange };
+            showToast(dist !== null ? (inRange ? `Verified inside shop (${dist}m) ✓` : `Warning: ${dist}m away from shop!`) : 'GPS captured ✓', inRange ? 'success' : 'error');
+            renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          }, () => showToast('Location permission denied — please enable GPS.', 'error'), { enableHighAccuracy: true, timeout: 12000 });
+        });
+
+        // 3. Biometric (Face ID / Fingerprint via WebAuthn)
+        const bioBtn = document.getElementById('hr-bio-btn');
+        if (bioBtn) bioBtn.addEventListener('click', async () => {
+          const r = await verifyDeviceBiometric(activeU.username || activeU.name);
+          st.bioVerified = r.ok;
+          showToast(r.msg, r.ok ? 'success' : 'info');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        });
+
+        // 4. Punch In / Break / Punch Out actions
+        const pInBtn = document.getElementById('hr-punch-in-btn');
+        if (pInBtn) pInBtn.addEventListener('click', () => {
+          if (!st.lastSelfie) { showToast('Please capture your live Selfie first!', 'error'); return; }
+          biz.attendance.push({
+            id: 'att_' + Date.now(), userId: activeU.id, userName: activeU.name, date: today,
+            inTime: nowTimeIST(), inTs: Date.now(), inSelfie: st.lastSelfie,
+            inLat: st.lastGps ? st.lastGps.lat : null, inLng: st.lastGps ? st.lastGps.lng : null,
+            inDist: st.lastGps ? st.lastGps.dist : null, inRange: st.lastGps ? st.lastGps.inRange : true,
+            bioVerified: st.bioVerified, totalBreakMs: 0, breakStartTs: null, outTime: '', outTs: null
+          });
+          savePlatform(biz.id); showToast('Punched In successfully ✓', 'success');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        const brkStart = document.getElementById('hr-break-start-btn');
+        if (brkStart && myTodayRec) brkStart.addEventListener('click', () => {
+          myTodayRec.breakStartTs = Date.now();
+          savePlatform(biz.id); showToast('Interval / Break started', 'info');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        const brkEnd = document.getElementById('hr-break-end-btn');
+        if (brkEnd && myTodayRec) brkEnd.addEventListener('click', () => {
+          if (myTodayRec.breakStartTs) {
+            myTodayRec.totalBreakMs = (Number(myTodayRec.totalBreakMs) || 0) + Math.max(0, Date.now() - myTodayRec.breakStartTs);
+            myTodayRec.breakStartTs = null;
+          }
+          savePlatform(biz.id); showToast('Resumed from break ✓', 'success');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        const pOutBtn = document.getElementById('hr-punch-out-btn');
+        if (pOutBtn && myTodayRec) pOutBtn.addEventListener('click', () => {
+          if (myTodayRec.breakStartTs) {
+            myTodayRec.totalBreakMs = (Number(myTodayRec.totalBreakMs) || 0) + Math.max(0, Date.now() - myTodayRec.breakStartTs);
+            myTodayRec.breakStartTs = null;
+          }
+          myTodayRec.outTime = nowTimeIST(); myTodayRec.outTs = Date.now();
+          myTodayRec.outLat = st.lastGps ? st.lastGps.lat : null; myTodayRec.outLng = st.lastGps ? st.lastGps.lng : null;
+          savePlatform(biz.id); showToast('Punched Out successfully ✓', 'success');
+          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        });
+
+        // Pin Shop GPS
+        const pinBtn = document.getElementById('hr-pin-shop-btn');
+        if (pinBtn) pinBtn.addEventListener('click', () => {
+          if (!navigator.geolocation) { showToast('GPS unavailable', 'error'); return; }
+          navigator.geolocation.getCurrentPosition(pos => {
+            biz.hrConfig.shopLat = pos.coords.latitude;
+            biz.hrConfig.shopLng = pos.coords.longitude;
+            biz.hrConfig.radiusMeters = Number(document.getElementById('hr-radius-sel').value) || 150;
+            savePlatform(biz.id); showToast('Shop GPS Location pinned ✓', 'success');
+            renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          }, () => showToast('Allow GPS permission to pin shop location', 'error'), { enableHighAccuracy: true });
+        });
+        const radSel = document.getElementById('hr-radius-sel');
+        if (radSel) radSel.addEventListener('change', e => { biz.hrConfig.radiusMeters = Number(e.target.value) || 150; savePlatform(biz.id); });
+
+        // Payroll salary edits & 1-click Pay & Post to Accounts!
+        el.querySelectorAll('[data-hr-sal]').forEach(inp => inp.addEventListener('change', e => {
+          const uid = inp.dataset.hrSal, val = Math.max(0, Number(e.target.value) || 0);
+          let rec = biz.staffSalaries.find(s => s.userId === uid);
+          if (!rec) { rec = { userId: uid, monthlySalary: val, advance: 0 }; biz.staffSalaries.push(rec); }
+          else rec.monthlySalary = val;
+          savePlatform(biz.id); renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        el.querySelectorAll('[data-hr-pay]').forEach(btn => btn.addEventListener('click', () => {
+          const u = (biz.users || []).find(x => x.id === btn.dataset.hrPay);
+          const amt = Number(btn.dataset.amt) || 0;
+          if (!u || amt <= 0) { showToast('Enter valid salary amount', 'error'); return; }
+          ensureAccountingProData(biz);
+          biz.vouchers.push({ id: 'v_' + Date.now(), type: 'Payment', date: todayISO(0), debitAccount: 'Staff Salary Account', creditAccount: 'Cash-in-Hand', amount: amt, narration: `Salary paid to ${u.name} (${st.month})`, createdBy: getActiveUser().name });
+          biz.expenses.push({ id: 'ex_' + Date.now(), date: todayISO(0), expenseType: 'Daily Expense', book: 'Cash', category: 'Staff Salary', vendorName: u.name, vendorGstin: '', billNo: `SAL-${st.month}`, taxableAmount: amt, gstPct: 0, gstAmount: 0, netAmount: amt, notes: `Monthly Salary (${st.month})` });
+          savePlatform(biz.id); showToast(`Paid ${fmtINR(amt)} salary to ${u.name} & posted to Accounts!`, 'success');
+        }));
+      }
+
+
       function renderGstFilings(el, biz) {
         const gf = gstFilingState;
         const rng = getGstPeriodRange(gf);
@@ -9279,6 +10123,22 @@ STRICT RULES:
                   </div>
                 </div>
 
+                <!-- Official Indian GST HSN Validator & Product Master HSN Audit -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-sm font-extrabold text-slate-900">GST HSN Code Validator &amp; Product Master Audit</h3>
+                      <p class="text-xs text-slate-500">Check whether any 4/6/8-digit HSN code belongs to an official GST Tariff Chapter (01–99) or audit all your products before GST Portal upload.</p>
+                    </div>
+                    <button type="button" id="gf-audit-hsn-btn" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shrink-0">Audit All Products HSN</button>
+                  </div>
+                  <div class="flex flex-wrap gap-2 items-center">
+                    <input id="gf-hsn-check-inp" type="text" placeholder="Enter HSN code to validate (e.g. 09023020, 2402, 11029022)" class="flex-1 min-w-[200px] px-3 py-2 text-xs sm:text-sm font-mono border border-slate-300 rounded-xl" />
+                    <button type="button" id="gf-hsn-check-btn" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Validate HSN</button>
+                  </div>
+                  <div id="gf-hsn-check-result" class="text-xs"></div>
+                </div>
+
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                   <h3 class="text-sm font-extrabold text-slate-900 mb-3">HSN-Wise Summary of Inward Supplies (Purchases — For GSTR-9 Table 18)</h3>
                   <div class="overflow-x-auto">
@@ -9414,6 +10274,26 @@ STRICT RULES:
         });
 
         el.querySelectorAll('[data-hsn-view]').forEach(b => b.addEventListener('click', () => { gf.hsnView = b.dataset.hsnView; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); }));
+        const hsnCheckBtn = document.getElementById('gf-hsn-check-btn');
+        if (hsnCheckBtn) hsnCheckBtn.addEventListener('click', () => {
+          const val = (document.getElementById('gf-hsn-check-inp').value || '').trim();
+          const r = validateGstHsn(val);
+          const out = document.getElementById('gf-hsn-check-result');
+          if (out) out.innerHTML = r.valid
+            ? `<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">✓ Valid GST HSN <strong>${escapeHtml(r.code)}</strong> — Chapter ${r.chapter}: ${escapeHtml(r.desc)}${r.isRsp ? ' <span class="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[10px] ml-1">40% RSP Tobacco</span>' : ''}</div>`
+            : `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">⚠ Invalid HSN "${escapeHtml(val)}" — ${escapeHtml(r.reason)}</div>`;
+        });
+        const auditHsnBtn = document.getElementById('gf-audit-hsn-btn');
+        if (auditHsnBtn) auditHsnBtn.addEventListener('click', () => {
+          const bad = (biz.products || []).filter(p => !validateGstHsn(p.hsn).valid);
+          const out = document.getElementById('gf-hsn-check-result');
+          if (!out) return;
+          if (!bad.length) {
+            out.innerHTML = `<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">✓ All ${(biz.products || []).length} products in Product Master have valid GST HSN codes!</div>`;
+          } else {
+            out.innerHTML = `<div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 space-y-1"><div class="font-bold">⚠ ${bad.length} product(s) have missing/invalid HSN codes (update in Product Master before Portal upload):</div><div class="max-h-36 overflow-y-auto text-[11px] space-y-0.5">${bad.slice(0, 40).map(p => `<div>• <strong>${escapeHtml(p.name)}</strong> — Current HSN: <span class="font-mono text-rose-700">${escapeHtml(p.hsn || 'Empty')}</span></div>`).join('')}</div></div>`;
+          }
+        });
 
         // Official GST Portal JSON Export
         document.getElementById('gf-json-btn').addEventListener('click', () => {
