@@ -1300,8 +1300,9 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           const remote = await cloudFetchSingleRow('biz_' + biz.id);
           if (remote && remote.id === biz.id) {
             merged = mergeBusinessRecords(biz, remote, 'localWins');
-            const idx = platform.businesses.findIndex(b => b.id === biz.id);
-            if (idx > -1) platform.businesses[idx] = merged;
+            // Mutate existing biz object IN-PLACE so open forms (Purchase/Sales/Accounts) NEVER hold a detached stale reference!
+            Object.assign(biz, merged);
+            merged = biz;
             saveLocalOnly();
           }
         } catch (e) {}
@@ -1384,6 +1385,8 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
                 }
                 const merged = mergeBusinessRecords(lb, cb, 'cloudWins');
                 merged.id = cb.id;
+                // Mutate existing lb IN-PLACE so any open Purchase/Sales/Payment form keeps the live reference!
+                Object.assign(lb, merged);
                 const hadLocalExtra =
                   (merged.purchases || []).length > (cb.purchases || []).length ||
                   (merged.sales || []).length > (cb.sales || []).length ||
@@ -1392,8 +1395,8 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
                   (merged.vouchers || []).length > (cb.vouchers || []).length ||
                   (merged.attendance || []).length > (cb.attendance || []).length ||
                   (merged.parties || []).length > (cb.parties || []).length;
-                if (hadLocalExtra) toPushBack.push(merged);
-                return merged;
+                if (hadLocalExtra) toPushBack.push(lb);
+                return lb;
               });
 
               const cloudIds = new Set(mergedCloudList.map(b => b.id));
@@ -1435,11 +1438,11 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           const activeTag = document.activeElement ? document.activeElement.tagName : '';
           if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
           if (!document.getElementById('modal-root').classList.contains('hidden')) return;
-          const ok = await pullPlatformFromCloud(true);
-          if (!ok || !platform.session) return;
           const hasActivePur = currentView === 'purchase' && purchaseForm.subTab === 'entry' && (purchaseForm.supplierName || purchaseForm.billNo || (purchaseCart || []).some(x => x.name && x.name.trim()));
           const hasActivePos = currentView === 'sales' && posForm.subTab === 'pos' && (posCart || []).some(x => x.name && x.name.trim());
           if (hasActivePur || hasActivePos) return;
+          const ok = await pullPlatformFromCloud(true);
+          if (!ok || !platform.session) return;
           renderRoot();
         }, 30000);
       }
@@ -1715,8 +1718,9 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       function showToast(message, type = 'success') {
         const container = document.getElementById('toast-container');
         const el = document.createElement('div');
-        const colors = type === 'error' ? 'bg-rose-600 text-white' : type === 'info' ? 'bg-slate-800 text-white' : 'bg-emerald-600 text-white';
+        const colors = type === 'error' ? 'bg-rose-600 text-white' : type === 'info' ? 'bg-slate-800 text-white' : 'text-white';
         el.className = `${colors} px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 transition-all`;
+        if (type === 'success') el.style.backgroundColor = '#059669';
         el.innerHTML = `<i data-lucide="${type === 'error' ? 'alert-circle' : 'check-circle-2'}" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(message)}</span>`;
         container.appendChild(el);
         if (window.lucide) lucide.createIcons({ nodes: [el] });
