@@ -6104,7 +6104,12 @@ STRICT RULES:
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
-                  <button type="button" id="pos-clear-btn" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50">Clear Bill</button>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" id="pos-clear-btn" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50">Clear</button>
+                    <button type="button" id="pos-hold-btn" class="px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold">⏸ Hold Bill</button>
+                    ${getHeldBills(biz.id).length ? `<button type="button" id="pos-resume-btn" class="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm">▶ Held (${getHeldBills(biz.id).length})</button>` : ''}
+                    <button type="button" id="pos-cam-barcode-btn" class="px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-300 text-blue-800 text-xs font-bold">📷 Scan Barcode</button>
+                  </div>
                   <button type="button" id="pos-save-btn" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
                     <i data-lucide="printer" class="w-4 h-4"></i>
                     <span>${posForm.editingId ? 'Update Saved Bill' : 'Save &amp; Print GST Bill'}</span>
@@ -6377,6 +6382,79 @@ STRICT RULES:
             openQuickAddProductModal(posCart[idx].name.trim(), biz, (newProd) => selectProductForRow(idx, newProd));
           }));
 
+          const holdBtn = document.getElementById('pos-hold-btn');
+          if (holdBtn) holdBtn.addEventListener('click', () => {
+            const validItems = posCart.filter(x => (x.name || '').trim() && Number(x.qty) > 0);
+            if (!validItems.length) { showToast('Add at least one item before holding a bill', 'error'); return; }
+            const held = getHeldBills(biz.id);
+            const tot = validItems.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.rate) || 0), 0);
+            held.push({ id: 'hold_' + Date.now(), time: nowTimeIST(), customerName: posForm.customerName || 'Walk-in Customer', customerPhone: posForm.customerPhone || '', billDiscount: posForm.billDiscount || 0, items: JSON.parse(JSON.stringify(validItems)), total: tot });
+            saveHeldBills(biz.id, held);
+            posCart = [createBlankPosRow()]; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0;
+            clearPosDraft();
+            showToast(`Bill held (${validItems.length} items) — counter ready for next customer ✓`, 'info');
+            renderSales(el, biz); if (window.lucide) lucide.createIcons();
+          });
+
+          const resumeBtn = document.getElementById('pos-resume-btn');
+          if (resumeBtn) resumeBtn.addEventListener('click', () => {
+            const held = getHeldBills(biz.id);
+            openModal(`Held / Parked Bills (${held.length})`, `
+              <div class="space-y-2 text-xs">
+                ${held.map((h, i) => `
+                  <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                    <div>
+                      <div class="font-extrabold text-slate-900">${escapeHtml(h.customerName)} · ${fmtINR(h.total)}</div>
+                      <div class="text-[11px] text-slate-500">${h.items.length} item(s) · Held at ${escapeHtml(h.time)}</div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" data-resume-idx="${i}" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">Resume</button>
+                      <button type="button" data-del-hold="${i}" class="px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 font-bold">Delete</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `, 'max-w-md');
+            document.querySelectorAll('[data-resume-idx]').forEach(b => b.addEventListener('click', () => {
+              const idx = Number(b.dataset.resumeIdx);
+              const pick = held.splice(idx, 1)[0];
+              saveHeldBills(biz.id, held);
+              if (pick) {
+                posForm.customerName = pick.customerName; posForm.customerPhone = pick.customerPhone || ''; posForm.billDiscount = pick.billDiscount || 0;
+                posCart = [...pick.items, createBlankPosRow()];
+              }
+              closeModal(); showToast('Held bill resumed ✓', 'success');
+              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+            }));
+            document.querySelectorAll('[data-del-hold]').forEach(b => b.addEventListener('click', () => {
+              held.splice(Number(b.dataset.delHold), 1);
+              saveHeldBills(biz.id, held);
+              closeModal(); renderSales(el, biz); if (window.lucide) lucide.createIcons();
+            }));
+          });
+
+          const camBcBtn = document.getElementById('pos-cam-barcode-btn');
+          if (camBcBtn) camBcBtn.addEventListener('click', () => {
+            openCameraBarcodeScanner((codeVal) => {
+              const codeLow = codeVal.toLowerCase();
+              const matched = (biz.products || []).find(p =>
+                (p.barcode && String(p.barcode).toLowerCase().split(',').some(bc => bc.trim() === codeLow)) ||
+                (p.sku && String(p.sku).toLowerCase() === codeLow)
+              );
+              if (!matched) { showToast(`Barcode "${codeVal}" not found in Product Master`, 'error'); return; }
+              const exRow = posCart.find(r => r.productId === matched.id);
+              if (exRow) exRow.qty = Number((Number(exRow.qty) + 1).toFixed(3));
+              else {
+                const blankIdx = posCart.findIndex(r => !(r.name || '').trim());
+                const newRow = { productId: matched.id, name: matched.name, hsn: matched.hsn || '0000', mrp: matched.mrp || 0, qty: 1, rate: matched.saleRate || matched.mrp || 0, discountPct: 0, gst: matched.gst || 0 };
+                if (blankIdx > -1) posCart[blankIdx] = newRow; else posCart.push(newRow);
+                posCart.push(createBlankPosRow());
+              }
+              showToast(`Scanned & added: ${matched.name} ✓`, 'success');
+              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+            });
+          });
+
           document.getElementById('pos-save-btn').addEventListener('click', () => {
             const rules = biz.settings.salesRules || { blockBelowLandingCost: true, allowNegativeStock: false };
             const nonEmptyRows = computedCart.filter(it => it.name && it.name.trim());
@@ -6586,6 +6664,188 @@ STRICT RULES:
         }
       }
 
+      // ================= PURE OFFLINE CODE-128B VECTOR SVG BARCODE ENGINE =================
+      const CODE128_PATTERNS = [
+        '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+        '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+        '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+        '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+        '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+        '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+        '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+        '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+        '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+        '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+        '114131','311141','411131','211412','211214','211232','2331112'
+      ];
+      function renderCode128Svg(rawText, barH = 38) {
+        const text = String(rawText || '8900001').replace(/[^\x20-\x7E]/g, '').slice(0, 24) || '8900001';
+        const codes = [104]; // Start Code B
+        let checksum = 104;
+        for (let i = 0; i < text.length; i++) {
+          const v = text.charCodeAt(i) - 32;
+          codes.push(v);
+          checksum += v * (i + 1);
+        }
+        codes.push(checksum % 103);
+        codes.push(106); // Stop
+        let x = 6;
+        const rects = [];
+        codes.forEach(c => {
+          const pat = CODE128_PATTERNS[c] || '212222';
+          for (let j = 0; j < pat.length; j++) {
+            const w = Number(pat[j]);
+            if (j % 2 === 0) rects.push(`<rect x="${x}" y="0" width="${w}" height="${barH}" fill="#000"/>`);
+            x += w;
+          }
+        });
+        const totalW = x + 6;
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} ${barH}" class="w-full h-9 block" preserveAspectRatio="none">${rects.join('')}</svg>`;
+      }
+
+      const HELD_BILLS_KEY = 'freshbooks_held_bills_v1';
+      function getHeldBills(bizId) {
+        try { const all = JSON.parse(localStorage.getItem(HELD_BILLS_KEY) || '{}'); return Array.isArray(all[bizId]) ? all[bizId] : []; } catch (e) { return []; }
+      }
+      function saveHeldBills(bizId, list) {
+        try { const all = JSON.parse(localStorage.getItem(HELD_BILLS_KEY) || '{}'); all[bizId] = list; localStorage.setItem(HELD_BILLS_KEY, JSON.stringify(all)); } catch (e) {}
+      }
+
+      function openBarcodeStickerModal(products, biz) {
+        const items = (products || []).slice(0, 60);
+        if (!items.length) { showToast('Select at least one product to print barcode stickers', 'error'); return; }
+        let layoutMode = 'a4';
+        let copies = 4;
+        let showMrp = true, showEsp = true, showShop = true;
+
+        const renderStickersHtml = () => {
+          const labels = [];
+          items.forEach(p => {
+            const code = (p.barcode || p.sku || p.id || '890001').split(',')[0].trim();
+            for (let i = 0; i < copies; i++) labels.push({ p, code });
+          });
+          const gridCls = layoutMode === 'thermal' ? 'grid-cols-1 max-w-[220px] mx-auto gap-2' : 'grid-cols-2 sm:grid-cols-3 gap-2.5';
+          return `
+            <div id="barcode-print-sheet" class="bg-white p-3 grid ${gridCls}">
+              ${labels.map(({ p, code }) => `
+                <div class="border border-dashed border-slate-400 rounded-lg p-2 text-center bg-white text-black" style="break-inside:avoid;">
+                  ${showShop ? `<div class="text-[9px] font-extrabold uppercase tracking-wider truncate">${escapeHtml(biz.settings.storeName || 'Supermarket')}</div>` : ''}
+                  <div class="text-[11px] font-bold truncate mt-0.5">${escapeHtml(p.name)}</div>
+                  <div class="my-1 px-1">${renderCode128Svg(code, 34)}</div>
+                  <div class="text-[9px] font-mono tracking-widest">${escapeHtml(code)}</div>
+                  <div class="flex items-center justify-center gap-2 mt-0.5 text-[10px] font-extrabold">
+                    ${showMrp && Number(p.mrp) > 0 ? `<span class="text-slate-600">MRP ${fmtINR(p.mrp)}</span>` : ''}
+                    ${showEsp ? `<span class="text-black">Our Price ${fmtINR(p.saleRate || p.mrp || 0)}</span>` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        };
+
+        const redraw = () => {
+          openModal(`Barcode Sticker Printer (${items.length} product${items.length>1?'s':''})`, `
+            <div class="space-y-3 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="bs-layout" class="px-2.5 py-1.5 border rounded-lg font-bold bg-white">
+                    <option value="a4" ${layoutMode==='a4'?'selected':''}>A4 Sticker Sheet (3-Col)</option>
+                    <option value="thermal" ${layoutMode==='thermal'?'selected':''}>Thermal Label Roll (50×25mm)</option>
+                  </select>
+                  <label class="font-bold">Copies/Item: <input id="bs-copies" type="number" min="1" max="50" value="${copies}" class="w-14 px-2 py-1 border rounded-lg text-center font-bold ml-1" /></label>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="flex items-center gap-1 cursor-pointer font-semibold"><input type="checkbox" id="bs-shop" ${showShop?'checked':''} /> Shop</label>
+                  <label class="flex items-center gap-1 cursor-pointer font-semibold"><input type="checkbox" id="bs-mrp" ${showMrp?'checked':''} /> MRP</label>
+                  <label class="flex items-center gap-1 cursor-pointer font-semibold"><input type="checkbox" id="bs-esp" ${showEsp?'checked':''} /> Our Price</label>
+                </div>
+              </div>
+              <div class="max-h-[52vh] overflow-y-auto border rounded-xl bg-slate-100 p-2">${renderStickersHtml()}</div>
+              <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" id="bs-close" class="px-4 py-2 border rounded-xl font-semibold">Close</button>
+                <button type="button" id="bs-print" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">🖨 Print Barcode Stickers</button>
+              </div>
+            </div>
+          `, 'max-w-2xl');
+          document.getElementById('bs-close').addEventListener('click', closeModal);
+          document.getElementById('bs-layout').addEventListener('change', e => { layoutMode = e.target.value; redraw(); });
+          document.getElementById('bs-copies').addEventListener('change', e => { copies = Math.max(1, Math.min(50, Number(e.target.value) || 1)); redraw(); });
+          document.getElementById('bs-shop').addEventListener('change', e => { showShop = e.target.checked; redraw(); });
+          document.getElementById('bs-mrp').addEventListener('change', e => { showMrp = e.target.checked; redraw(); });
+          document.getElementById('bs-esp').addEventListener('change', e => { showEsp = e.target.checked; redraw(); });
+          document.getElementById('bs-print').addEventListener('click', () => {
+            const pa = document.getElementById('print-area');
+            if (pa) { pa.innerHTML = renderStickersHtml(); window.print(); }
+          });
+        };
+        redraw();
+      }
+
+      function openCameraBarcodeScanner(onCodeFound) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Camera unavailable on this browser', 'error'); return;
+        }
+        const hasNativeDetector = typeof window.BarcodeDetector !== 'undefined';
+        let stream = null, rafId = null, stopped = false;
+        openModal('📷 Live Camera Barcode Scanner', `
+          <div class="space-y-3 text-center text-xs">
+            <div class="relative bg-black rounded-2xl overflow-hidden aspect-[4/3] flex items-center justify-center">
+              <video id="pos-bc-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+              <div class="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-20 border-2 border-emerald-400 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"></div>
+              <div class="pointer-events-none absolute inset-x-10 top-1/2 h-0.5 bg-rose-500/80"></div>
+            </div>
+            <div id="pos-bc-status" class="font-bold text-slate-700">${hasNativeDetector ? 'Point camera at any product barcode (EAN-13, Code128, QR)...' : 'Native camera BarcodeDetector is supported on Android Chrome/Edge. On this browser, use a USB/Bluetooth scanner or type the code below:'}</div>
+            <div class="flex gap-2">
+              <input id="pos-bc-manual" placeholder="Or type/scan barcode manually..." class="flex-1 px-3 py-2 border rounded-xl font-mono text-sm" />
+              <button type="button" id="pos-bc-add" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold">Add</button>
+            </div>
+            <div class="flex justify-end pt-1"><button type="button" id="pos-bc-close" class="px-4 py-2 border rounded-xl font-semibold">Close</button></div>
+          </div>
+        `, 'max-w-sm');
+        const stopAll = () => {
+          stopped = true;
+          if (rafId) cancelAnimationFrame(rafId);
+          if (stream) stream.getTracks().forEach(t => t.stop());
+        };
+        document.getElementById('pos-bc-close').addEventListener('click', () => { stopAll(); closeModal(); });
+        const submitManual = () => {
+          const val = (document.getElementById('pos-bc-manual').value || '').trim();
+          if (val) { stopAll(); closeModal(); onCodeFound(val); }
+        };
+        document.getElementById('pos-bc-add').addEventListener('click', submitManual);
+        document.getElementById('pos-bc-manual').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitManual(); } });
+
+        (async () => {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+            const vid = document.getElementById('pos-bc-video');
+            if (vid) { vid.srcObject = stream; await vid.play().catch(() => {}); }
+            if (hasNativeDetector) {
+              const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] });
+              const scanLoop = async () => {
+                if (stopped) return;
+                try {
+                  if (vid && vid.readyState >= 2) {
+                    const codes = await detector.detect(vid);
+                    if (codes && codes.length && codes[0].rawValue) {
+                      const codeVal = String(codes[0].rawValue).trim();
+                      stopAll(); closeModal();
+                      onCodeFound(codeVal);
+                      return;
+                    }
+                  }
+                } catch (e) {}
+                rafId = requestAnimationFrame(scanLoop);
+              };
+              rafId = requestAnimationFrame(scanLoop);
+            }
+          } catch (err) {
+            const stEl = document.getElementById('pos-bc-status');
+            if (stEl) stEl.textContent = 'Camera permission denied — type barcode below or use USB scanner.';
+          }
+        })();
+      }
+
       function openInvoiceModal(inv, biz) {
         let showMrpCol = true;
         const resolveItemMrp = (it) => {
@@ -6603,6 +6863,12 @@ STRICT RULES:
                 <span class="inline-block px-2 py-0.5 rounded bg-slate-100 font-bold uppercase text-[10px]">Tax Invoice</span>
                 <button type="button" id="inv-toggle-mrp-btn" class="no-print px-2 py-0.5 rounded bg-purple-50 border border-purple-300 text-purple-800 text-[10px] font-bold hover:bg-purple-100">Print: With MRP ✓</button>
                 <button type="button" id="inv-toggle-ml-btn" class="no-print px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold hover:bg-emerald-100">Convert to മലയാളം</button>
+                <select id="inv-paper-sel" class="no-print px-2 py-0.5 rounded bg-blue-50 border border-blue-300 text-blue-900 text-[10px] font-bold">
+                  <option value="a4">A4 Invoice</option>
+                  <option value="80mm">80mm Thermal</option>
+                  <option value="58mm">58mm Thermal</option>
+                </select>
+                <button type="button" id="inv-wa-share-btn" class="no-print px-2.5 py-0.5 rounded bg-green-600 hover:bg-green-700 text-white text-[10px] font-bold">💬 WhatsApp</button>
               </div>
             </div>
             <div class="flex justify-between"><div><strong>${escapeHtml(inv.invoiceNo)}</strong><br/>Date: ${inv.date}</div><div class="text-right"><strong>${escapeHtml(inv.customerName)}</strong><br/>Mode: ${escapeHtml(inv.paymentMode)}</div></div>
@@ -6624,6 +6890,32 @@ STRICT RULES:
             document.querySelectorAll('#invoice-preview-box .inv-mrp-col').forEach(c => {
               c.style.display = showMrpCol ? '' : 'none';
             });
+          });
+        }
+        const paperSel = document.getElementById('inv-paper-sel');
+        if (paperSel) {
+          paperSel.addEventListener('change', e => {
+            const box = document.getElementById('invoice-preview-box');
+            if (!box) return;
+            const m = e.target.value;
+            if (m === '80mm') {
+              box.style.maxWidth = '302px'; box.style.margin = '0 auto'; box.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace'; box.style.fontSize = '11px';
+            } else if (m === '58mm') {
+              box.style.maxWidth = '218px'; box.style.margin = '0 auto'; box.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace'; box.style.fontSize = '10px';
+            } else {
+              box.style.maxWidth = ''; box.style.margin = ''; box.style.fontFamily = ''; box.style.fontSize = '';
+            }
+          });
+        }
+        const waBtn = document.getElementById('inv-wa-share-btn');
+        if (waBtn) {
+          waBtn.addEventListener('click', () => {
+            const rawPh = String(inv.customerPhone || '').replace(/\D/g, '');
+            const waPhone = rawPh.length === 10 ? ('91' + rawPh) : (rawPh.length >= 11 ? rawPh : '');
+            const linesTxt = (inv.items || []).map((it, i) => `${i + 1}. ${it.name} (${it.qty} × ₹${it.rate}) = ₹${Number(it.total || 0).toFixed(2)}`).join('\n');
+            const msg = `*${biz.settings.storeName || 'Supermarket'}*\nInvoice: *${inv.invoiceNo}* | Date: ${inv.date}\nCustomer: ${inv.customerName || 'Walk-in'}\n----------------\n${linesTxt}\n----------------\n*Grand Total: ₹${Number(inv.grandTotal || 0).toFixed(2)}* (${inv.paymentMode})\nThank you for shopping with us!`;
+            const url = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+            window.open(url, '_blank');
           });
         }
         const mlBtn = document.getElementById('inv-toggle-ml-btn');
@@ -8953,6 +9245,9 @@ STRICT RULES:
                   ${selectedInList.length ? `<span class="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-bold">${selectedInList.length} selected</span>` : ''}
                 </div>
                 <div class="flex flex-wrap gap-2">
+                  <button id="pm-print-barcodes-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm">
+                    <span>🏷 Print Barcodes</span>
+                  </button>
                   <button id="pm-bulk-rules-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-sm">
                     <i data-lucide="percent" class="w-3.5 h-3.5"></i>
                     <span>${selectedInList.length ? `Price Rules (${selectedInList.length} Ticked)` : `Price Rules (All ${list.length} Shown)`}</span>
@@ -9030,6 +9325,10 @@ STRICT RULES:
           renderProductMaster(el, biz); if (window.lucide) lucide.createIcons();
         }));
 
+        document.getElementById('pm-print-barcodes-btn').addEventListener('click', () => {
+          const targets = selectedInList.length ? selectedInList : list;
+          openBarcodeStickerModal(targets, biz);
+        });
         document.getElementById('pm-bulk-rules-btn').addEventListener('click', () => {
           const targets = selectedInList.length ? selectedInList : list;
           openCustomPriceRulesModal(targets, biz, () => { renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
