@@ -6549,6 +6549,7 @@ STRICT RULES:
               (s.items || []).forEach(it => { const prod = biz.products.find(p => p.id === it.productId); if (prod) prod.stock += (Number(it.qty) || 0); });
               markRecordDeleted(biz, 'sales', s.id);
               biz.sales = biz.sales.filter(x => x.id !== s.id);
+              (biz.ledger || []).filter(l => l.ref === s.invoiceNo).forEach(l => markRecordDeleted(biz, 'ledger', l.id));
               biz.ledger = biz.ledger.filter(l => l.ref !== s.invoiceNo);
               logAuditEvent(biz, 'Delete', 'Sales Bill', `Cancelled ${s.invoiceNo} (${s.customerName || 'Walk-in'} · ${fmtINR(s.grandTotal)})`);
               savePlatform(biz.id); closeModal(); showToast(`Bill ${s.invoiceNo} cancelled & stock restored`, 'info'); renderRoot();
@@ -7413,6 +7414,7 @@ STRICT RULES:
               });
               markRecordDeleted(biz, 'purchases', p.id);
               biz.purchases = biz.purchases.filter(x => x.id !== p.id);
+              (biz.ledger || []).filter(l => l.ref === p.billNo).forEach(l => markRecordDeleted(biz, 'ledger', l.id));
               biz.ledger = biz.ledger.filter(l => l.ref !== p.billNo);
               logAuditEvent(biz, 'Delete', 'Purchase Bill', `Deleted ${p.billNo} (${p.supplierName || 'Supplier'} · ${fmtINR(p.grandTotal)})`);
               savePlatform(biz.id); closeModal(); showToast(`Purchase ${p.billNo} deleted & stock reversed`, 'info'); renderRoot();
@@ -7671,7 +7673,9 @@ STRICT RULES:
           `, 'max-w-sm');
           document.getElementById('cancel-del-stk').addEventListener('click', closeModal);
           document.getElementById('confirm-del-stk').addEventListener('click', () => {
-            biz.products = biz.products.filter(x => x.id !== p.id);
+            markRecordDeleted(biz, 'products', p.id);
+              logAuditEvent(biz, 'Delete', 'Product', `Deleted product ${p.name}`);
+              biz.products = biz.products.filter(x => x.id !== p.id);
             savePlatform(biz.id); closeModal(); showToast('Item deleted', 'info');
             renderInventory(el, biz); if (window.lucide) lucide.createIcons();
           });
@@ -8652,7 +8656,9 @@ STRICT RULES:
           `, 'max-w-md');
           document.getElementById('cancel-del-e').addEventListener('click', closeModal);
           document.getElementById('confirm-del-e').addEventListener('click', () => {
-            biz.expenses = biz.expenses.filter(x => x.id !== ex.id);
+            markRecordDeleted(biz, 'expenses', ex.id);
+              logAuditEvent(biz, 'Delete', 'Expense', `Deleted expense ${ex.category} (${fmtINR(ex.netAmount || ex.amount || 0)})`);
+              biz.expenses = biz.expenses.filter(x => x.id !== ex.id);
             biz.ledger = biz.ledger.filter(l => l.expId !== ex.id && !(l.category === `${ex.expType}: ${ex.category}` && l.amount === ex.netAmount && l.date === ex.date));
             savePlatform(biz.id); closeModal(); showToast('Expense deleted', 'info'); renderRoot();
           });
@@ -10671,6 +10677,7 @@ STRICT RULES:
           renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
         });
         el.querySelectorAll('[data-del-tds]').forEach(b => b.addEventListener('click', () => {
+          markRecordDeleted(biz, 'tdsEntries', b.dataset.delTds);
           biz.tdsEntries = biz.tdsEntries.filter(t => t.id !== b.dataset.delTds);
           savePlatform(biz.id); showToast('TDS/TCS entry removed', 'info');
           renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
