@@ -1288,7 +1288,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           : { ...(localBiz.hrConfig || {}), ...(cloudBiz.hrConfig || {}) };
         base.fyOpeningStock = { ...(cloudBiz.fyOpeningStock || {}), ...(localBiz.fyOpeningStock || {}) };
         base.brsCleared = { ...(cloudBiz.brsCleared || {}), ...(localBiz.brsCleared || {}) };
-        return base;
+        return ensureBusinessSchema(base);
       }
 
       let cloudSyncQueue = Promise.resolve();
@@ -1407,7 +1407,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
                 if (u && cloudUsernames.has(u)) return false;
                 return true;
               });
-              platform.businesses = [...mergedCloudList, ...localOnly];
+              platform.businesses = [...mergedCloudList, ...localOnly].map(ensureBusinessSchema);
               for (const bPush of [...toPushBack, ...localOnly]) {
                 try { await supabaseUpsertRow('biz_' + bPush.id, bPush); } catch (e) {}
               }
@@ -1662,9 +1662,27 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         } catch (e) {}
       }
 
+      function ensureBusinessSchema(b) {
+        if (!b || typeof b !== 'object') return b;
+        const arrFields = [
+          'products', 'sales', 'purchases', 'ledger', 'expenses', 'parties', 'accountHeads',
+          'salesReturns', 'purchaseReturns', 'coaAccounts', 'vouchers', 'fixedAssets',
+          'tdsEntries', 'attendance', 'staffSalaries', 'salaryPayments', 'auditLogs',
+          'quotes', 'purchaseOrders', 'dailyClosings', 'salesEditHistory', 'stockAdjustments', 'users'
+        ];
+        arrFields.forEach(k => { if (!Array.isArray(b[k])) b[k] = []; });
+        if (!b.settings || typeof b.settings !== 'object') b.settings = { storeName: b.name || 'Supermarket', gstin: '', phone: '', address: '', invoicePrefix: 'INV' };
+        if (!b.hrConfig || typeof b.hrConfig !== 'object') b.hrConfig = { shopLat: null, shopLng: null, radiusMeters: 150, shiftHours: 9 };
+        if (!b.fyOpeningStock || typeof b.fyOpeningStock !== 'object') b.fyOpeningStock = {};
+        if (!b.brsCleared || typeof b.brsCleared !== 'object') b.brsCleared = {};
+        if (!b.deletedIds || typeof b.deletedIds !== 'object') b.deletedIds = {};
+        return b;
+      }
+
       function getCurrentBusiness() {
         if (!platform.session || !platform.session.businessId) return null;
-        return platform.businesses.find(b => b.id === platform.session.businessId) || null;
+        const b = platform.businesses.find(x => x.id === platform.session.businessId) || null;
+        return b ? ensureBusinessSchema(b) : null;
       }
 
       function getActiveUser() {
