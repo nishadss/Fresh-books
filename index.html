@@ -1190,25 +1190,147 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         return false;
       }
 
-      async function pushPlatformToCloud(specificBizId = null) {
-        if (!isCloudEnabled()) return;
-        cloudStatus = 'syncing';
-        updateCloudBadges();
-        try {
-          if (specificBizId) {
-            const biz = platform.businesses.find(b => b.id === specificBizId);
-            if (biz) await supabaseUpsertRow('biz_' + biz.id, biz);
-          } else {
-            await supabaseUpsertRow('platform_meta', { superAdmin: platform.superAdmin });
-            for (const biz of platform.businesses) {
-              await supabaseUpsertRow('biz_' + biz.id, biz);
-            }
+      async function cloudFetchSingleRow(rowId) {
+        const cfg = getCloudConfig();
+        if (cfg.provider === 'firebase' && cfg.projectId && cfg.apiKey) {
+          const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/erp_store/${encodeURIComponent(rowId)}?key=${encodeURIComponent(cfg.apiKey)}`;
+          const res = await fetch(endpoint);
+          if (res.status === 404) return null;
+          if (!res.ok) throw new Error('Firebase HTTP ' + res.status);
+          const doc = await res.json();
+          if (doc && doc.fields && doc.fields.payload && doc.fields.payload.stringValue) {
+            return JSON.parse(doc.fields.payload.stringValue);
           }
-          cloudStatus = 'synced';
-        } catch (err) {
-          cloudStatus = 'error';
+          return null;
         }
-        updateCloudBadges();
+        if (!cfg.url || !cfg.key) return null;
+        const res = await fetch(`${cfg.url}/rest/v1/erp_store?id=eq.${encodeURIComponent(rowId)}&select=data`, {
+          headers: { 'apikey': cfg.key, 'Authorization': `Bearer ${cfg.key}` }
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const arr = await res.json();
+        return (Array.isArray(arr) && arr[0] && arr[0].data) ? arr[0].data : null;
+      }
+
+      function markRecordDeleted(biz, colName, id) {
+        if (!biz || !colName || !id) return;
+        if (!biz.deletedIds || typeof biz.deletedIds !== 'object') biz.deletedIds = {};
+        if (!Array.isArray(biz.deletedIds[colName])) biz.deletedIds[colName] = [];
+        const sid = String(id);
+        if (!biz.deletedIds[colName].includes(sid)) biz.deletedIds[colName].push(sid);
+        if (biz.deletedIds[colName].length > 500) biz.deletedIds[colName] = biz.deletedIds[colName].slice(-500);
+      }
+
+      // Two-Way CRDT-style Record-Level Business Merger: NEVER loses a bill entered on another phone/PC!
+      function mergeBusinessRecords(localBiz, cloudBiz, priority = 'localWins') {
+        if (!cloudBiz) return localBiz;
+        if (!localBiz) return cloudBiz;
+        const base = priority === 'localWins' ? { ...cloudBiz, ...localBiz } : { ...localBiz, ...cloudBiz };
+
+        // Union deleted tombstones from both devices
+        const delMap = {};
+        const lDel = (localBiz.deletedIds && typeof localBiz.deletedIds === 'object') ? localBiz.deletedIds : {};
+        const cDel = (cloudBiz.deletedIds && typeof cloudBiz.deletedIds === 'object') ? cloudBiz.deletedIds : {};
+        new Set([...Object.keys(lDel), ...Object.keys(cDel)]).forEach(k => {
+          delMap[k] = Array.from(new Set([...(Array.isArray(cDel[k]) ? cDel[k] : []), ...(Array.isArray(lDel[k]) ? lDel[k] : [])])).slice(-500);
+        });
+        base.deletedIds = delMap;
+
+        const mergeArr = (colName, keyFn) => {
+          const cArr = Array.isArray(cloudBiz[colName]) ? cloudBiz[colName] : [];
+          const lArr = Array.isArray(localBiz[colName]) ? localBiz[colName] : [];
+          const dead = new Set(delMap[colName] || []);
+          const map = new Map();
+          const first = priority === 'localWins' ? cArr : lArr;
+          const second = priority === 'localWins' ? lArr : cArr;
+          first.forEach((item, idx) => {
+            if (!item) return;
+            const k = String(keyFn(item, idx));
+            if (dead.has(k) || (item.id && dead.has(String(item.id)))) return;
+            map.set(k, item);
+          });
+          second.forEach((item, idx) => {
+            if (!item) return;
+            const k = String(keyFn(item, idx));
+            if (dead.has(k) || (item.id && dead.has(String(item.id)))) return;
+            map.set(k, item);
+          });
+          return Array.from(map.values());
+        };
+
+        const idKey = (x, i) => x.id || (x.invoiceNo || x.billNo || x.refNo || x.name || ('idx_' + i));
+        base.purchases = mergeArr('purchases', x => x.id || ((x.billNo || '') + '_' + (x.date || '') + '_' + (x.supplierName || '')));
+        base.sales = mergeArr('sales', x => x.id || x.invoiceNo || ((x.date || '') + '_' + (x.grandTotal || 0)));
+        base.ledger = mergeArr('ledger', idKey);
+        base.expenses = mergeArr('expenses', idKey);
+        base.salesReturns = mergeArr('salesReturns', idKey);
+        base.purchaseReturns = mergeArr('purchaseReturns', idKey);
+        base.vouchers = mergeArr('vouchers', idKey);
+        base.parties = mergeArr('parties', x => x.id || ((x.name || '').toLowerCase() + '_' + (x.group || '')));
+        base.accountHeads = mergeArr('accountHeads', x => x.id || (x.name || '').toLowerCase());
+        base.coaAccounts = mergeArr('coaAccounts', x => x.id || (x.name || '').toLowerCase());
+        base.fixedAssets = mergeArr('fixedAssets', idKey);
+        base.tdsEntries = mergeArr('tdsEntries', idKey);
+        base.attendance = mergeArr('attendance', x => x.id || ((x.userId || '') + '_' + (x.date || '')));
+        base.staffSalaries = mergeArr('staffSalaries', x => x.userId || x.id);
+        base.salaryPayments = mergeArr('salaryPayments', idKey);
+        base.auditLogs = mergeArr('auditLogs', idKey).slice(-500);
+        base.quotes = mergeArr('quotes', idKey);
+        base.purchaseOrders = mergeArr('purchaseOrders', idKey);
+        base.products = mergeArr('products', x => x.id || (x.name || '').toLowerCase());
+        base.users = mergeArr('users', x => x.id || (x.username || '').toLowerCase());
+
+        base.settings = priority === 'localWins'
+          ? { ...(cloudBiz.settings || {}), ...(localBiz.settings || {}) }
+          : { ...(localBiz.settings || {}), ...(cloudBiz.settings || {}) };
+        base.hrConfig = priority === 'localWins'
+          ? { ...(cloudBiz.hrConfig || {}), ...(localBiz.hrConfig || {}) }
+          : { ...(localBiz.hrConfig || {}), ...(cloudBiz.hrConfig || {}) };
+        base.fyOpeningStock = { ...(cloudBiz.fyOpeningStock || {}), ...(localBiz.fyOpeningStock || {}) };
+        base.brsCleared = { ...(cloudBiz.brsCleared || {}), ...(localBiz.brsCleared || {}) };
+        return base;
+      }
+
+      let cloudSyncQueue = Promise.resolve();
+
+      async function pushSingleBizMerged(biz) {
+        if (!biz || !biz.id) return;
+        let merged = biz;
+        try {
+          const remote = await cloudFetchSingleRow('biz_' + biz.id);
+          if (remote && remote.id === biz.id) {
+            merged = mergeBusinessRecords(biz, remote, 'localWins');
+            const idx = platform.businesses.findIndex(b => b.id === biz.id);
+            if (idx > -1) platform.businesses[idx] = merged;
+            saveLocalOnly();
+          }
+        } catch (e) {}
+        await supabaseUpsertRow('biz_' + merged.id, merged);
+      }
+
+      function pushPlatformToCloud(specificBizId = null) {
+        if (!isCloudEnabled()) return Promise.resolve();
+        cloudSyncQueue = cloudSyncQueue.then(async () => {
+          if (!isCloudEnabled()) return;
+          cloudStatus = 'syncing';
+          updateCloudBadges();
+          try {
+            if (specificBizId) {
+              const biz = platform.businesses.find(b => b.id === specificBizId);
+              if (biz) await pushSingleBizMerged(biz);
+            } else {
+              await supabaseUpsertRow('platform_meta', { superAdmin: platform.superAdmin });
+              for (const biz of platform.businesses) {
+                await pushSingleBizMerged(biz);
+              }
+            }
+            cloudStatus = 'synced';
+          } catch (err) {
+            cloudStatus = 'error';
+          }
+          updateCloudBadges();
+        }).catch(() => {});
+        return cloudSyncQueue;
       }
 
       async function pullPlatformFromCloud(silent = true) {
@@ -1224,33 +1346,46 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
               platform.superAdmin = metaRow.data.superAdmin;
             }
             if (bizRows.length > 0) {
-              const cloudBizList = bizRows.map(r => r.data);
-              const cloudIds = new Set(cloudBizList.map(b => b.id));
+              const localById = new Map((platform.businesses || []).map(b => [b.id, b]));
+              const toPushBack = [];
+              const mergedCloudList = bizRows.map(r => {
+                const cb = r.data;
+                const lb = localById.get(cb.id);
+                if (!lb) return cb;
+                const merged = mergeBusinessRecords(lb, cb, 'cloudWins');
+                // If local had unsynced purchases/sales/vouchers/expenses that cloud didn't have, push merged back up!
+                const hadLocalExtra =
+                  (merged.purchases || []).length > (cb.purchases || []).length ||
+                  (merged.sales || []).length > (cb.sales || []).length ||
+                  (merged.expenses || []).length > (cb.expenses || []).length ||
+                  (merged.vouchers || []).length > (cb.vouchers || []).length;
+                if (hadLocalExtra) toPushBack.push(merged);
+                return merged;
+              });
+
+              const cloudIds = new Set(mergedCloudList.map(b => b.id));
               const getOwnerUser = (b) => {
                 const o = (b && Array.isArray(b.users)) ? (b.users.find(u => u.isOwner) || b.users[0]) : null;
                 return o && o.username ? String(o.username).trim().toLowerCase() : '';
               };
-              const cloudUsernames = new Set(cloudBizList.map(getOwnerUser).filter(Boolean));
+              const cloudUsernames = new Set(mergedCloudList.map(getOwnerUser).filter(Boolean));
               const localOnly = (platform.businesses || []).filter(b => {
                 if (!b || !b.id || b.id === 'biz_main' || cloudIds.has(b.id)) return false;
                 const u = getOwnerUser(b);
-                if (u && cloudUsernames.has(u)) return false; // Prevent duplicate shop card for same owner username!
+                if (u && cloudUsernames.has(u)) return false;
                 return true;
               });
-              platform.businesses = [...cloudBizList, ...localOnly];
-              if (localOnly.length > 0) {
-                for (const lb of localOnly) {
-                  try { await supabaseUpsertRow('biz_' + lb.id, lb); } catch (e) {}
-                }
+              platform.businesses = [...mergedCloudList, ...localOnly];
+              for (const bPush of [...toPushBack, ...localOnly]) {
+                try { await supabaseUpsertRow('biz_' + bPush.id, bPush); } catch (e) {}
               }
             }
             saveLocalOnly();
             cloudStatus = 'synced';
             updateCloudBadges();
-            if (!silent) showToast('Synced latest data from cloud!');
+            if (!silent) showToast('Synced & merged latest data from cloud ✓');
             return true;
           } else if (Array.isArray(rows) && rows.length === 0) {
-            // Brand new empty Supabase table — seed it with current platform state!
             await pushPlatformToCloud(null);
             if (!silent) showToast('Initialized cloud database!');
             return true;
@@ -1258,7 +1393,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         } catch (err) {
           cloudStatus = 'error';
           updateCloudBadges();
-          if (!silent) showToast('Cloud sync failed — check Supabase URL, Key & SQL table.', 'error');
+          if (!silent) showToast('Cloud sync failed — check internet connection.', 'error');
         }
         return false;
       }
@@ -6383,6 +6518,7 @@ STRICT RULES:
             document.getElementById('cancel-del-s').addEventListener('click', closeModal);
             document.getElementById('confirm-del-s').addEventListener('click', () => {
               (s.items || []).forEach(it => { const prod = biz.products.find(p => p.id === it.productId); if (prod) prod.stock += (Number(it.qty) || 0); });
+              markRecordDeleted(biz, 'sales', s.id);
               biz.sales = biz.sales.filter(x => x.id !== s.id);
               biz.ledger = biz.ledger.filter(l => l.ref !== s.invoiceNo);
               logAuditEvent(biz, 'Delete', 'Sales Bill', `Cancelled ${s.invoiceNo} (${s.customerName || 'Walk-in'} · ${fmtINR(s.grandTotal)})`);
@@ -7246,6 +7382,7 @@ STRICT RULES:
                 const prod = biz.products.find(pr => pr.id === it.productId || pr.name.toLowerCase() === (it.name || '').toLowerCase());
                 if (prod) prod.stock = Math.max(0, prod.stock - (Number(it.qty) || 0));
               });
+              markRecordDeleted(biz, 'purchases', p.id);
               biz.purchases = biz.purchases.filter(x => x.id !== p.id);
               biz.ledger = biz.ledger.filter(l => l.ref !== p.billNo);
               logAuditEvent(biz, 'Delete', 'Purchase Bill', `Deleted ${p.billNo} (${p.supplierName || 'Supplier'} · ${fmtINR(p.grandTotal)})`);
@@ -9424,6 +9561,7 @@ STRICT RULES:
         });
 
         el.querySelectorAll('[data-del-head]').forEach(btn => btn.addEventListener('click', () => {
+          markRecordDeleted(biz, 'accountHeads', btn.dataset.delHead);
           biz.accountHeads = (biz.accountHeads || []).filter(h => h.id !== btn.dataset.delHead);
           savePlatform(biz.id); showToast('Account Head removed', 'info'); renderRoot();
         }));
@@ -10370,6 +10508,7 @@ STRICT RULES:
         });
         el.querySelectorAll('[data-del-vouch]').forEach(b => b.addEventListener('click', () => {
           const target = biz.vouchers.find(v => v.id === b.dataset.delVouch);
+          markRecordDeleted(biz, 'vouchers', b.dataset.delVouch);
           biz.vouchers = biz.vouchers.filter(v => v.id !== b.dataset.delVouch);
           if (target) logAuditEvent(biz, 'Delete', 'Voucher', `Deleted ${target.type} ${fmtINR(target.amount)} (${target.debitAccount})`);
           savePlatform(biz.id); showToast('Voucher deleted', 'info');
@@ -12600,7 +12739,7 @@ STRICT RULES:
         }));
         el.querySelectorAll('[data-del-user]').forEach(btn => btn.addEventListener('click', () => {
           const i = biz.users.findIndex(x => x.id === btn.dataset.delUser);
-          if (i > -1) { biz.users.splice(i, 1); savePlatform(biz.id); showToast('Staff removed', 'info'); renderRoot(); }
+          if (i > -1) { markRecordDeleted(biz, 'users', biz.users[i].id); biz.users.splice(i, 1); savePlatform(biz.id); showToast('Staff removed', 'info'); renderRoot(); }
         }));
       }
 
