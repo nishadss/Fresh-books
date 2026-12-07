@@ -1151,7 +1151,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         const cfg = getCloudConfig();
         if (cfg.provider === 'firebase' && cfg.projectId && cfg.apiKey) {
           const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/erp_store?pageSize=200&key=${encodeURIComponent(cfg.apiKey)}`;
-          const res = await fetch(endpoint);
+          const res = await fetch(endpoint, { cache: 'no-store' });
           if (!res.ok) throw new Error('Firebase HTTP ' + res.status);
           const json = await res.json();
           const docs = Array.isArray(json.documents) ? json.documents : [];
@@ -1194,7 +1194,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         const cfg = getCloudConfig();
         if (cfg.provider === 'firebase' && cfg.projectId && cfg.apiKey) {
           const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/erp_store/${encodeURIComponent(rowId)}?key=${encodeURIComponent(cfg.apiKey)}`;
-          const res = await fetch(endpoint);
+          const res = await fetch(endpoint, { cache: 'no-store' });
           if (res.status === 404) return null;
           if (!res.ok) throw new Error('Firebase HTTP ' + res.status);
           const doc = await res.json();
@@ -1346,31 +1346,60 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
               platform.superAdmin = metaRow.data.superAdmin;
             }
             if (bizRows.length > 0) {
-              const localById = new Map((platform.businesses || []).map(b => [b.id, b]));
-              const toPushBack = [];
-              const mergedCloudList = bizRows.map(r => {
+              const getOwnerUser = (b) => {
+                const o = (b && Array.isArray(b.users)) ? (b.users.find(u => u.isOwner) || b.users[0]) : null;
+                return o && o.username ? String(o.username).trim().toLowerCase() : '';
+              };
+              // Deduplicate & merge any cloud docs sharing the same ownerUsername (keeps ALL bills from both!)
+              const cloudDedupMap = new Map();
+              bizRows.forEach(r => {
                 const cb = r.data;
-                const lb = localById.get(cb.id);
+                const u = getOwnerUser(cb);
+                const key = u || cb.id;
+                if (cloudDedupMap.has(key)) {
+                  const prev = cloudDedupMap.get(key);
+                  const merged = mergeBusinessRecords(cb, prev, 'cloudWins');
+                  merged.id = prev.id;
+                  cloudDedupMap.set(key, merged);
+                } else {
+                  cloudDedupMap.set(key, cb);
+                }
+              });
+
+              const localList = Array.isArray(platform.businesses) ? platform.businesses : [];
+              const localById = new Map(localList.map(b => [b.id, b]));
+              const localByOwner = new Map();
+              localList.forEach(b => { const u = getOwnerUser(b); if (u) localByOwner.set(u, b); });
+
+              const toPushBack = [];
+              const matchedLocalIds = new Set();
+              const mergedCloudList = Array.from(cloudDedupMap.values()).map(cb => {
+                const u = getOwnerUser(cb);
+                const lb = localById.get(cb.id) || (u ? localByOwner.get(u) : null);
                 if (!lb) return cb;
+                matchedLocalIds.add(lb.id);
+                // If local session pointed to an old duplicate biz.id for this same shop, re-point seamlessly!
+                if (platform.session && platform.session.businessId === lb.id && lb.id !== cb.id) {
+                  platform.session.businessId = cb.id;
+                }
                 const merged = mergeBusinessRecords(lb, cb, 'cloudWins');
-                // If local had unsynced purchases/sales/vouchers/expenses that cloud didn't have, push merged back up!
+                merged.id = cb.id;
                 const hadLocalExtra =
                   (merged.purchases || []).length > (cb.purchases || []).length ||
                   (merged.sales || []).length > (cb.sales || []).length ||
+                  (merged.products || []).length > (cb.products || []).length ||
                   (merged.expenses || []).length > (cb.expenses || []).length ||
-                  (merged.vouchers || []).length > (cb.vouchers || []).length;
+                  (merged.vouchers || []).length > (cb.vouchers || []).length ||
+                  (merged.attendance || []).length > (cb.attendance || []).length ||
+                  (merged.parties || []).length > (cb.parties || []).length;
                 if (hadLocalExtra) toPushBack.push(merged);
                 return merged;
               });
 
               const cloudIds = new Set(mergedCloudList.map(b => b.id));
-              const getOwnerUser = (b) => {
-                const o = (b && Array.isArray(b.users)) ? (b.users.find(u => u.isOwner) || b.users[0]) : null;
-                return o && o.username ? String(o.username).trim().toLowerCase() : '';
-              };
               const cloudUsernames = new Set(mergedCloudList.map(getOwnerUser).filter(Boolean));
-              const localOnly = (platform.businesses || []).filter(b => {
-                if (!b || !b.id || b.id === 'biz_main' || cloudIds.has(b.id)) return false;
+              const localOnly = localList.filter(b => {
+                if (!b || !b.id || b.id === 'biz_main' || cloudIds.has(b.id) || matchedLocalIds.has(b.id)) return false;
                 const u = getOwnerUser(b);
                 if (u && cloudUsernames.has(u)) return false;
                 return true;
@@ -4398,7 +4427,7 @@ STRICT RULES:
         const gotoCloud = document.getElementById('goto-cloud-setup-btn');
         if (gotoCloud) gotoCloud.addEventListener('click', () => { currentView = 'sa_cloud'; renderRoot(); });
         const forceSync = document.getElementById('sa-force-sync-btn');
-        if (forceSync) forceSync.addEventListener('click', async () => { await pullPlatformFromCloud(false); renderRoot(); });
+        if (forceSync) forceSync.addEventListener('click', async () => { await pushPlatformToCloud(null); await pullPlatformFromCloud(false); renderRoot(); });
 
         document.getElementById('sa-create-client-btn').addEventListener('click', openCreateClientModal);
         el.querySelectorAll('[data-sa-toggle]').forEach(btn => btn.addEventListener('click', () => {
