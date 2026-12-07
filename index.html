@@ -20,6 +20,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -296,18 +297,18 @@
             <p id="page-subtitle" class="text-xs text-slate-500 hidden md:block truncate"></p>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <!-- Cloud Sync Pill -->
-          <button id="header-sync-btn" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-full border transition bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 shrink-0" title="Click for Cloud Sync controls">
-            <span id="header-sync-dot" class="w-2.5 h-2.5 sm:w-2 sm:h-2 rounded-full bg-amber-500"></span>
-            <span id="header-sync-label" class="hidden sm:inline">Local</span>
-          </button>
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-2">
           <button id="pwa-install-btn" type="button" class="hidden inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[11px] sm:text-xs font-bold text-emerald-800 shrink-0" title="Install Android App">
             <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
             <span class="hidden sm:inline">Install App</span>
           </button>
           <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Switch App Language (English / Malayalam)">EN | മല</button>
           <button id="theme-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Theme: Light / Dark / System &amp; Colors">🎨 <span class="hidden sm:inline">Theme</span></button>
+          <!-- Cloud Sync Pill (safely spaced away from Back button) -->
+          <button id="header-sync-btn" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-full border transition bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 shrink-0" title="Click for Cloud Sync controls">
+            <span id="header-sync-dot" class="w-2.5 h-2.5 sm:w-2 sm:h-2 rounded-full bg-amber-500"></span>
+            <span id="header-sync-label" class="hidden sm:inline">Local</span>
+          </button>
           <span id="header-gstin-pill" class="hidden items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full shrink-0">
             GSTIN: <span id="header-gstin" class="font-semibold text-slate-800">-</span>
           </span>
@@ -887,6 +888,7 @@ create policy "Allow public access to erp_store"
         { id: 'sales', label: 'Sales / New Bill', icon: 'receipt', perm: 'sales', subtitle: 'Fast GST billing with automatic CGST/SGST & IGST' },
         { id: 'purchase', label: 'Purchase Entry', icon: 'truck', perm: 'purchase', subtitle: 'Upload a purchase bill to auto-read items & GST, or enter manually' },
         { id: 'inventory', label: 'Stock Entry', icon: 'package-plus', perm: 'inventory', subtitle: 'Add new items with barcode, HSN, GST & opening stock' },
+        { id: 'production', label: 'Production & Repacking', icon: 'boxes', perm: 'inventory', subtitle: 'Bulk-to-Pack Repacking, Weight-Based Loose Barcodes & QR Labels' },
         { id: 'product_master', label: 'Product Master', icon: 'barcode', perm: 'inventory', subtitle: 'Edit tax/HSN, barcodes, and multi-tier quantity pricing for all products' },
         { id: 'orders_quotes', label: 'Orders & Quotations', icon: 'file-text', perm: 'sales', subtitle: 'Create Quotations/Estimates, Sales Orders & Purchase Orders and convert to bills' },
         { id: 'returns', label: 'Returns (Sales / Pur)', icon: 'rotate-ccw', perm: 'sales', subtitle: 'Record Sales Returns (Credit Notes) & Purchase Returns (Debit Notes)' },
@@ -1277,6 +1279,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         base.auditLogs = mergeArr('auditLogs', idKey).slice(-500);
         base.quotes = mergeArr('quotes', idKey);
         base.purchaseOrders = mergeArr('purchaseOrders', idKey);
+        base.productionLogs = mergeArr('productionLogs', idKey);
         base.products = mergeArr('products', x => x.id || (x.name || '').toLowerCase());
         base.users = mergeArr('users', x => x.id || (x.username || '').toLowerCase());
 
@@ -1668,7 +1671,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           'products', 'sales', 'purchases', 'ledger', 'expenses', 'parties', 'accountHeads',
           'salesReturns', 'purchaseReturns', 'coaAccounts', 'vouchers', 'fixedAssets',
           'tdsEntries', 'attendance', 'staffSalaries', 'salaryPayments', 'auditLogs',
-          'quotes', 'purchaseOrders', 'dailyClosings', 'salesEditHistory', 'stockAdjustments', 'users'
+          'quotes', 'purchaseOrders', 'dailyClosings', 'salesEditHistory', 'stockAdjustments', 'productionLogs', 'users'
         ];
         arrFields.forEach(k => { if (!Array.isArray(b[k])) b[k] = []; });
         if (!b.settings || typeof b.settings !== 'object') b.settings = { storeName: b.name || 'Supermarket', gstin: '', phone: '', address: '', invoicePrefix: 'INV' };
@@ -4852,6 +4855,7 @@ STRICT RULES:
         else if (currentView === 'sales') renderSales(container, biz);
         else if (currentView === 'purchase') renderPurchase(container, biz);
         else if (currentView === 'inventory') renderInventory(container, biz);
+        else if (currentView === 'production') renderProduction(container, biz);
         else if (currentView === 'product_master') renderProductMaster(container, biz);
         else if (currentView === 'orders_quotes') renderOrdersQuotes(container, biz);
         else if (currentView === 'returns') renderReturns(container, biz);
@@ -6255,6 +6259,14 @@ STRICT RULES:
                 dd.querySelectorAll('[data-mi]').forEach((b, bi) => b.classList.toggle('bg-emerald-50/70', bi === activeDdIdx));
               } else if (e.key === 'Enter') {
                 e.preventDefault();
+                const smartW = parseSmartWeightBarcode(inp.value.trim(), biz);
+                if (smartW) {
+                  posCart[idx] = { productId: smartW.prod.id, name: smartW.prod.name, hsn: smartW.prod.hsn || '0000', mrp: smartW.prod.mrp || 0, qty: smartW.qty, rate: smartW.rate, discountPct: 0, gst: smartW.prod.gst || 0 };
+                  if (idx === posCart.length - 1) posCart.push(createBlankPosRow());
+                  showToast(`Weight Scan (${smartW.mode}): ${smartW.prod.name} · ${smartW.qty} Kg = ${fmtINR(smartW.packEsp)} ✓`, 'success');
+                  renderSales(el, biz); if (window.lucide) lucide.createIcons();
+                  return;
+                }
                 const q = inp.value.trim().toLowerCase();
                 const exactBarcode = (biz.products || []).find(p => getProductBarcodes(p).includes(q) || (p.sku || '').toLowerCase() === q);
                 if (exactBarcode) {
@@ -6436,6 +6448,16 @@ STRICT RULES:
           const camBcBtn = document.getElementById('pos-cam-barcode-btn');
           if (camBcBtn) camBcBtn.addEventListener('click', () => {
             openCameraBarcodeScanner((codeVal) => {
+              const smartW = parseSmartWeightBarcode(codeVal, biz);
+              if (smartW) {
+                const blankIdx = posCart.findIndex(r => !(r.name || '').trim());
+                const newRow = { productId: smartW.prod.id, name: smartW.prod.name, hsn: smartW.prod.hsn || '0000', mrp: smartW.prod.mrp || 0, qty: smartW.qty, rate: smartW.rate, discountPct: 0, gst: smartW.prod.gst || 0 };
+                if (blankIdx > -1) posCart[blankIdx] = newRow; else posCart.push(newRow);
+                posCart.push(createBlankPosRow());
+                showToast(`Weight Scan: ${smartW.prod.name} (${smartW.qty} Kg = ${fmtINR(smartW.packEsp)}) ✓`, 'success');
+                renderSales(el, biz); if (window.lucide) lucide.createIcons();
+                return;
+              }
               const codeLow = codeVal.toLowerCase();
               const matched = (biz.products || []).find(p =>
                 (p.barcode && String(p.barcode).toLowerCase().split(',').some(bc => bc.trim() === codeLow)) ||
@@ -6711,10 +6733,49 @@ STRICT RULES:
         try { const all = JSON.parse(localStorage.getItem(HELD_BILLS_KEY) || '{}'); all[bizId] = list; localStorage.setItem(HELD_BILLS_KEY, JSON.stringify(all)); } catch (e) {}
       }
 
+      function renderSingleStickerCard(lb, storeName) {
+        const ct = lb.codeType || 'barcode';
+        if (ct === 'qr_side') {
+          return `
+            <div class="border border-dashed border-slate-400 rounded-lg p-2 bg-white text-black flex items-center gap-2 text-left" style="break-inside:avoid;">
+              <div class="w-14 h-14 shrink-0">${renderQrCodeSvg(lb.code)}</div>
+              <div class="min-w-0 flex-1">
+                ${lb.showShop !== false ? `<div class="text-[8px] font-extrabold uppercase tracking-wider truncate text-slate-600">${escapeHtml(storeName)}</div>` : ''}
+                <div class="text-[11px] font-bold truncate">${escapeHtml(lb.title)}</div>
+                ${lb.weightLabel ? `<div class="text-[9px] font-semibold text-slate-700">Wt: ${escapeHtml(lb.weightLabel)}</div>` : ''}
+                <div class="text-[8px] font-mono text-slate-500 truncate">${escapeHtml(lb.displayCode || lb.code)}</div>
+                <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-extrabold">
+                  ${lb.showMrp !== false && Number(lb.mrp) > 0 ? `<span class="text-slate-600">MRP ${fmtINR(lb.mrp)}</span>` : ''}
+                  ${!lb.hideEsp && lb.showEsp !== false && Number(lb.esp) > 0 ? `<span class="text-black">${fmtINR(lb.esp)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        return `
+          <div class="border border-dashed border-slate-400 rounded-lg p-2 text-center bg-white text-black" style="break-inside:avoid;">
+            ${lb.showShop !== false ? `<div class="text-[9px] font-extrabold uppercase tracking-wider truncate">${escapeHtml(storeName)}</div>` : ''}
+            <div class="text-[11px] font-bold truncate mt-0.5">${escapeHtml(lb.title)}</div>
+            ${lb.weightLabel ? `<div class="text-[10px] font-semibold text-slate-700">Net Wt: ${escapeHtml(lb.weightLabel)}</div>` : ''}
+            ${ct === 'qr'
+              ? `<div class="my-1 flex justify-center"><div class="w-16 h-16 mx-auto">${renderQrCodeSvg(lb.code)}</div></div>`
+              : ct === 'dual'
+                ? `<div class="my-1 flex items-center justify-center gap-1.5 px-1"><div class="flex-1">${renderCode128Svg(lb.code, 30)}</div><div class="w-10 h-10 shrink-0">${renderQrCodeSvg(lb.code)}</div></div>`
+                : `<div class="my-1 px-1">${renderCode128Svg(lb.code, 34)}</div>`}
+            <div class="text-[8px] font-mono tracking-wider truncate">${escapeHtml(lb.displayCode || lb.code)}</div>
+            <div class="flex items-center justify-center gap-2 mt-0.5 text-[10px] font-extrabold">
+              ${lb.showMrp !== false && Number(lb.mrp) > 0 ? `<span class="text-slate-600">MRP ${fmtINR(lb.mrp)}</span>` : ''}
+              ${!lb.hideEsp && lb.showEsp !== false && Number(lb.esp) > 0 ? `<span class="text-black">Our Price ${fmtINR(lb.esp)}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }
+
       function openBarcodeStickerModal(products, biz) {
         const items = (products || []).slice(0, 60);
         if (!items.length) { showToast('Select at least one product to print barcode stickers', 'error'); return; }
-        let layoutMode = 'a4';
+        let layoutMode = (biz.settings && biz.settings.defaultLabelPaper) || 'a4';
+        let codeType = (biz.settings && biz.settings.defaultCodeType) || 'barcode';
         let copies = 4;
         let showMrp = true, showEsp = true, showShop = true;
 
@@ -6727,18 +6788,7 @@ STRICT RULES:
           const gridCls = layoutMode === 'thermal' ? 'grid-cols-1 max-w-[220px] mx-auto gap-2' : 'grid-cols-2 sm:grid-cols-3 gap-2.5';
           return `
             <div id="barcode-print-sheet" class="bg-white p-3 grid ${gridCls}">
-              ${labels.map(({ p, code }) => `
-                <div class="border border-dashed border-slate-400 rounded-lg p-2 text-center bg-white text-black" style="break-inside:avoid;">
-                  ${showShop ? `<div class="text-[9px] font-extrabold uppercase tracking-wider truncate">${escapeHtml(biz.settings.storeName || 'Supermarket')}</div>` : ''}
-                  <div class="text-[11px] font-bold truncate mt-0.5">${escapeHtml(p.name)}</div>
-                  <div class="my-1 px-1">${renderCode128Svg(code, 34)}</div>
-                  <div class="text-[9px] font-mono tracking-widest">${escapeHtml(code)}</div>
-                  <div class="flex items-center justify-center gap-2 mt-0.5 text-[10px] font-extrabold">
-                    ${showMrp && Number(p.mrp) > 0 ? `<span class="text-slate-600">MRP ${fmtINR(p.mrp)}</span>` : ''}
-                    ${showEsp ? `<span class="text-black">Our Price ${fmtINR(p.saleRate || p.mrp || 0)}</span>` : ''}
-                  </div>
-                </div>
-              `).join('')}
+              ${labels.map(({ p, code }) => renderSingleStickerCard({ title: p.name, code, displayCode: code, mrp: p.mrp, esp: p.saleRate || p.mrp || 0, codeType, showShop, showMrp, showEsp, hideEsp: !showEsp }, biz.settings.storeName || 'Supermarket')).join('')}
             </div>
           `;
         };
@@ -6751,6 +6801,12 @@ STRICT RULES:
                   <select id="bs-layout" class="px-2.5 py-1.5 border rounded-lg font-bold bg-white">
                     <option value="a4" ${layoutMode==='a4'?'selected':''}>A4 Sticker Sheet (3-Col)</option>
                     <option value="thermal" ${layoutMode==='thermal'?'selected':''}>Thermal Label Roll (50×25mm)</option>
+                  </select>
+                  <select id="bs-codetype" class="px-2.5 py-1.5 border rounded-lg font-bold bg-white">
+                    <option value="barcode" ${codeType==='barcode'?'selected':''}>Code128 Barcode</option>
+                    <option value="qr" ${codeType==='qr'?'selected':''}>QR Code (Square)</option>
+                    <option value="qr_side" ${codeType==='qr_side'?'selected':''}>QR + Text Side-by-Side</option>
+                    <option value="dual" ${codeType==='dual'?'selected':''}>Dual (Barcode + QR)</option>
                   </select>
                   <label class="font-bold">Copies/Item: <input id="bs-copies" type="number" min="1" max="50" value="${copies}" class="w-14 px-2 py-1 border rounded-lg text-center font-bold ml-1" /></label>
                 </div>
@@ -6769,6 +6825,7 @@ STRICT RULES:
           `, 'max-w-2xl');
           document.getElementById('bs-close').addEventListener('click', closeModal);
           document.getElementById('bs-layout').addEventListener('change', e => { layoutMode = e.target.value; redraw(); });
+          document.getElementById('bs-codetype').addEventListener('change', e => { codeType = e.target.value; redraw(); });
           document.getElementById('bs-copies').addEventListener('change', e => { copies = Math.max(1, Math.min(50, Number(e.target.value) || 1)); redraw(); });
           document.getElementById('bs-shop').addEventListener('change', e => { showShop = e.target.checked; redraw(); });
           document.getElementById('bs-mrp').addEventListener('change', e => { showMrp = e.target.checked; redraw(); });
@@ -6846,6 +6903,339 @@ STRICT RULES:
         })();
       }
 
+      function renderQrCodeSvg(text) {
+        try {
+          if (typeof window.qrcode === 'function') {
+            const qr = window.qrcode(0, 'M');
+            qr.addData(String(text || '8900001'));
+            qr.make();
+            return qr.createSvgTag({ cellSize: 3, margin: 2, scalable: true });
+          }
+        } catch (e) {}
+        return renderCode128Svg(text, 38);
+      }
+
+      // Parse weight-based loose barcode/QR:
+      //   Mode A (Slab / Live Rate): W|<CODE>|<WEIGHT_GRAMS>|SLAB  -> auto-applies Product Master priceTiers (slabs) or live 1kg rate!
+      //   Mode B (Force Fixed Price): W|<CODE>|<WEIGHT_GRAMS>|<PACK_ESP_PAISE> -> forcefully bills exact sticker price!
+      function parseSmartWeightBarcode(rawCode, biz) {
+        const s = String(rawCode || '').trim();
+        const m = s.match(/^W\|([^|]+)\|(\d+)\|(SLAB|\d+)$/i);
+        if (!m) return null;
+        const key = m[1].trim().toLowerCase();
+        const grams = Number(m[2]) || 0;
+        const modeOrPaise = m[3].toUpperCase();
+        if (grams <= 0) return null;
+        const prod = (biz.products || []).find(p =>
+          (p.sku && String(p.sku).trim().toLowerCase() === key) ||
+          (p.barcode && String(p.barcode).toLowerCase().split(',').some(bc => bc.trim() === key)) ||
+          (p.id && String(p.id).toLowerCase() === key)
+        );
+        if (!prod) return null;
+        const qtyKg = Number((grams / 1000).toFixed(3));
+        if (modeOrPaise === 'SLAB') {
+          let perKg = Number(prod.saleRate || prod.mrp || 0);
+          const tiers = Array.isArray(prod.priceTiers) ? prod.priceTiers.filter(t => Number(t.minQty) > 0 && Number(t.price) > 0).sort((a, b) => Number(b.minQty) - Number(a.minQty)) : [];
+          const hitTier = tiers.find(t => qtyKg >= Number(t.minQty));
+          if (hitTier) perKg = Number(hitTier.price);
+          const packEsp = Number((perKg * qtyKg).toFixed(2));
+          return { prod, qty: qtyKg, rate: perKg, packEsp, mode: 'SLAB' };
+        }
+        const paise = Number(modeOrPaise) || 0;
+        const packEsp = Number((paise / 100).toFixed(2));
+        const perKgRate = qtyKg > 0 ? Number((packEsp / qtyKg).toFixed(2)) : (prod.saleRate || 0);
+        return { prod, qty: qtyKg, rate: perKgRate, packEsp, mode: 'FIXED' };
+      }
+
+      function openCustomLabelPrintModal(labelsList, biz, title = 'Print Production Barcode / QR Labels') {
+        let layoutMode = (biz.settings && biz.settings.defaultLabelPaper) || 'a4';
+        const buildSheet = () => {
+          const gridCls = layoutMode === 'thermal' ? 'grid-cols-1 max-w-[230px] mx-auto gap-2' : 'grid-cols-2 sm:grid-cols-3 gap-2.5';
+          return `
+            <div class="bg-white p-3 grid ${gridCls}">
+              ${labelsList.map(lb => renderSingleStickerCard(lb, biz.settings.storeName || 'Supermarket')).join('')}
+            </div>
+          `;
+        };
+        const redraw = () => {
+          openModal(`${title} (${labelsList.length} labels)`, `
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between gap-2 bg-slate-50 border rounded-xl p-2.5">
+                <select id="pl-layout" class="px-2.5 py-1.5 border rounded-lg font-bold bg-white">
+                  <option value="a4" ${layoutMode==='a4'?'selected':''}>A4 Sticker Sheet (3-Col)</option>
+                  <option value="thermal" ${layoutMode==='thermal'?'selected':''}>Thermal Label Roll (50×25mm)</option>
+                </select>
+                <span class="text-[11px] text-slate-500">ESP hidden in barcode/QR auto-loads at POS</span>
+              </div>
+              <div class="max-h-[52vh] overflow-y-auto border rounded-xl bg-slate-100 p-2">${buildSheet()}</div>
+              <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" id="pl-close" class="px-4 py-2 border rounded-xl font-semibold">Close</button>
+                <button type="button" id="pl-print" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">🖨 Print Stickers</button>
+              </div>
+            </div>
+          `, 'max-w-2xl');
+          document.getElementById('pl-close').addEventListener('click', closeModal);
+          document.getElementById('pl-layout').addEventListener('change', e => { layoutMode = e.target.value; redraw(); });
+          document.getElementById('pl-print').addEventListener('click', () => {
+            const pa = document.getElementById('print-area');
+            if (pa) { pa.innerHTML = buildSheet(); window.print(); }
+          });
+        };
+        redraw();
+      }
+
+      let prodState = { tab: 'repack', sourceId: '', packWt: 1, packCount: 10, packName: '', packCode: '', packMrp: '', packEsp: '', slabQty: '', slabEsp: '', codeType: 'barcode', hideEsp: true, looseWt: 1, looseCopies: 6, looseMrp: '', looseEsp: '', loosePriceMode: 'slab' };
+
+      function renderProduction(el, biz) {
+        ensureBusinessSchema(biz);
+        const st = prodState;
+        if (!st._initFromSettings && biz.settings && biz.settings.defaultCodeType) { st.codeType = biz.settings.defaultCodeType; st._initFromSettings = true; }
+        const prods = biz.products || [];
+        if (!st.sourceId && prods.length) st.sourceId = prods[0].id;
+        const srcProd = prods.find(p => p.id === st.sourceId) || prods[0] || null;
+
+        const baseRate = srcProd ? (Number(srcProd.saleRate) || Number(srcProd.mrp) || 0) : 0;
+        const baseMrp = srcProd ? (Number(srcProd.mrp) || baseRate) : 0;
+        const baseCost = srcProd ? (Number(srcProd.purchaseRate) || 0) : 0;
+        const wt = Math.max(0.05, Number(st.packWt) || 1);
+        const cnt = Math.max(1, Number(st.packCount) || 1);
+        const bulkNeeded = Number((wt * cnt).toFixed(3));
+        const sugPackName = st.packName || (srcProd ? `${srcProd.name} ${wt} Kg Pack` : '');
+        const sugPackMrp = st.packMrp !== '' ? st.packMrp : Number((baseMrp * wt).toFixed(2));
+        const sugPackEsp = st.packEsp !== '' ? st.packEsp : Number((baseRate * wt).toFixed(2));
+
+        const lWt = Math.max(0.05, Number(st.looseWt) || 1);
+        const sugLooseMrp = st.looseMrp !== '' ? st.looseMrp : Number((baseMrp * lWt).toFixed(2));
+        const sugLooseEsp = st.looseEsp !== '' ? st.looseEsp : Number((baseRate * lWt).toFixed(2));
+        const looseCodeKey = srcProd ? ((srcProd.barcode || '').split(',')[0].trim() || srcProd.sku || srcProd.id).toString().replace(/\|/g,'') : '';
+        const looseCodePreview = srcProd ? `W|${looseCodeKey}|${Math.round(lWt * 1000)}|${st.loosePriceMode === 'slab' ? 'SLAB' : Math.round((Number(sugLooseEsp) || 0) * 100)}` : '';
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-prod-tab="repack" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='repack' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">📦 Bulk → Fixed Pack Repacking</button>
+                <button data-prod-tab="weight" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='weight' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">⚖️ Weight-Based Loose Barcode / QR</button>
+                <button data-prod-tab="logs" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='logs' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">History (${(biz.productionLogs || []).length})</button>
+              </div>
+            </div>
+
+            ${st.tab === 'repack' ? `
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 text-xs sm:text-sm">
+                <div>
+                  <h3 class="text-base font-extrabold text-slate-900">Bulk-to-Pack Production (e.g., 10 Kg Loose Rice → 10 × 1 Kg Packs)</h3>
+                  <p class="text-xs text-slate-500">Automatically deducts stock from the bulk item, inherits its exact <strong>HSN &amp; GST %</strong>, creates/updates the packed SKU with your MRP, ESP &amp; Slabs, and prints Barcode/QR labels.</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div class="md:col-span-2">
+                    <label class="block text-xs font-bold mb-1">1. Select Source Bulk / Loose Item *</label>
+                    <select id="pr-src-sel" class="w-full px-3 py-2.5 border rounded-xl bg-white font-bold">
+                      ${prods.map(p => `<option value="${p.id}" ${srcProd && p.id===srcProd.id?'selected':''}>${escapeHtml(p.name)} — Stock: ${p.stock} · HSN: ${escapeHtml(p.hsn||'0000')} · GST: ${p.gst||0}% · Rate: ${fmtINR(p.saleRate||0)}</option>`).join('')}
+                    </select>
+                  </div>
+
+                  ${srcProd ? `
+                    <div class="md:col-span-2 p-3 rounded-xl bg-blue-50 border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div><strong>Auto-Inherited:</strong> HSN <span class="font-mono font-bold">${escapeHtml(srcProd.hsn || '0000')}</span> · GST <strong>${srcProd.gst || 0}%</strong> · Bulk Cost <strong>${fmtINR(baseCost)}/kg</strong></div>
+                      <div>Available Bulk Stock: <strong class="text-emerald-700">${srcProd.stock}</strong> · Will Deduct: <strong class="text-rose-700">${bulkNeeded}</strong></div>
+                    </div>
+                  ` : ''}
+
+                  <div><label class="block text-xs font-bold mb-1">Pack Weight (Kg / Ltr per Packet) *</label><input id="pr-wt" type="number" step="0.05" min="0.05" value="${wt}" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  <div><label class="block text-xs font-bold mb-1">No. of Packets to Pack *</label><input id="pr-cnt" type="number" step="1" min="1" value="${cnt}" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  <div><label class="block text-xs font-bold mb-1">Packed Product Name *</label><input id="pr-name" value="${escapeHtml(sugPackName)}" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  <div><label class="block text-xs font-bold mb-1">New Item Code / Barcode (e.g. 101, 102)</label><input id="pr-custom-code" value="${escapeHtml(st.packCode)}" placeholder="Auto-generated if blank" class="w-full px-3 py-2 border rounded-xl font-mono font-bold" /></div>
+                  <div><label class="block text-xs font-bold mb-1">Pack MRP (₹)</label><input id="pr-mrp" type="number" step="0.01" value="${sugPackMrp}" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  <div><label class="block text-xs font-bold mb-1 text-emerald-700">Pack Selling Price / ESP (₹) *</label><input id="pr-esp" type="number" step="0.01" value="${sugPackEsp}" class="w-full px-3 py-2 border border-emerald-300 rounded-xl font-extrabold text-emerald-700" /></div>
+                  <div><label class="block text-xs font-bold mb-1">Optional Slab Min Qty (e.g. 5)</label><input id="pr-slab-qty" type="number" step="1" min="0" value="${escapeHtml(st.slabQty)}" placeholder="Optional" class="w-full px-3 py-2 border rounded-xl" /></div>
+                  <div><label class="block text-xs font-bold mb-1">Optional Slab ESP (₹)</label><input id="pr-slab-esp" type="number" step="0.01" min="0" value="${escapeHtml(st.slabEsp)}" placeholder="Wholesale price" class="w-full px-3 py-2 border rounded-xl" /></div>
+                  <div>
+                    <label class="block text-xs font-bold mb-1">Sticker Code Type</label>
+                    <select id="pr-codetype" class="w-full px-3 py-2 border rounded-xl bg-white font-bold">
+                      <option value="barcode" ${st.codeType==='barcode'?'selected':''}>Code128 Barcode</option>
+                      <option value="qr" ${st.codeType==='qr'?'selected':''}>QR Code (Square)</option>
+                      <option value="qr_side" ${st.codeType==='qr_side'?'selected':''}>QR + Text Side-by-Side</option>
+                      <option value="dual" ${st.codeType==='dual'?'selected':''}>Dual (Barcode + Mini QR)</option>
+                    </select>
+                  </div>
+                  <div class="flex items-center pt-5">
+                    <label class="flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" id="pr-hide-esp" ${st.hideEsp?'checked':''} class="w-4 h-4 accent-emerald-600" /> Hide ESP text on printed sticker (encoded inside code)</label>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap justify-end gap-2 pt-2 border-t">
+                  <button type="button" id="pr-pack-save-btn" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm">✓ Pack ${cnt} Packet(s), Update Stock &amp; Print Stickers</button>
+                </div>
+              </div>
+            ` : st.tab === 'weight' ? `
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 text-xs sm:text-sm">
+                <div>
+                  <h3 class="text-base font-extrabold text-slate-900">Weight-Based Loose Barcode / QR Labels (No Extra Products Needed!)</h3>
+                  <p class="text-xs text-slate-500">Keep a single loose item (e.g. <strong>Jaya Rice</strong>) and print 0.5 Kg, 1 Kg, 2 Kg, 3 Kg, 5 Kg labels with your exact custom ESP hidden inside the Barcode or QR Code. Scanning at POS automatically bills that weight &amp; exact ESP and deducts kg from loose stock!</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div class="md:col-span-2">
+                    <label class="block text-xs font-bold mb-1">Select Loose Bulk Product *</label>
+                    <select id="lw-src-sel" class="w-full px-3 py-2.5 border rounded-xl bg-white font-bold">
+                      ${prods.map(p => `<option value="${p.id}" ${srcProd && p.id===srcProd.id?'selected':''}>${escapeHtml(p.name)} — 1 Kg Rate: ${fmtINR(p.saleRate||0)} · Stock: ${p.stock} · HSN: ${escapeHtml(p.hsn||'0000')}</option>`).join('')}
+                    </select>
+                  </div>
+
+                  <div class="md:col-span-2 flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs font-bold text-slate-600 mr-1">Quick Weight:</span>
+                    ${[0.25, 0.5, 1, 2, 3, 5, 10].map(w => `<button type="button" data-lw-preset="${w}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${lWt===w?'bg-blue-600 text-white':'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${w} Kg</button>`).join('')}
+                  </div>
+
+                  <div><label class="block text-xs font-bold mb-1">Packet Weight (Kg) *</label><input id="lw-wt" type="number" step="0.05" min="0.05" value="${lWt}" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  <div><label class="block text-xs font-bold mb-1">No. of Labels to Print *</label><input id="lw-copies" type="number" step="1" min="1" max="60" value="${st.looseCopies}" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  <div class="md:col-span-2 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                    <div class="text-xs font-extrabold text-indigo-950">POS Scan Pricing Mode (Same Code: <span class="font-mono">${escapeHtml(looseCodeKey || '-')}</span>):</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button type="button" data-lw-pmode="slab" class="p-2.5 rounded-xl border-2 text-left text-xs font-bold ${st.loosePriceMode==='slab' ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-slate-700'}">📊 Use Product Slab / Live Rate<div class="text-[10px] font-normal opacity-80 mt-0.5">Reads weight &amp; applies Product Master Slabs automatically</div></button>
+                      <button type="button" data-lw-pmode="fixed" class="p-2.5 rounded-xl border-2 text-left text-xs font-bold ${st.loosePriceMode==='fixed' ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200 bg-white text-slate-700'}">🔒 Force Fixed Sticker Price<div class="text-[10px] font-normal opacity-80 mt-0.5">Always bills the exact Pack ESP encoded in this sticker</div></button>
+                    </div>
+                  </div>
+                  <div><label class="block text-xs font-bold mb-1">Pack MRP (₹)</label><input id="lw-mrp" type="number" step="0.01" value="${sugLooseMrp}" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  <div><label class="block text-xs font-bold mb-1 text-emerald-700">${st.loosePriceMode==='slab' ? 'Est. Pack ESP (Live Slab used at POS)' : 'Forced Fixed Pack ESP (₹ — Encoded in Code) *'}</label><input id="lw-esp" type="number" step="0.01" value="${sugLooseEsp}" class="w-full px-3 py-2 border border-emerald-300 rounded-xl font-extrabold text-emerald-700" /></div>
+                  <div>
+                    <label class="block text-xs font-bold mb-1">Code Format</label>
+                    <select id="lw-codetype" class="w-full px-3 py-2 border rounded-xl bg-white font-bold">
+                      <option value="barcode" ${st.codeType==='barcode'?'selected':''}>Code128 Barcode</option>
+                      <option value="qr" ${st.codeType==='qr'?'selected':''}>QR Code (Square)</option>
+                      <option value="qr_side" ${st.codeType==='qr_side'?'selected':''}>QR + Text Side-by-Side</option>
+                      <option value="dual" ${st.codeType==='dual'?'selected':''}>Dual (Barcode + Mini QR)</option>
+                    </select>
+                  </div>
+                  <div class="flex items-center pt-5">
+                    <label class="flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" id="lw-hide-esp" ${st.hideEsp?'checked':''} class="w-4 h-4 accent-emerald-600" /> Hide ESP text on sticker (only MRP shown)</label>
+                  </div>
+                </div>
+
+                ${srcProd ? `
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div><strong>Encoded Smart Code:</strong> <span class="font-mono font-bold text-blue-700">${escapeHtml(looseCodePreview)}</span></div>
+                    <div class="text-slate-600">When scanned at POS → Auto-bills <strong>${lWt} Kg</strong> @ <strong>${fmtINR(Number(sugLooseEsp)/lWt)}/kg = ${fmtINR(sugLooseEsp)}</strong></div>
+                  </div>
+                ` : ''}
+
+                <div class="flex justify-end pt-2 border-t">
+                  <button type="button" id="lw-print-btn" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-extrabold shadow-sm">🖨 Generate &amp; Print ${st.looseCopies} Weight-Based ${st.codeType==='qr'?'QR':'Barcode'} Labels</button>
+                </div>
+              </div>
+            ` : `
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h3 class="text-sm font-extrabold text-slate-900 mb-3">Production &amp; Repacking History</h3>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Bulk Source (Deducted)</th><th class="px-3 py-2">Packed Output</th><th class="px-3 py-2 text-right">MRP / ESP</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${(biz.productionLogs || []).length ? biz.productionLogs.slice().reverse().map(l => `<tr><td class="px-3 py-2">${escapeHtml(l.date)}</td><td class="px-3 py-2 font-semibold">${escapeHtml(l.sourceName)} <span class="text-rose-600 font-bold">(-${l.bulkDeducted})</span></td><td class="px-3 py-2 font-bold text-emerald-700">${escapeHtml(l.packedName)} (+${l.packCount} pcs)</td><td class="px-3 py-2 text-right">MRP ${fmtINR(l.mrp)} · ESP ${fmtINR(l.esp)}</td></tr>`).join('') : `<tr><td colspan="4" class="p-6 text-center text-slate-400">No repacking batches recorded yet.</td></tr>`}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `}
+          </div>
+        `;
+
+        el.querySelectorAll('[data-prod-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.prodTab; renderProduction(el, biz); if (window.lucide) lucide.createIcons(); }));
+
+        const srcSel = document.getElementById('pr-src-sel');
+        if (srcSel) srcSel.addEventListener('change', e => { st.sourceId = e.target.value; st.packName = ''; st.packMrp = ''; st.packEsp = ''; renderProduction(el, biz); });
+        const prWt = document.getElementById('pr-wt');
+        if (prWt) prWt.addEventListener('change', e => { st.packWt = Number(e.target.value) || 1; st.packName = ''; st.packMrp = ''; st.packEsp = ''; renderProduction(el, biz); });
+        const prCnt = document.getElementById('pr-cnt');
+        if (prCnt) prCnt.addEventListener('change', e => { st.packCount = Math.max(1, Number(e.target.value) || 1); renderProduction(el, biz); });
+        const prCt = document.getElementById('pr-codetype');
+        if (prCt) prCt.addEventListener('change', e => { st.codeType = e.target.value; });
+        const prHe = document.getElementById('pr-hide-esp');
+        if (prHe) prHe.addEventListener('change', e => { st.hideEsp = e.target.checked; });
+
+        const packSaveBtn = document.getElementById('pr-pack-save-btn');
+        if (packSaveBtn && srcProd) packSaveBtn.addEventListener('click', () => {
+          const pName = (document.getElementById('pr-name').value || '').trim();
+          const pMrp = Number(document.getElementById('pr-mrp').value) || 0;
+          const pEsp = Number(document.getElementById('pr-esp').value) || 0;
+          const sQty = Number(document.getElementById('pr-slab-qty').value) || 0;
+          const sEsp = Number(document.getElementById('pr-slab-esp').value) || 0;
+          if (!pName || pEsp <= 0) { showToast('Enter Packed Product Name & ESP', 'error'); return; }
+          if (srcProd.stock < bulkNeeded) { showToast(`Insufficient bulk stock! Available: ${srcProd.stock}, Needed: ${bulkNeeded}`, 'error'); return; }
+
+          srcProd.stock = Number(Math.max(0, srcProd.stock - bulkNeeded).toFixed(3));
+          const packCost = Number((baseCost * wt).toFixed(2));
+          const packLanding = Number((packCost * (1 + (Number(srcProd.gst) || 0) / 100)).toFixed(2));
+          let outProd = biz.products.find(p => (p.name || '').trim().toLowerCase() === pName.toLowerCase());
+          if (outProd) {
+            outProd.stock = Number(((Number(outProd.stock) || 0) + cnt).toFixed(3));
+            outProd.hsn = srcProd.hsn || outProd.hsn || '0000';
+            outProd.gst = Number(srcProd.gst) || 0;
+            outProd.purchaseRate = packCost;
+            outProd.landingCost = packLanding;
+            outProd.mrp = pMrp || outProd.mrp;
+            outProd.saleRate = pEsp;
+          } else {
+            const customCodeVal = (document.getElementById('pr-custom-code') ? document.getElementById('pr-custom-code').value : '').trim();
+            const newSku = customCodeVal || ('PK' + String(Date.now()).slice(-6));
+            outProd = {
+              id: 'p_' + Date.now() + '_' + Math.floor(Math.random() * 99),
+              sku: newSku, barcode: newSku, name: pName, category: srcProd.category || 'Packed Goods',
+              hsn: srcProd.hsn || '0000', gst: Number(srcProd.gst) || 0,
+              purchaseRate: packCost, landingCost: packLanding,
+              saleRate: pEsp, mrp: pMrp || pEsp, stock: cnt, reorder: 5,
+              priceTiers: (sQty >= 2 && sEsp > 0) ? [{ minQty: sQty, price: sEsp }] : []
+            };
+            biz.products.push(outProd);
+          }
+          if (sQty >= 2 && sEsp > 0) {
+            if (!Array.isArray(outProd.priceTiers)) outProd.priceTiers = [];
+            const exT = outProd.priceTiers.find(t => Number(t.minQty) === sQty);
+            if (exT) exT.price = sEsp; else outProd.priceTiers.push({ minQty: sQty, price: sEsp });
+          }
+          biz.productionLogs.push({ id: 'pr_' + Date.now(), date: todayISO(0), sourceName: srcProd.name, bulkDeducted: bulkNeeded, packedName: outProd.name, packCount: cnt, mrp: pMrp, esp: pEsp });
+          logAuditEvent(biz, 'Repack', 'Production', `${srcProd.name} (-${bulkNeeded}) -> ${outProd.name} (+${cnt} pcs)`);
+          savePlatform(biz.id);
+          showToast(`Packed ${cnt} × ${outProd.name} & deducted ${bulkNeeded} from ${srcProd.name} ✓`, 'success');
+          const codeStr = (outProd.barcode || outProd.sku || outProd.id).split(',')[0].trim();
+          const labels = Array.from({ length: cnt }, () => ({ title: outProd.name, weightLabel: `${wt} Kg`, code: codeStr, displayCode: codeStr, mrp: pMrp, esp: pEsp, codeType: st.codeType, hideEsp: st.hideEsp }));
+          renderProduction(el, biz);
+          openCustomLabelPrintModal(labels, biz, `Packed Labels — ${outProd.name}`);
+        });
+
+        // Weight-based Loose Barcode/QR tab handlers
+        const lwSrc = document.getElementById('lw-src-sel');
+        if (lwSrc) lwSrc.addEventListener('change', e => { st.sourceId = e.target.value; st.looseMrp = ''; st.looseEsp = ''; renderProduction(el, biz); });
+        el.querySelectorAll('[data-lw-pmode]').forEach(b => b.addEventListener('click', () => { st.loosePriceMode = b.dataset.lwPmode; renderProduction(el, biz); }));
+        el.querySelectorAll('[data-lw-preset]').forEach(b => b.addEventListener('click', () => { st.looseWt = Number(b.dataset.lwPreset); st.looseMrp = ''; st.looseEsp = ''; renderProduction(el, biz); }));
+        const lwWt = document.getElementById('lw-wt');
+        if (lwWt) lwWt.addEventListener('change', e => { st.looseWt = Math.max(0.05, Number(e.target.value) || 1); st.looseMrp = ''; st.looseEsp = ''; renderProduction(el, biz); });
+        const lwCop = document.getElementById('lw-copies');
+        if (lwCop) lwCop.addEventListener('change', e => { st.looseCopies = Math.max(1, Math.min(60, Number(e.target.value) || 1)); renderProduction(el, biz); });
+        const lwMrp = document.getElementById('lw-mrp');
+        if (lwMrp) lwMrp.addEventListener('change', e => { st.looseMrp = e.target.value; renderProduction(el, biz); });
+        const lwEsp = document.getElementById('lw-esp');
+        if (lwEsp) lwEsp.addEventListener('change', e => { st.looseEsp = e.target.value; renderProduction(el, biz); });
+        const lwCt = document.getElementById('lw-codetype');
+        if (lwCt) lwCt.addEventListener('change', e => { st.codeType = e.target.value; renderProduction(el, biz); });
+        const lwHe = document.getElementById('lw-hide-esp');
+        if (lwHe) lwHe.addEventListener('change', e => { st.hideEsp = e.target.checked; });
+
+        const lwPrint = document.getElementById('lw-print-btn');
+        if (lwPrint && srcProd) lwPrint.addEventListener('click', () => {
+          const finalMrp = Number(document.getElementById('lw-mrp').value) || 0;
+          const finalEsp = Number(document.getElementById('lw-esp').value) || 0;
+          if (finalEsp <= 0) { showToast('Enter a valid Pack ESP', 'error'); return; }
+          const smartCode = `W|${looseCodeKey}|${Math.round(lWt * 1000)}|${st.loosePriceMode === 'slab' ? 'SLAB' : Math.round(finalEsp * 100)}`;
+          const labels = Array.from({ length: st.looseCopies }, () => ({
+            title: srcProd.name, weightLabel: `${lWt} Kg`,
+            code: smartCode, displayCode: `${srcProd.sku || 'LOOSE'} · ${lWt}KG`,
+            mrp: finalMrp, esp: finalEsp, codeType: st.codeType, hideEsp: st.hideEsp
+          }));
+          openCustomLabelPrintModal(labels, biz, `Weight-Based Labels — ${srcProd.name} (${lWt} Kg)`);
+        });
+      }
+
       function openInvoiceModal(inv, biz) {
         let showMrpCol = true;
         const resolveItemMrp = (it) => {
@@ -6894,6 +7284,20 @@ STRICT RULES:
         }
         const paperSel = document.getElementById('inv-paper-sel');
         if (paperSel) {
+          const applyPaperLayout = (m) => {
+            const box = document.getElementById('invoice-preview-box');
+            if (!box) return;
+            if (m === '80mm') {
+              box.style.maxWidth = '302px'; box.style.margin = '0 auto'; box.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace'; box.style.fontSize = '11px';
+            } else if (m === '58mm') {
+              box.style.maxWidth = '218px'; box.style.margin = '0 auto'; box.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace'; box.style.fontSize = '10px';
+            } else {
+              box.style.maxWidth = ''; box.style.margin = ''; box.style.fontFamily = ''; box.style.fontSize = '';
+            }
+          };
+          const defRec = (biz.settings && biz.settings.defaultReceiptPaper) || 'a4';
+          paperSel.value = defRec;
+          applyPaperLayout(defRec);
           paperSel.addEventListener('change', e => {
             const box = document.getElementById('invoice-preview-box');
             if (!box) return;
@@ -13281,6 +13685,30 @@ STRICT RULES:
                   <div><label class="block text-xs font-semibold mb-1">Phone</label><input name="phone" value="${escapeHtml(s.phone)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold mb-1">Invoice Prefix</label><input name="invoicePrefix" value="${escapeHtml(s.invoicePrefix)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                   <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Address</label><input name="address" value="${escapeHtml(s.address)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                  <div>
+                    <label class="block text-xs font-semibold mb-1">Default Barcode / QR Sticker Style</label>
+                    <select name="defaultCodeType" class="w-full px-3 py-2 text-sm border rounded-lg bg-white font-semibold">
+                      <option value="barcode" ${(s.defaultCodeType||'barcode')==='barcode'?'selected':''}>Code128 Barcode</option>
+                      <option value="qr" ${s.defaultCodeType==='qr'?'selected':''}>QR Code (Square)</option>
+                      <option value="qr_side" ${s.defaultCodeType==='qr_side'?'selected':''}>QR + Text Side-by-Side</option>
+                      <option value="dual" ${s.defaultCodeType==='dual'?'selected':''}>Dual (Barcode + Mini QR)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold mb-1">Default Sticker Printer Paper</label>
+                    <select name="defaultLabelPaper" class="w-full px-3 py-2 text-sm border rounded-lg bg-white font-semibold">
+                      <option value="a4" ${(s.defaultLabelPaper||'a4')==='a4'?'selected':''}>A4 Sticker Sheet (3-Col)</option>
+                      <option value="thermal" ${s.defaultLabelPaper==='thermal'?'selected':''}>Thermal Label Roll (50×25mm)</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold mb-1">Default Bill / Receipt Printer Format</label>
+                    <select name="defaultReceiptPaper" class="w-full px-3 py-2 text-sm border rounded-lg bg-white font-semibold">
+                      <option value="a4" ${(s.defaultReceiptPaper||'a4')==='a4'?'selected':''}>A4 GST Tax Invoice</option>
+                      <option value="80mm" ${s.defaultReceiptPaper==='80mm'?'selected':''}>80mm Thermal Counter Receipt</option>
+                      <option value="58mm" ${s.defaultReceiptPaper==='58mm'?'selected':''}>58mm Mini Thermal Receipt</option>
+                    </select>
+                  </div>
                 </div>
                 <div class="flex justify-end"><button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Save</button></div>
               </form>
@@ -13296,7 +13724,7 @@ STRICT RULES:
         `;
         document.getElementById('settings-form').addEventListener('submit', e => {
           e.preventDefault(); const fd = new FormData(e.target);
-          s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.address = fd.get('address').trim();
+          s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.address = fd.get('address').trim(); s.defaultCodeType = fd.get('defaultCodeType') || 'barcode'; s.defaultLabelPaper = fd.get('defaultLabelPaper') || 'a4'; s.defaultReceiptPaper = fd.get('defaultReceiptPaper') || 'a4'; prodState.codeType = s.defaultCodeType;
           savePlatform(biz.id); showToast('Settings saved'); renderRoot();
         });
         document.getElementById('backup-json-btn').addEventListener('click', () => {
@@ -13329,6 +13757,7 @@ STRICT RULES:
             if (data.fyOpeningStock) biz.fyOpeningStock = data.fyOpeningStock;
             if (Array.isArray(data.auditLogs)) biz.auditLogs = data.auditLogs;
             if (data.brsCleared) biz.brsCleared = data.brsCleared;
+            if (Array.isArray(data.productionLogs)) biz.productionLogs = data.productionLogs;
             savePlatform(biz.id); showToast('Backup restored!'); renderRoot();
           } catch (err) { showToast('Invalid JSON file', 'error'); }
         });
