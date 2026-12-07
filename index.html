@@ -1459,7 +1459,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       let pmSearch = '';
       let oqState = { tab: 'quote', partyName: '', partyPhone: '', partyAddress: '', date: todayISO(0), notes: '', items: [] };
       let retState = { tab: 'sales_ret', billSearch: '', selectedBillId: '', billItems: [] };
-      let ledgerViewState = { partyType: 'customer', selectedName: '', search: '' };
+      let ledgerViewState = { partyType: 'all', selectedName: '', search: '' };
       let purchaseCart = [];
       const AI_KEY_STORAGE = 'freshbooks_gemini_api_key_v1';
       function getGeminiKey() { try { return localStorage.getItem(AI_KEY_STORAGE) || ''; } catch (e) { return ''; } }
@@ -4893,7 +4893,7 @@ STRICT RULES:
         biz.ledger.forEach(entry => {
           const amt = Number(entry.amount) || 0, isIn = entry.type === 'Receipt' || entry.type === 'Income';
           if (entry.account === 'Cash Counter') cashBal += isIn ? amt : -amt;
-          if (entry.account === 'Bank / UPI' || String(entry.account || '').includes('Cheque') || String(entry.account || '').includes('Other')) bankBal += isIn ? amt : -amt;
+          if (entry.account && entry.account !== 'Cash Counter') bankBal += isIn ? amt : -amt;
           if (entry.book === 'Personal') { if (isIn) personalIn += amt; else personalOut += amt; }
         });
         const { suppliers, customers } = getPartyLedgers(biz);
@@ -7795,6 +7795,55 @@ STRICT RULES:
         `, 'max-w-2xl');
       }
 
+      function getCustomBankCashAccounts(biz) {
+        ensureAccountingProData(biz);
+        const bankGroups = new Set(['Bank Accounts', 'Cash-in-Hand', 'Cash & Bank', 'Bank OD A/c']);
+        const seen = new Set(['cash counter', 'bank / upi', 'cheque (bank)', 'other (neft/rtgs/bank)']);
+        const list = [];
+        [...(biz.coaAccounts || []), ...(biz.accountHeads || [])].forEach(a => {
+          if (!a || !a.name || !bankGroups.has(a.group)) return;
+          const k = a.name.trim().toLowerCase();
+          if (seen.has(k)) return;
+          seen.add(k);
+          list.push({ name: a.name.trim(), group: a.group });
+        });
+        return list;
+      }
+
+      function syncStaffSalaryPaymentFromEntry(biz, { date, amount, debitAccount = '', partyName = '', narration = '' }) {
+        if (!biz || !(Number(amount) > 0)) return null;
+        ensureHrData(biz);
+        const staffList = (biz.users || []).filter(u => u && !u.isOwner);
+        const haystack = `${debitAccount} ${partyName} ${narration}`.toLowerCase();
+        const isSalaryContext = /salary|staff payable|advance|payroll/i.test(`${debitAccount} ${narration}`) || staffList.some(u => {
+          const nm = (u.name || '').trim().toLowerCase();
+          return nm.length >= 2 && (debitAccount.toLowerCase().includes(nm) || partyName.toLowerCase() === nm);
+        });
+        if (!isSalaryContext) return null;
+        const matchedStaff = staffList.find(u => {
+          const nm = (u.name || '').trim().toLowerCase();
+          return nm.length >= 2 && (
+            debitAccount.toLowerCase() === ('staff payable — ' + nm) ||
+            debitAccount.toLowerCase().includes(nm) ||
+            partyName.toLowerCase() === nm ||
+            haystack.includes(nm)
+          );
+        });
+        if (!matchedStaff) return null;
+        const dStr = date || todayISO(0);
+        biz.salaryPayments.push({
+          id: 'sp_' + Date.now() + '_' + Math.floor(Math.random() * 99),
+          userId: matchedStaff.id,
+          userName: matchedStaff.name,
+          month: dStr.slice(0, 7),
+          date: dStr,
+          amount: Number(amount),
+          note: (narration || debitAccount || 'Salary Payment').trim(),
+          paidBy: (getActiveUser() && getActiveUser().name) || 'Admin'
+        });
+        return matchedStaff;
+      }
+
       function renderAccounts(el, biz) {
         const m = getFinancialSummary(biz);
         const { suppliers, customers } = getPartyLedgers(biz);
@@ -7857,6 +7906,7 @@ STRICT RULES:
                     <option value="Bank / UPI">UPI</option>
                     <option value="Cheque (Bank)">Cheque</option>
                     <option value="Other (NEFT/RTGS/Bank)">Other (NEFT / RTGS / Bank)</option>
+                    ${getCustomBankCashAccounts(biz).map(a => `<option value="${escapeHtml(a.name)}">${escapeHtml(a.name)} (${escapeHtml(a.group)})</option>`).join('')}
                   </select>
                 </div>
 
@@ -7878,6 +7928,7 @@ STRICT RULES:
                       ${isPay ? 'Paid' : 'Received'}: <strong>${fmtINR(isPay ? selectedPartyObj.totalPaid : selectedPartyObj.totalReceived)}</strong> ·
                       Pending Balance: <strong class="${selectedPartyObj.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(selectedPartyObj.balance)}</strong>
                     </div>
+                    <button type="button" data-goto-ledger="${escapeHtml(selectedPartyObj.name)}" class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0">Go to Ledger →</button>
                     ${selectedPartyObj.balance > 0 ? `<button type="button" id="fill-due-amt-btn" class="px-3 py-1 rounded-lg bg-white border border-slate-300 font-bold text-slate-800 hover:bg-slate-50">Fill Due (${fmtINR(selectedPartyObj.balance)})</button>` : ''}
                   </div>
                 ` : ''}
@@ -8039,6 +8090,12 @@ STRICT RULES:
             }
           });
         }
+        el.querySelectorAll('[data-goto-ledger]').forEach(btn => btn.addEventListener('click', () => {
+          ledgerViewState.partyType = 'all';
+          ledgerViewState.selectedName = btn.dataset.gotoLedger;
+          currentView = 'ledger_view';
+          renderRoot();
+        }));
         document.getElementById('ledger-form').addEventListener('submit', e => {
           e.preventDefault();
           const fd = new FormData(e.target);
@@ -8067,6 +8124,9 @@ STRICT RULES:
               ref: (entryType === 'Payment' ? 'PAY-' : 'REC-') + String(biz.ledger.length + 1).padStart(3, '0'),
               narration: (fd.get('narration') || '').trim(), createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel()
             });
+            if (entryType === 'Payment') {
+              syncStaffSalaryPaymentFromEntry(biz, { date: fd.get('date') || todayISO(0), amount: enteredAmt, debitAccount: (fd.get('category') || '').trim(), partyName: finalPartyName || '', narration: (fd.get('narration') || '').trim() });
+            }
             accountsFilter.selectedParty = '';
             accountsFilter.prefillAmount = '';
             savePlatform(biz.id);
@@ -9291,27 +9351,117 @@ STRICT RULES:
 
       // ================= 5A. DEDICATED LEDGER VIEW + PARTY & ACCOUNT HEAD CREATION =================
       function renderLedgerView(el, biz) {
+        ensureAccountingProData(biz);
+        ensureHrData(biz);
         const { suppliers, customers } = getPartyLedgers(biz);
-        const isSup = ledgerViewState.partyType === 'supplier';
-        const isHeads = ledgerViewState.partyType === 'heads';
-        const parties = (isSup ? suppliers : customers).filter(p => !ledgerViewState.search.trim() || p.name.toLowerCase().includes(ledgerViewState.search.toLowerCase()));
-        let activeParty = (!isHeads && parties.find(p => p.name === ledgerViewState.selectedName)) || (!isHeads && parties.length ? parties[0] : null);
-        if (activeParty) ledgerViewState.selectedName = activeParty.name;
 
+        const buildAccountLedgerEntry = (acc) => {
+          const nm = (acc.name || '').trim();
+          const nmLow = nm.toLowerCase();
+          const grp = acc.group || 'Account Head';
+          const txns = [];
+          const openAmt = Number(acc.opening) || 0;
+          if (openAmt > 0) {
+            txns.push({ date: 'Opening', type: 'Opening Balance', ref: 'OPEN', debit: acc.drCr === 'Cr' ? 0 : openAmt, credit: acc.drCr === 'Cr' ? openAmt : 0 });
+          }
+          (biz.vouchers || []).forEach(v => {
+            if ((v.debitAccount || '').trim().toLowerCase() === nmLow) {
+              txns.push({ date: v.date, type: `${v.type} (to ${v.creditAccount})`, ref: v.narration || v.id.slice(-5), debit: Number(v.amount) || 0, credit: 0 });
+            }
+            if ((v.creditAccount || '').trim().toLowerCase() === nmLow) {
+              txns.push({ date: v.date, type: `${v.type} (by ${v.debitAccount})`, ref: v.narration || v.id.slice(-5), debit: 0, credit: Number(v.amount) || 0 });
+            }
+          });
+          (biz.ledger || []).forEach(l => {
+            const amt = Number(l.amount) || 0;
+            const isIn = l.type === 'Receipt' || l.type === 'Income';
+            if ((l.account || '').trim().toLowerCase() === nmLow) {
+              txns.push({ date: l.date, type: `${l.type}${l.partyName ? ' — ' + l.partyName : ''}`, ref: l.ref || l.narration || '-', debit: isIn ? amt : 0, credit: isIn ? 0 : amt });
+            } else if ((l.partyName || '').trim().toLowerCase() === nmLow) {
+              txns.push({ date: l.date, type: `${l.type} (${l.account || 'Cash'})`, ref: l.ref || l.narration || '-', debit: isIn ? 0 : amt, credit: isIn ? amt : 0 });
+            }
+          });
+          (biz.expenses || []).forEach(ex => {
+            const amt = Number(ex.netAmount) || Number(ex.taxableAmount) || 0;
+            if ((ex.category || '').trim().toLowerCase() === nmLow || (ex.vendorName || '').trim().toLowerCase() === nmLow) {
+              txns.push({ date: ex.date, type: `Expense (${ex.book || 'Cash'})`, ref: ex.billNo || ex.notes || '-', debit: amt, credit: 0 });
+            } else if ((ex.account || '').trim().toLowerCase() === nmLow) {
+              txns.push({ date: ex.date, type: `Expense Paid — ${ex.category}`, ref: ex.billNo || '-', debit: 0, credit: amt });
+            }
+          });
+          if (acc.staffUserId || nmLow.startsWith('staff payable')) {
+            const stName = nmLow.replace(/^staff payable\s*[—-]\s*/i, '').trim();
+            (biz.salaryPayments || []).forEach(sp => {
+              if ((acc.staffUserId && sp.userId === acc.staffUserId) || (stName && (sp.userName || '').toLowerCase() === stName)) {
+                txns.push({ date: sp.date, type: `Salary / Advance Paid`, ref: sp.note || sp.month, debit: Number(sp.amount) || 0, credit: 0 });
+              }
+            });
+          }
+          txns.sort((a, b) => (a.date === 'Opening' ? -1 : b.date === 'Opening' ? 1 : (a.date || '').localeCompare(b.date || '')));
+          const totDr = txns.reduce((s, t) => s + (Number(t.debit) || 0), 0);
+          const totCr = txns.reduce((s, t) => s + (Number(t.credit) || 0), 0);
+          const isCrNature = /Liabilit|Capital|Income|Sales|Loan|Creditor|Duties|Provision|OD/i.test(grp);
+          const bal = isCrNature ? (totCr - totDr) : (totDr - totCr);
+          return {
+            id: acc.id || nm,
+            kind: 'account',
+            name: nm,
+            groupLabel: grp,
+            isCrNature,
+            totalBilled: isCrNature ? totCr : totDr,
+            totalPaid: isCrNature ? totDr : totCr,
+            totalReceived: totCr,
+            balance: bal,
+            txns,
+            canDeleteHead: !!(biz.accountHeads || []).some(h => h.id === acc.id)
+          };
+        };
+
+        const seenAccNames = new Set();
+        const accountLedgers = [];
+        [...(biz.coaAccounts || []), ...(biz.accountHeads || [])].forEach(a => {
+          if (!a || !a.name) return;
+          const k = a.name.trim().toLowerCase();
+          if (seenAccNames.has(k)) return;
+          seenAccNames.add(k);
+          accountLedgers.push(buildAccountLedgerEntry(a));
+        });
+
+        const unifiedLedgers = [
+          ...customers.map(c => ({ ...c, kind: 'customer', groupLabel: 'Sundry Debtor (Customer)', isCrNature: false })),
+          ...suppliers.map(s => ({ ...s, kind: 'supplier', groupLabel: 'Sundry Creditor (Supplier)', isCrNature: true })),
+          ...accountLedgers
+        ];
+
+        const curFilter = ledgerViewState.partyType || 'all';
+        const q = (ledgerViewState.search || '').trim().toLowerCase();
+        const filteredLedgers = unifiedLedgers.filter(l => {
+          if (curFilter === 'customer' && l.kind !== 'customer') return false;
+          if (curFilter === 'supplier' && l.kind !== 'supplier') return false;
+          if (curFilter === 'heads' && l.kind !== 'account') return false;
+          if (q && !(l.name || '').toLowerCase().includes(q) && !(l.groupLabel || '').toLowerCase().includes(q)) return false;
+          return true;
+        });
+
+        let activeLedger = filteredLedgers.find(l => l.name === ledgerViewState.selectedName) || (filteredLedgers.length ? filteredLedgers[0] : null);
+        if (activeLedger) ledgerViewState.selectedName = activeLedger.name;
+
+        const isSup = activeLedger && activeLedger.kind === 'supplier';
+        const isParty = activeLedger && (activeLedger.kind === 'customer' || activeLedger.kind === 'supplier');
         let running = 0;
-        const stmtRows = activeParty ? activeParty.txns.map(t => {
-          running += isSup ? (t.credit - t.debit) : (t.debit - t.credit);
+        const stmtRows = activeLedger ? (activeLedger.txns || []).map(t => {
+          running += activeLedger.isCrNature ? ((Number(t.credit) || 0) - (Number(t.debit) || 0)) : ((Number(t.debit) || 0) - (Number(t.credit) || 0));
           return { ...t, running };
         }) : [];
 
         el.innerHTML = `
           <div class="space-y-4">
-            <!-- Quick Master Creation Bar -->
             <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
               <div class="flex flex-wrap gap-1.5">
-                <button data-lv-type="customer" class="px-3.5 py-2 rounded-xl text-xs font-bold ${ledgerViewState.partyType === 'customer' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">Customers / Debtors (${customers.length})</button>
-                <button data-lv-type="supplier" class="px-3.5 py-2 rounded-xl text-xs font-bold ${ledgerViewState.partyType === 'supplier' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}">Suppliers / Creditors (${suppliers.length})</button>
-                <button data-lv-type="heads" class="px-3.5 py-2 rounded-xl text-xs font-bold ${isHeads ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-700'}">Account Heads (${(biz.accountHeads || []).length})</button>
+                <button data-lv-type="all" class="px-3.5 py-2 rounded-xl text-xs font-bold ${curFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">All Ledgers (${unifiedLedgers.length})</button>
+                <button data-lv-type="customer" class="px-3.5 py-2 rounded-xl text-xs font-bold ${curFilter === 'customer' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">Customers (${customers.length})</button>
+                <button data-lv-type="supplier" class="px-3.5 py-2 rounded-xl text-xs font-bold ${curFilter === 'supplier' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}">Suppliers (${suppliers.length})</button>
+                <button data-lv-type="heads" class="px-3.5 py-2 rounded-xl text-xs font-bold ${curFilter === 'heads' ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-700'}">Banks, Staff &amp; Accounts (${accountLedgers.length})</button>
               </div>
               <div class="flex flex-wrap gap-2">
                 <button id="lv-create-party-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">+ Create Customer / Supplier</button>
@@ -9319,77 +9469,90 @@ STRICT RULES:
               </div>
             </div>
 
-            ${isHeads ? `
-              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="px-5 py-3.5 border-b font-bold text-sm">Chart of Account Heads (Indirect Expenses, Fixed Assets, etc.)</div>
-                <div class="overflow-x-auto">
-                  <table class="w-full text-left text-xs sm:text-sm">
-                    <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Account Head Name</th><th class="px-5 py-3">Under Group</th><th class="px-5 py-3 text-right">Action</th></tr></thead>
-                    <tbody class="divide-y">
-                      ${(biz.accountHeads || []).map(h => `<tr><td class="px-5 py-3 font-bold text-slate-900">${escapeHtml(h.name)}</td><td class="px-5 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${h.group === 'Fixed Assets' ? 'bg-blue-100 text-blue-700' : 'bg-violet-100 text-violet-700'}">${escapeHtml(h.group)}</span></td><td class="px-5 py-3 text-right"><button data-del-head="${h.id}" class="text-xs font-semibold text-rose-600 hover:underline">Delete</button></td></tr>`).join('')}
-                    </tbody>
-                  </table>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                <input id="lv-search" value="${escapeHtml(ledgerViewState.search)}" placeholder="Search any ledger (Customer, Supplier, Bank, Staff...)" class="w-full px-3 py-2 text-xs border rounded-xl" />
+                <div class="space-y-1.5 max-h-[540px] overflow-y-auto scrollbar-thin">
+                  ${filteredLedgers.length ? filteredLedgers.map(p => `
+                    <button data-lv-pick="${escapeHtml(p.name)}" class="w-full text-left p-3 rounded-xl border transition ${activeLedger && activeLedger.name === p.name ? 'border-emerald-500 bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'}">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="font-bold text-xs sm:text-sm text-slate-900 truncate">${escapeHtml(p.name)}</div>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${p.kind==='customer'?'bg-emerald-100 text-emerald-800':p.kind==='supplier'?'bg-blue-100 text-blue-800':'bg-violet-100 text-violet-800'}">${escapeHtml(p.groupLabel)}</span>
+                      </div>
+                      <div class="mt-1 flex justify-between text-[11px]">
+                        <span class="text-slate-500">${(p.txns || []).length} txns</span>
+                        <span class="font-bold ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">Bal: ${fmtINR(p.balance)}</span>
+                      </div>
+                    </button>
+                  `).join('') : `<div class="py-8 text-center text-xs text-slate-400">No matching ledgers found.</div>`}
                 </div>
               </div>
-            ` : `
-              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                  <input id="lv-search" value="${escapeHtml(ledgerViewState.search)}" placeholder="Search party..." class="w-full px-3 py-2 text-xs border rounded-xl" />
-                  <div class="space-y-1.5 max-h-[500px] overflow-y-auto scrollbar-thin">
-                    ${parties.length ? parties.map(p => `
-                      <button data-lv-pick="${escapeHtml(p.name)}" class="w-full text-left p-3 rounded-xl border transition ${activeParty && activeParty.name === p.name ? 'border-emerald-500 bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'}">
-                        <div class="font-bold text-xs sm:text-sm text-slate-900">${escapeHtml(p.name)}</div>
-                        <div class="mt-1 flex justify-between text-[11px]">
-                          <span class="text-slate-500">Billed: ${fmtINR(p.totalBilled)}</span>
-                          <span class="font-bold ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">Bal: ${fmtINR(p.balance)}</span>
-                        </div>
-                      </button>
-                    `).join('') : `<div class="py-8 text-center text-xs text-slate-400">No ${isSup ? 'suppliers' : 'customers'} yet. Click "+ Create Customer / Supplier" above.</div>`}
-                  </div>
-                </div>
-                <div class="lg:col-span-8">
-                  ${activeParty ? `
-                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                      <div class="p-5 border-b flex flex-wrap items-center justify-between gap-3">
+
+              <div class="lg:col-span-8">
+                ${activeLedger ? `
+                  <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b space-y-3">
+                      <div class="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <h2 class="text-base font-extrabold text-slate-900 flex items-center gap-2">${escapeHtml(activeParty.name)}${(() => { const c = getPartyCreditSettings(biz, activeParty.name, isSup ? 'Sundry Creditor' : 'Sundry Debtor'); return (c.partyObj && c.partyObj.disabled) ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">Disabled</span>' : ''; })()}</h2>
-                          <div class="text-xs text-slate-500">${isSup ? 'Sundry Creditor (Supplier)' : 'Sundry Debtor (Customer)'} ${activeParty.gstin ? '· GSTIN: ' + escapeHtml(activeParty.gstin) : ''} ${activeParty.phone ? '· Ph: ' + escapeHtml(activeParty.phone) : ''}</div>
-                          ${activeParty.address ? `<div class="text-xs text-slate-400 mt-0.5">${escapeHtml(activeParty.address)}</div>` : ''}
-                          ${(() => {
-                            const cfg = getPartyCreditSettings(biz, activeParty.name, isSup ? 'Sundry Creditor' : 'Sundry Debtor');
-                            if (!cfg.creditLimit && !cfg.creditDays) return '';
-                            return `<div class="flex flex-wrap gap-1.5 mt-1.5">${cfg.creditLimit > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">Limit: ${fmtINR(cfg.creditLimit)}</span>` : ''}${cfg.creditDays > 0 ? `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[11px] font-bold">Alert: ${cfg.creditDays} Days</span>` : ''}</div>`;
-                          })()}
+                          <h2 class="text-base font-extrabold text-slate-900 flex items-center gap-2">${escapeHtml(activeLedger.name)} <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${activeLedger.kind==='customer'?'bg-emerald-100 text-emerald-800':activeLedger.kind==='supplier'?'bg-blue-100 text-blue-800':'bg-violet-100 text-violet-800'}">${escapeHtml(activeLedger.groupLabel)}</span></h2>
+                          ${isParty ? `<div class="text-xs text-slate-500 mt-0.5">${activeLedger.gstin ? 'GSTIN: ' + escapeHtml(activeLedger.gstin) : 'Unregistered'} ${activeLedger.phone ? '· Ph: ' + escapeHtml(activeLedger.phone) : ''}</div>` : ''}
+                          ${activeLedger.address ? `<div class="text-xs text-slate-400 mt-0.5">${escapeHtml(activeLedger.address)}</div>` : ''}
                         </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                          <button id="lv-edit-credit-btn" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100">⚙ Credit Limit / Days</button>
-                          ${getActiveUser().role === 'Business Owner' || getActiveUser().role === 'Super Admin' || hasPerm('settings') ? `<button id="lv-admin-settings-btn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">🛡 Admin Settings</button>` : ''}
-                          <button id="lv-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50">Export / Save As</button>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <button type="button" data-lv-quick-vouch="Payment" class="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100">💸 Payment (F5)</button>
+                          <button type="button" data-lv-quick-vouch="Receipt" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold hover:bg-emerald-100">💰 Receipt (F6)</button>
+                          <button type="button" data-lv-quick-vouch="Journal" class="px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold hover:bg-blue-100">📘 Journal (F7)</button>
                         </div>
                       </div>
-                      <div class="grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b text-xs">
-                        <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${isSup ? 'Total Purchases' : 'Total Sales'}</span><strong class="text-sm text-slate-900">${fmtINR(activeParty.totalBilled)}</strong></div>
-                        <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${isSup ? 'Paid / Returns' : 'Recd / Returns'}</span><strong class="text-sm text-emerald-700">${fmtINR(isSup ? activeParty.totalPaid : activeParty.totalReceived)}</strong></div>
-                        <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">Closing Balance</span><strong class="text-sm ${activeParty.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(activeParty.balance)}</strong></div>
-                      </div>
-                      <div class="overflow-x-auto">
-                        <table class="w-full text-left text-xs sm:text-sm">
-                          <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-2.5">Date</th><th class="px-4 py-2.5">Particulars</th><th class="px-4 py-2.5 text-right">${isSup ? 'Paid (Dr)' : 'Billed (Dr)'}</th><th class="px-4 py-2.5 text-right">${isSup ? 'Billed (Cr)' : 'Recd (Cr)'}</th><th class="px-4 py-2.5 text-right">Balance</th></tr></thead>
-                          <tbody class="divide-y">${stmtRows.length ? stmtRows.map(t => `<tr><td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">${t.date}</td><td class="px-4 py-2.5 font-medium">${escapeHtml(t.type)} <span class="text-slate-400">(${escapeHtml(t.ref)})</span></td><td class="px-4 py-2.5 text-right">${t.debit ? fmtINR(t.debit) : '-'}</td><td class="px-4 py-2.5 text-right">${t.credit ? fmtINR(t.credit) : '-'}</td><td class="px-4 py-2.5 text-right font-bold">${fmtINR(t.running)}</td></tr>`).join('') : '<tr><td colspan="5" class="p-6 text-center text-xs text-slate-400">No transactions yet for this ledger.</td></tr>'}</tbody>
-                        </table>
+                      <div class="flex flex-wrap items-center gap-2 pt-1">
+                        ${isParty ? `<button id="lv-edit-credit-btn" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100">⚙ Credit Limit / Days</button>` : ''}
+                        ${isParty && (getActiveUser().role === 'Business Owner' || getActiveUser().role === 'Super Admin' || hasPerm('settings')) ? `<button id="lv-admin-settings-btn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">🛡 Admin Settings</button>` : ''}
+                        <button id="lv-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50">Export / Save As</button>
+                        ${activeLedger.canDeleteHead ? `<button data-del-head="${activeLedger.id}" class="px-3 py-1.5 rounded-lg border border-rose-200 text-xs font-bold text-rose-600 hover:bg-rose-50">Delete Head</button>` : ''}
                       </div>
                     </div>
-                  ` : `<div class="bg-white rounded-2xl border p-12 text-center text-sm text-slate-500">Select or create a Customer / Supplier ledger to view their statement.</div>`}
-                </div>
+                    <div class="grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b text-xs">
+                      <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${activeLedger.kind==='supplier' ? 'Total Purchases' : activeLedger.kind==='customer' ? 'Total Sales' : 'Total Debit (Dr)'}</span><strong class="text-sm text-slate-900">${fmtINR(activeLedger.kind==='account' ? stmtRows.reduce((s,t)=>s+(Number(t.debit)||0),0) : activeLedger.totalBilled)}</strong></div>
+                      <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${activeLedger.kind==='supplier' ? 'Paid / Returns' : activeLedger.kind==='customer' ? 'Recd / Returns' : 'Total Credit (Cr)'}</span><strong class="text-sm text-emerald-700">${fmtINR(activeLedger.kind==='account' ? stmtRows.reduce((s,t)=>s+(Number(t.credit)||0),0) : (isSup ? activeLedger.totalPaid : activeLedger.totalReceived))}</strong></div>
+                      <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">Closing Balance</span><strong class="text-sm ${activeLedger.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(activeLedger.balance)}</strong></div>
+                    </div>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-2.5">Date</th><th class="px-4 py-2.5">Particulars</th><th class="px-4 py-2.5 text-right">Debit (Dr)</th><th class="px-4 py-2.5 text-right">Credit (Cr)</th><th class="px-4 py-2.5 text-right">Balance</th></tr></thead>
+                        <tbody class="divide-y">${stmtRows.length ? stmtRows.map(t => `<tr><td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">${escapeHtml(t.date)}</td><td class="px-4 py-2.5 font-medium">${escapeHtml(t.type)} <span class="text-slate-400">(${escapeHtml(t.ref || '-')})</span></td><td class="px-4 py-2.5 text-right">${t.debit ? fmtINR(t.debit) : '-'}</td><td class="px-4 py-2.5 text-right">${t.credit ? fmtINR(t.credit) : '-'}</td><td class="px-4 py-2.5 text-right font-bold">${fmtINR(t.running)}</td></tr>`).join('') : '<tr><td colspan="5" class="p-6 text-center text-xs text-slate-400">No transactions yet for this ledger. Use Payment / Receipt / Journal buttons above to post entries.</td></tr>'}</tbody>
+                      </table>
+                    </div>
+                  </div>
+                ` : `<div class="bg-white rounded-2xl border p-12 text-center text-sm text-slate-500">Select or create any ledger to view its complete transaction statement.</div>`}
               </div>
-            `}
+            </div>
           </div>
         `;
 
+        const activeParty = isParty ? activeLedger : null;
         el.querySelectorAll('[data-lv-type]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.partyType = btn.dataset.lvType; ledgerViewState.selectedName = ''; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
         el.querySelectorAll('[data-lv-pick]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.selectedName = btn.dataset.lvPick; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-lv-quick-vouch]').forEach(btn => btn.addEventListener('click', () => {
+          const vt = btn.dataset.lvQuickVouch;
+          if (isParty && (vt === 'Payment' || vt === 'Receipt')) {
+            accountsFilter.formType = vt;
+            accountsFilter.selectedParty = activeLedger.name;
+            currentView = 'accounts';
+            renderRoot();
+          } else {
+            accProState.tab = 'vouchers';
+            accProState.vType = vt;
+            currentView = 'accounting_pro';
+            renderRoot();
+          }
+        }));
         const lvS = document.getElementById('lv-search');
-        if (lvS) lvS.addEventListener('input', e => { ledgerViewState.search = e.target.value; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); });
+        if (lvS) lvS.addEventListener('input', e => {
+          ledgerViewState.search = e.target.value;
+          const pos = e.target.selectionStart;
+          renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+          const n = document.getElementById('lv-search'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+        });
 
         document.getElementById('lv-create-party-btn').addEventListener('click', () => {
           const stateOpts = Object.entries(INDIAN_GST_STATES).map(([code, nm]) => `<option value="${code}" ${code === '32' ? 'selected' : ''}>${code} — ${nm}</option>`).join('');
@@ -10537,6 +10700,10 @@ STRICT RULES:
           const dr = fd.get('debitAccount'), cr = fd.get('creditAccount'), amt = Number(fd.get('amount')) || 0;
           if (dr === cr) { showToast('Debit and Credit accounts cannot be the same!', 'error'); return; }
           biz.vouchers.push({ id: 'v_' + Date.now(), type: st.vType, date: fd.get('date') || todayISO(0), debitAccount: dr, creditAccount: cr, amount: amt, narration: (fd.get('narration') || '').trim(), createdBy: getActiveUser().name });
+          if (st.vType === 'Payment') {
+            const matchedSt = syncStaffSalaryPaymentFromEntry(biz, { date: fd.get('date') || todayISO(0), amount: amt, debitAccount: dr, partyName: dr, narration: (fd.get('narration') || '').trim() });
+            if (matchedSt) showToast(`Synced ${fmtINR(amt)} payment to ${matchedSt.name}'s Salary & Balance ✓`, 'info');
+          }
           logAuditEvent(biz, 'Create', 'Voucher', `${st.vType}: ${dr} -> ${cr} (${fmtINR(amt)})`);
           savePlatform(biz.id); showToast(`${st.vType} Voucher saved!`, 'success');
           renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
