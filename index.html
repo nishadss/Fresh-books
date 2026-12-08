@@ -4806,9 +4806,8 @@ STRICT RULES:
         navEl.innerHTML = TENANT_NAV_ITEMS.map(item => {
           const allowed = hasPerm(item.perm), isActive = currentView === item.id;
           if (!allowed) return `<div class="px-3 py-2 rounded-lg text-xs text-slate-400 flex items-center justify-between cursor-not-allowed select-none"><span class="flex items-center gap-2.5"><i data-lucide="${item.icon}" class="w-4 h-4 opacity-50"></i><span>${item.label}</span></span><i data-lucide="lock" class="w-3.5 h-3.5 opacity-60"></i></div>`;
-          const kbdBadge = item.kbd ? `<kbd class="hidden lg:inline-flex ml-auto text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200/80 shrink-0">${item.kbd}</kbd>` : '';
           const divWrap = item.isDividerTop ? '<div class="my-2 border-t border-slate-200"></div>' : '';
-          return `${divWrap}<button data-nav="${item.id}" class="nav-item w-full px-3 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-100 flex items-center gap-2.5 transition text-left ${isActive ? 'active' : ''}"><i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i><span class="truncate">${item.label}</span>${kbdBadge}</button>`;
+          return `${divWrap}<button data-nav="${item.id}" class="nav-item w-full px-3 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-100 flex items-center gap-2.5 transition text-left ${isActive ? 'active' : ''}"><i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i><span class="truncate">${item.label}</span></button>`;
         }).join('');
         navEl.querySelectorAll('button[data-nav]').forEach(btn => btn.addEventListener('click', () => { currentView = btn.dataset.nav; closeMobileSidebar(); renderRoot(); }));
 
@@ -5646,6 +5645,7 @@ STRICT RULES:
               <div class="flex flex-wrap items-center gap-2">
                 ${hasPerm('reports') ? `<button data-open-box="reports" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-semibold"><i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>GST &amp; Reports</button>` : ''}
                 ${hasPerm('users') ? `<button data-open-box="users" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-semibold"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i>Staff Logins</button>` : ''}
+                <button data-open-box="shortcuts_guide" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-semibold"><i data-lucide="keyboard" class="w-3.5 h-3.5"></i>Shortcut Keys for Computer</button>
               </div>
             </div>
           </div>
