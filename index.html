@@ -288,9 +288,12 @@
           <button id="open-sidebar-btn" class="lg:hidden p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0" aria-label="Open menu">
             <i data-lucide="menu" class="w-5 h-5"></i>
           </button>
-          <button id="back-home-btn" class="hidden items-center gap-1 text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-2 py-1.5 rounded-lg transition shrink-0">
+          <button id="back-home-btn" class="hidden items-center gap-1 text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-2 py-1.5 rounded-lg transition shrink-0" title="Go Back (Alt+← / Esc)">
             <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
             <span>Back</span>
+          </button>
+          <button id="forward-nav-btn" class="hidden items-center gap-1 text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-2 py-1.5 rounded-lg transition shrink-0" title="Go Forward (Alt+→)">
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
           </button>
           <div class="min-w-0 hidden sm:block">
             <h1 id="page-title" class="text-base sm:text-lg font-bold text-slate-900 truncate">Home</h1>
@@ -301,6 +304,11 @@
           <button id="pwa-install-btn" type="button" class="hidden inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[11px] sm:text-xs font-bold text-emerald-800 shrink-0" title="Install Android App">
             <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
             <span class="hidden sm:inline">Install App</span>
+          </button>
+          <button id="desktop-quick-jump-btn" type="button" class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-600 shrink-0 whitespace-nowrap" title="Quick Jump: Search Customers, Suppliers, Ledgers, Products & Screens (Ctrl+K)">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-500"></i>
+            <span>Quick Jump</span>
+            <kbd class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-slate-300 text-slate-500">Ctrl+K</kbd>
           </button>
           <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Switch App Language (English / Malayalam)">EN | മല</button>
           <button id="theme-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Theme: Light / Dark / System &amp; Colors">🎨 <span class="hidden sm:inline">Theme</span></button>
@@ -884,26 +892,27 @@ create policy "Allow public access to erp_store"
       const PERMISSION_DEFS = PERMISSION_TREE.flatMap(g => g.items.map(it => ({ ...it, desc: g.group })));
 
       const TENANT_NAV_ITEMS = [
-        { id: 'dashboard', label: 'Home (Quick Entry)', icon: 'home', perm: 'dashboard', subtitle: 'Select an action below to start recording entries' },
-        { id: 'sales', label: 'Sales / New Bill', icon: 'receipt', perm: 'sales', subtitle: 'Fast GST billing with automatic CGST/SGST & IGST' },
-        { id: 'purchase', label: 'Purchase Entry', icon: 'truck', perm: 'purchase', subtitle: 'Upload a purchase bill to auto-read items & GST, or enter manually' },
-        { id: 'inventory', label: 'Stock Entry', icon: 'package-plus', perm: 'inventory', subtitle: 'Add new items with barcode, HSN, GST & opening stock' },
-        { id: 'production', label: 'Production & Repacking', icon: 'boxes', perm: 'inventory', subtitle: 'Bulk-to-Pack Repacking, Weight-Based Loose Barcodes & QR Labels' },
-        { id: 'product_master', label: 'Product Master', icon: 'barcode', perm: 'inventory', subtitle: 'Edit tax/HSN, barcodes, and multi-tier quantity pricing for all products' },
-        { id: 'orders_quotes', label: 'Orders & Quotations', icon: 'file-text', perm: 'sales', subtitle: 'Create Quotations/Estimates, Sales Orders & Purchase Orders and convert to bills' },
-        { id: 'returns', label: 'Returns (Sales / Pur)', icon: 'rotate-ccw', perm: 'sales', subtitle: 'Record Sales Returns (Credit Notes) & Purchase Returns (Debit Notes)' },
-        { id: 'daily_closing', label: 'Counter Management', icon: 'calculator', perm: 'counterMgmt', subtitle: 'Daily opening cash, evening denomination count, cash settlement & UPI closing report' },
-        { id: 'accounts', label: 'Payment & Receipt', icon: 'arrow-left-right', perm: 'accounts', subtitle: 'Cash, UPI, Cheque & Bank payments/receipts with Supplier & Customer views' },
-        { id: 'party_reports', label: 'Customer & Suppliers', icon: 'users', perm: 'partyDetails', subtitle: 'Complete customer & supplier balances, last bills, and 1-click Receipt / Payment shortcuts' },
-        { id: 'ledger_view', label: 'Ledger View', icon: 'book-open', perm: 'accounts', subtitle: 'Complete Customer & Supplier account statements with running balance' },
-        { id: 'item_details', label: 'Item Details', icon: 'search-code', perm: 'inventory', subtitle: 'Search any product to see supplier, landing cost, purchase & sales history' },
-        { id: 'expenses', label: 'Expenses', icon: 'receipt-text', perm: 'accounts', subtitle: 'Record Daily Expenses, Petty Cash & GST Bill Expenses (with ITC)' },
-        { id: 'reports', label: 'Business Reports', icon: 'bar-chart-3', perm: 'reports', subtitle: 'Sales, Purchase, Returns, GSTR-3B, HSN, Day Book & Cash Book' },
-        { id: 'gst_filings', label: 'GST Filings (GSTR)', icon: 'landmark', perm: 'gstReports', subtitle: 'Dedicated Indian GST compliance returns: GSTR-1, GSTR-2A / 2B (ITC) & GSTR-3B' },
-        { id: 'accounting_pro', label: 'Accounting & Tax', icon: 'scale', perm: 'accounts', subtitle: 'Chart of Accounts, Vouchers (F4-F7), Fixed Assets & Depreciation, P&L, Balance Sheet, TDS/TCS & Income Tax' },
-        { id: 'staff_hr', label: 'Staff Attendance & Payroll', icon: 'fingerprint', perm: 'staff_self', subtitle: 'Selfie + GPS Punch-In/Out, My Attendance Days & Monthly Salary Balance' },
+        { id: 'dashboard', label: 'Home (Quick Entry)', icon: 'home', perm: 'dashboard', kbd: 'Alt+H', subtitle: 'Select an action below to start recording entries' },
+        { id: 'sales', label: 'Sales / New Bill', icon: 'receipt', perm: 'sales', kbd: 'F8', subtitle: 'Fast GST billing with automatic CGST/SGST & IGST' },
+        { id: 'purchase', label: 'Purchase Entry', icon: 'truck', perm: 'purchase', kbd: 'F9', subtitle: 'Upload a purchase bill to auto-read items & GST, or enter manually' },
+        { id: 'inventory', label: 'Stock Entry', icon: 'package-plus', perm: 'inventory', kbd: 'Alt+K', subtitle: 'Add new items with barcode, HSN, GST & opening stock' },
+        { id: 'production', label: 'Production & Repacking', icon: 'boxes', perm: 'inventory', kbd: 'Alt+U', subtitle: 'Bulk-to-Pack Repacking, Weight-Based Loose Barcodes & QR Labels' },
+        { id: 'product_master', label: 'Product Master', icon: 'barcode', perm: 'inventory', kbd: 'Alt+I', subtitle: 'Edit tax/HSN, barcodes, and multi-tier quantity pricing for all products' },
+        { id: 'orders_quotes', label: 'Orders & Quotations', icon: 'file-text', perm: 'sales', kbd: 'Alt+O', subtitle: 'Create Quotations/Estimates, Sales Orders & Purchase Orders and convert to bills' },
+        { id: 'returns', label: 'Returns (Sales / Pur)', icon: 'rotate-ccw', perm: 'sales', kbd: 'Alt+F8', subtitle: 'Record Sales Returns (Credit Notes) & Purchase Returns (Debit Notes)' },
+        { id: 'daily_closing', label: 'Counter Management', icon: 'calculator', perm: 'counterMgmt', kbd: 'Alt+D', subtitle: 'Daily opening cash, evening denomination count, cash settlement & UPI closing report' },
+        { id: 'accounts', label: 'Payment & Receipt', icon: 'arrow-left-right', perm: 'accounts', kbd: 'F5/F6', subtitle: 'Cash, UPI, Cheque & Bank payments/receipts with Supplier & Customer views' },
+        { id: 'party_reports', label: 'Customer & Suppliers', icon: 'users', perm: 'partyDetails', kbd: 'Alt+C', subtitle: 'Complete customer & supplier balances, last bills, and 1-click Receipt / Payment shortcuts' },
+        { id: 'ledger_view', label: 'Ledger View', icon: 'book-open', perm: 'accounts', kbd: 'Alt+L', subtitle: 'Complete Customer & Supplier account statements with running balance' },
+        { id: 'item_details', label: 'Item Details', icon: 'search-code', perm: 'inventory', kbd: 'Alt+P', subtitle: 'Search any product to see supplier, landing cost, purchase & sales history' },
+        { id: 'expenses', label: 'Expenses', icon: 'receipt-text', perm: 'accounts', kbd: 'Alt+E', subtitle: 'Record Daily Expenses, Petty Cash & GST Bill Expenses (with ITC)' },
+        { id: 'reports', label: 'Business Reports', icon: 'bar-chart-3', perm: 'reports', kbd: 'Alt+R', subtitle: 'Sales, Purchase, Returns, GSTR-3B, HSN, Day Book & Cash Book' },
+        { id: 'gst_filings', label: 'GST Filings (GSTR)', icon: 'landmark', perm: 'gstReports', kbd: 'Alt+T', subtitle: 'Dedicated Indian GST compliance returns: GSTR-1, GSTR-2A / 2B (ITC) & GSTR-3B' },
+        { id: 'accounting_pro', label: 'Accounting & Tax', icon: 'scale', perm: 'accounts', kbd: 'Alt+A', subtitle: 'Chart of Accounts, Vouchers (F4-F7), Fixed Assets & Depreciation, P&L, Balance Sheet, TDS/TCS & Income Tax' },
+        { id: 'staff_hr', label: 'Staff Attendance & Payroll', icon: 'fingerprint', perm: 'staff_self', kbd: 'Alt+W', subtitle: 'Selfie + GPS Punch-In/Out, My Attendance Days & Monthly Salary Balance' },
         { id: 'users', label: 'Staff & Permissions', icon: 'shield-check', perm: 'users', subtitle: 'Create staff login IDs and assign module permissions' },
-        { id: 'settings', label: 'Business Settings', icon: 'settings', perm: 'users', subtitle: 'Manage your supermarket profile, GSTIN, backup & data' }
+        { id: 'settings', label: 'Business Settings', icon: 'settings', perm: 'users', kbd: 'Alt+,', subtitle: 'Manage your supermarket profile, GSTIN, backup & data' },
+        { id: 'shortcuts_guide', label: 'Shortcut Keys', icon: 'keyboard', perm: 'always', kbd: 'F1', isDividerTop: true, subtitle: 'Complete computer keyboard shortcuts guide for vouchers, instant search, ledger balances & navigation' }
       ];
 
       const SUPERADMIN_NAV_ITEMS = [
@@ -1701,6 +1710,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       function hasPerm(perm) {
         const u = getActiveUser();
         if (!u) return false;
+        if (perm === 'always') return true;
         if (u.isSuperAdmin || u.isOwner || u.role === 'Business Owner') return true;
         if (!u.active) return false;
         const p = u.permissions || {};
@@ -4796,7 +4806,9 @@ STRICT RULES:
         navEl.innerHTML = TENANT_NAV_ITEMS.map(item => {
           const allowed = hasPerm(item.perm), isActive = currentView === item.id;
           if (!allowed) return `<div class="px-3 py-2 rounded-lg text-xs text-slate-400 flex items-center justify-between cursor-not-allowed select-none"><span class="flex items-center gap-2.5"><i data-lucide="${item.icon}" class="w-4 h-4 opacity-50"></i><span>${item.label}</span></span><i data-lucide="lock" class="w-3.5 h-3.5 opacity-60"></i></div>`;
-          return `<button data-nav="${item.id}" class="nav-item w-full px-3 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-100 flex items-center gap-2.5 transition text-left ${isActive ? 'active' : ''}"><i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i><span class="truncate">${item.label}</span></button>`;
+          const kbdBadge = item.kbd ? `<kbd class="hidden lg:inline-flex ml-auto text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200/80 shrink-0">${item.kbd}</kbd>` : '';
+          const divWrap = item.isDividerTop ? '<div class="my-2 border-t border-slate-200"></div>' : '';
+          return `${divWrap}<button data-nav="${item.id}" class="nav-item w-full px-3 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-100 flex items-center gap-2.5 transition text-left ${isActive ? 'active' : ''}"><i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i><span class="truncate">${item.label}</span>${kbdBadge}</button>`;
         }).join('');
         navEl.querySelectorAll('button[data-nav]').forEach(btn => btn.addEventListener('click', () => { currentView = btn.dataset.nav; closeMobileSidebar(); renderRoot(); }));
 
@@ -4805,6 +4817,11 @@ STRICT RULES:
         const backHomeBtn = document.getElementById('back-home-btn');
         if (currentView !== 'dashboard' && hasPerm('dashboard') && !biz.needsSetup) { backHomeBtn.classList.remove('hidden'); backHomeBtn.classList.add('inline-flex'); }
         else { backHomeBtn.classList.add('hidden'); backHomeBtn.classList.remove('inline-flex'); }
+        const fwdNavBtn = document.getElementById('forward-nav-btn');
+        if (fwdNavBtn) {
+          if (typeof __navForward !== 'undefined' && __navForward.length > 0 && !biz.needsSetup) { fwdNavBtn.classList.remove('hidden'); fwdNavBtn.classList.add('inline-flex'); }
+          else { fwdNavBtn.classList.add('hidden'); fwdNavBtn.classList.remove('inline-flex'); }
+        }
 
         const quickBtn = document.getElementById('quick-new-sale-btn');
         if (hasPerm('sales') && !biz.needsSetup) { quickBtn.classList.remove('hidden'); quickBtn.classList.add('inline-flex'); }
@@ -4871,6 +4888,7 @@ STRICT RULES:
         else if (currentView === 'reports') renderReports(container, biz);
         else if (currentView === 'users') renderUsers(container, biz);
         else if (currentView === 'settings') renderSettings(container, biz);
+        else if (currentView === 'shortcuts_guide') renderShortcutsGuide(container, biz);
         else container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-md mx-auto mt-10"><h2 class="text-lg font-bold">Access Restricted</h2><p class="text-sm text-slate-500 mt-1">Ask your business owner to enable permissions.</p></div>`;
       }
 
@@ -13941,12 +13959,14 @@ STRICT RULES:
       document.getElementById('modal-close-btn').addEventListener('click', closeModal);
       document.getElementById('modal-root').addEventListener('click', e => { if (e.target === document.getElementById('modal-root')) closeModal(); });
       let __navHistory = [];
+      let __navForward = [];
       let __isPopNav = false;
       function pushAppHistory(viewId) {
         if (__isPopNav) return;
         if (!__navHistory.length || __navHistory[__navHistory.length - 1] !== viewId) {
           __navHistory.push(viewId);
-          if (__navHistory.length > 30) __navHistory.shift();
+          __navForward = [];
+          if (__navHistory.length > 40) __navHistory.shift();
           try { window.history.pushState({ fbView: viewId }, ''); localStorage.setItem(LAST_VIEW_KEY, viewId); } catch (e) {}
         }
       }
@@ -13956,7 +13976,8 @@ STRICT RULES:
         const sidebarEl = document.getElementById('sidebar');
         if (sidebarEl && !sidebarEl.classList.contains('-translate-x-full') && window.innerWidth < 1024) { closeMobileSidebar(); return; }
         if (__navHistory.length > 1) {
-          __navHistory.pop();
+          const cur = __navHistory.pop();
+          if (cur) __navForward.push(cur);
           const prev = __navHistory[__navHistory.length - 1];
           __isPopNav = true;
           currentView = prev;
@@ -13967,11 +13988,531 @@ STRICT RULES:
           renderRoot();
         }
       }
+      function goForwardInApp() {
+        if (!__navForward.length) { showToast('No forward page in history', 'info'); return; }
+        const nextView = __navForward.pop();
+        __navHistory.push(nextView);
+        __isPopNav = true;
+        currentView = nextView;
+        renderRoot();
+        __isPopNav = false;
+      }
       window.addEventListener('popstate', () => {
         if (!platform.session) return;
         goBackInApp();
       });
       document.getElementById('back-home-btn').addEventListener('click', () => { goBackInApp(); });
+      const fwdBtnEl = document.getElementById('forward-nav-btn');
+      if (fwdBtnEl) fwdBtnEl.addEventListener('click', () => { goForwardInApp(); });
+      const dqJumpBtn = document.getElementById('desktop-quick-jump-btn');
+      if (dqJumpBtn) dqJumpBtn.addEventListener('click', () => { openQuickSpotlight('all'); });
+
+      // ================= ADVANCED KEYBOARD SHORTCUTS ENGINE & INSTANT BALANCE SPOTLIGHT =================
+      const SHORTCUT_CATEGORIES = [
+        {
+          id: 'vouchers',
+          title: 'Vouchers & Billing',
+          badge: 'Accounting & POS',
+          color: 'emerald',
+          items: [
+            { id: 'v_contra', keys: 'F4', title: 'Contra Voucher', desc: 'Cash ↔ Bank deposit, withdrawal or bank-to-bank transfer' },
+            { id: 'v_payment', keys: 'F5', title: 'Payment Voucher', desc: 'Supplier payment, expense or bank/cash payout' },
+            { id: 'v_receipt', keys: 'F6', title: 'Receipt Voucher', desc: 'Customer receipt, cash/UPI collection or income' },
+            { id: 'v_journal', keys: 'F7', title: 'Journal Voucher', desc: 'Adjustment, depreciation, opening or non-cash entry' },
+            { id: 'v_sales', keys: 'F8', title: 'Sales Bill / POS', desc: 'Open fast GST billing & barcode POS screen' },
+            { id: 'v_purchase', keys: 'F9', title: 'Purchase Entry', desc: 'Upload PDF/Photo purchase bill or enter manually' },
+            { id: 'v_sales_ret', keys: 'Alt + F8', title: 'Sales Return (Credit Note)', desc: 'Return sold items against a sales invoice' },
+            { id: 'v_pur_ret', keys: 'Alt + F9', title: 'Purchase Return (Debit Note)', desc: 'Return items to supplier against a purchase bill' },
+            { id: 'v_quote', keys: 'Alt + Q', title: 'Quotations / Estimates', desc: 'Create customer quotation and convert to bill' },
+            { id: 'v_orders', keys: 'Alt + O', title: 'Sales & Purchase Orders', desc: 'Manage pending Sales Orders & Purchase Orders' }
+          ]
+        },
+        {
+          id: 'search',
+          title: 'Instant Search & Live Balance Check',
+          badge: 'Fastest Lookup',
+          color: 'blue',
+          items: [
+            { id: 's_all', keys: 'Ctrl + K', altKeys: 'Alt + G', title: 'Universal Quick Jump', desc: 'Search anything — Customers, Suppliers, Ledgers, Products or Screens' },
+            { id: 's_customer', keys: 'Alt + C', title: 'Quick Customer Search & Balance', desc: 'Type customer name to see live receivable balance & press Enter for Ledger' },
+            { id: 's_supplier', keys: 'Alt + S', title: 'Quick Supplier Search & Balance', desc: 'Type supplier name to see live payable balance & press Enter for Ledger' },
+            { id: 's_ledger', keys: 'Alt + L', title: 'Quick All-Ledger & Balance Finder', desc: 'Search Customers, Suppliers, Banks, Cash, Staff & Account Heads with live balance' },
+            { id: 's_product', keys: 'Alt + P', title: 'Quick Product Stock & Price Check', desc: 'Check live stock, MRP, Selling Price (ESP) & barcode of any item' }
+          ]
+        },
+        {
+          id: 'nav',
+          title: 'Navigation — Back, Forward & Menu',
+          badge: 'Hands-Free Flow',
+          color: 'indigo',
+          items: [
+            { id: 'n_esc', keys: 'Esc', title: 'Close Popup / Go Back', desc: 'Closes active modal first; if none open, goes back to previous screen' },
+            { id: 'n_back', keys: 'Alt + ←', title: 'Go Back', desc: 'Step backward through your visited screens' },
+            { id: 'n_fwd', keys: 'Alt + →', title: 'Go Forward', desc: 'Step forward to the next screen in history' },
+            { id: 'n_home', keys: 'Alt + H', title: 'Home (Quick Entry)', desc: 'Return directly to Home Dashboard' },
+            { id: 'n_menu', keys: 'Alt + M', title: 'Toggle Sidebar Menu', desc: 'Open or close the left navigation menu' },
+            { id: 'n_focus', keys: 'Alt + F', title: 'Focus Search Box', desc: 'Jump cursor straight into the search box on the current page' }
+          ]
+        },
+        {
+          id: 'modules',
+          title: 'Modules, Inventory & Reports',
+          badge: '1-Key Jump',
+          color: 'violet',
+          items: [
+            { id: 'm_pm', keys: 'Alt + I', title: 'Product Master & Barcodes', desc: 'Manage prices, slabs, GST/HSN, RSP & print Barcode/QR labels' },
+            { id: 'm_prod', keys: 'Alt + U', title: 'Production & Repacking', desc: 'Bulk-to-pack repacking & weight-based loose barcodes' },
+            { id: 'm_stock', keys: 'Alt + K', title: 'Stock Entry', desc: 'Add new items or update opening stock' },
+            { id: 'm_exp', keys: 'Alt + E', title: 'Expenses', desc: 'Record daily cash, petty cash & GST bill expenses' },
+            { id: 'm_counter', keys: 'Alt + D', title: 'Counter Management', desc: 'Daily opening cash, denomination count & closing report' },
+            { id: 'm_reports', keys: 'Alt + R', title: 'Business Reports', desc: 'Sales, Purchase, Day Book, Cash Book & analytics' },
+            { id: 'm_gst', keys: 'Alt + T', title: 'GST Filings Center', desc: 'GSTR-1, GSTR-2B, GSTR-3B, E-Way Bill JSON & HSN Finder' },
+            { id: 'm_acct', keys: 'Alt + A', title: 'Accounting & Tax', desc: 'Chart of Accounts, Vouchers, Fixed Assets, TDS & Audit' },
+            { id: 'm_stmts', keys: 'Alt + B', title: 'P&L, Trial Balance & Balance Sheet', desc: 'Jump straight to Financial Statements' },
+            { id: 'm_staff', keys: 'Alt + W', title: 'Staff Attendance & Payroll', desc: 'Punch In/Out, attendance days & staff salary balance' },
+            { id: 'm_settings', keys: 'Alt + ,', title: 'Business Settings', desc: 'Store details, default barcode/receipt settings & JSON backup' }
+          ]
+        },
+        {
+          id: 'actions',
+          title: 'In-Screen Power Actions',
+          badge: 'Fast Entry',
+          color: 'amber',
+          items: [
+            { id: 'a_save', keys: 'Ctrl + S', altKeys: 'F2', title: 'Save / Confirm Active Entry', desc: 'Triggers Save / Confirm on active POS bill, Purchase, Voucher or open modal' },
+            { id: 'a_print', keys: 'Ctrl + P', title: 'Print Active View / Bill', desc: 'Opens print dialog for the current invoice, receipt or report' },
+            { id: 'a_guide', keys: 'F1', altKeys: 'Shift + ?', title: 'Open Shortcut Keys Guide', desc: 'Shows this complete interactive keyboard shortcuts reference' }
+          ]
+        }
+      ];
+
+      function runAppShortcut(actionId) {
+        const biz = getActiveBusiness();
+        if (!biz) return;
+        const goView = (viewId, perm, beforeFn) => {
+          if (perm && !hasPerm(perm)) { showToast('Permission required for this section', 'error'); return; }
+          closeModal();
+          if (beforeFn) beforeFn();
+          currentView = viewId;
+          renderRoot();
+        };
+        switch (actionId) {
+          case 'v_contra': goView('accounting_pro', 'accounts', () => { accProState.tab = 'vouchers'; accProState.vType = 'Contra'; }); showToast('F4 — Contra Voucher'); break;
+          case 'v_payment': goView('accounting_pro', 'accounts', () => { accProState.tab = 'vouchers'; accProState.vType = 'Payment'; }); showToast('F5 — Payment Voucher'); break;
+          case 'v_receipt': goView('accounting_pro', 'accounts', () => { accProState.tab = 'vouchers'; accProState.vType = 'Receipt'; }); showToast('F6 — Receipt Voucher'); break;
+          case 'v_journal': goView('accounting_pro', 'accounts', () => { accProState.tab = 'vouchers'; accProState.vType = 'Journal'; }); showToast('F7 — Journal Voucher'); break;
+          case 'v_sales': goView('sales', 'sales', () => { posForm.subTab = 'pos'; }); break;
+          case 'v_purchase': goView('purchase', 'purchase', () => { purchaseForm.subTab = 'new'; }); break;
+          case 'v_sales_ret': goView('returns', 'sales', () => { retState.tab = 'sales_ret'; }); break;
+          case 'v_pur_ret': goView('returns', 'sales', () => { retState.tab = 'pur_ret'; }); break;
+          case 'v_quote': goView('orders_quotes', 'sales', () => { oqState.tab = 'quote'; }); break;
+          case 'v_orders': goView('orders_quotes', 'sales', () => { oqState.tab = 'so'; }); break;
+          case 's_all': openQuickSpotlight('all'); break;
+          case 's_customer': openQuickSpotlight('customer'); break;
+          case 's_supplier': openQuickSpotlight('supplier'); break;
+          case 's_ledger': openQuickSpotlight('ledger'); break;
+          case 's_product': openQuickSpotlight('product'); break;
+          case 'n_esc': goBackInApp(); break;
+          case 'n_back': goBackInApp(); break;
+          case 'n_fwd': goForwardInApp(); break;
+          case 'n_home': goView('dashboard', 'dashboard'); break;
+          case 'n_menu': {
+            const sb = document.getElementById('sidebar');
+            if (sb && window.innerWidth < 1024) {
+              if (sb.classList.contains('-translate-x-full')) openMobileSidebar(); else closeMobileSidebar();
+            } else if (sb) {
+              sb.classList.toggle('lg:hidden');
+            }
+            break;
+          }
+          case 'n_focus': {
+            const inp = document.querySelector('#modal-root:not(.hidden) input[type="text"], #modal-root:not(.hidden) input[type="search"], #app-content input[type="search"], #app-content input[placeholder*="Search" i], #app-content input[placeholder*="Barcode" i], #app-content input[id*="search" i]');
+            if (inp) { inp.focus(); inp.select(); } else { openQuickSpotlight('all'); }
+            break;
+          }
+          case 'm_pm': goView('product_master', 'inventory'); break;
+          case 'm_prod': goView('production', 'inventory'); break;
+          case 'm_stock': goView('inventory', 'inventory'); break;
+          case 'm_exp': goView('expenses', 'accounts'); break;
+          case 'm_counter': goView('daily_closing', 'counterMgmt'); break;
+          case 'm_reports': goView('reports', 'reports'); break;
+          case 'm_gst': goView('gst_filings', 'gstReports'); break;
+          case 'm_acct': goView('accounting_pro', 'accounts'); break;
+          case 'm_stmts': goView('accounting_pro', 'accounts', () => { accProState.tab = 'statements'; }); break;
+          case 'm_staff': goView('staff_hr', 'staff_self'); break;
+          case 'm_settings': goView('settings', 'users'); break;
+          case 'a_save': {
+            const modalOpen = !document.getElementById('modal-root').classList.contains('hidden');
+            const scope = modalOpen ? document.getElementById('modal-body') : document.getElementById('app-content');
+            const saveBtn = scope && (
+              scope.querySelector('#pos-complete-btn, #pur-save-btn, #ap-save-voucher-btn, #save-inv-btn, #oq-save-btn, #ret-save-btn, button[type="submit"]')
+            );
+            if (saveBtn && !saveBtn.disabled) { saveBtn.click(); }
+            else { showToast('No active Save button on this screen', 'info'); }
+            break;
+          }
+          case 'a_print': {
+            const printBtn = document.querySelector('#modal-root:not(.hidden) [id*="print" i], #app-content [id*="print" i]');
+            if (printBtn) printBtn.click();
+            else window.print();
+            break;
+          }
+          case 'a_guide': goView('shortcuts_guide', 'always'); break;
+        }
+      }
+
+      function openQuickSpotlight(initialMode = 'all') {
+        const biz = getActiveBusiness();
+        if (!biz) return;
+        ensureAccountingProData(biz);
+        const { suppliers, customers } = getPartyLedgers(biz);
+
+        // Build unified quick-search index
+        const acctNames = new Set();
+        const acctItems = [];
+        [...(biz.coaAccounts || []), ...(biz.accountHeads || [])].forEach(a => {
+          if (!a || !a.name) return;
+          const k = a.name.trim().toLowerCase();
+          if (acctNames.has(k)) return;
+          acctNames.add(k);
+          let dr = a.drCr === 'Cr' ? 0 : (Number(a.opening) || 0);
+          let cr = a.drCr === 'Cr' ? (Number(a.opening) || 0) : 0;
+          (biz.vouchers || []).forEach(v => {
+            if ((v.debitAccount || '').trim().toLowerCase() === k) dr += Number(v.amount) || 0;
+            if ((v.creditAccount || '').trim().toLowerCase() === k) cr += Number(v.amount) || 0;
+          });
+          (biz.ledger || []).forEach(l => {
+            const amt = Number(l.amount) || 0;
+            const isIn = l.type === 'Receipt' || l.type === 'Income';
+            if ((l.account || '').trim().toLowerCase() === k) { if (isIn) dr += amt; else cr += amt; }
+          });
+          const isCr = /Liabilit|Capital|Income|Sales|Loan|Creditor|Duties|Provision|OD/i.test(a.group || '');
+          const bal = isCr ? (cr - dr) : (dr - cr);
+          acctItems.push({
+            kind: 'ledger',
+            subLabel: a.group || 'Account Head',
+            name: a.name,
+            balText: `${fmtINR(Math.abs(bal))} ${bal >= 0 ? (isCr ? 'Cr' : 'Dr') : (isCr ? 'Dr' : 'Cr')}`,
+            balClass: bal >= 0 ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-amber-50 text-amber-700 border-amber-200',
+            onSelect: () => {
+              closeModal();
+              ledgerViewState.partyType = 'heads';
+              ledgerViewState.selectedName = a.name;
+              ledgerViewState.search = '';
+              currentView = 'ledger_view';
+              renderRoot();
+            }
+          });
+        });
+
+        const custItems = customers.map(c => ({
+          kind: 'customer',
+          subLabel: `Customer${c.phone ? ' • ' + c.phone : ''}`,
+          name: c.name,
+          balText: c.balance > 0 ? `${fmtINR(c.balance)} Due` : (c.balance < 0 ? `${fmtINR(Math.abs(c.balance))} Adv` : 'Settled ₹0'),
+          balClass: c.balance > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200',
+          onSelect: () => {
+            closeModal();
+            ledgerViewState.partyType = 'customer';
+            ledgerViewState.selectedName = c.name;
+            ledgerViewState.search = '';
+            currentView = 'ledger_view';
+            renderRoot();
+          }
+        }));
+
+        const supItems = suppliers.map(s => ({
+          kind: 'supplier',
+          subLabel: `Supplier${s.phone ? ' • ' + s.phone : ''}`,
+          name: s.name,
+          balText: s.balance > 0 ? `${fmtINR(s.balance)} Payable` : (s.balance < 0 ? `${fmtINR(Math.abs(s.balance))} Adv` : 'Settled ₹0'),
+          balClass: s.balance > 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-600 border-slate-200',
+          onSelect: () => {
+            closeModal();
+            ledgerViewState.partyType = 'supplier';
+            ledgerViewState.selectedName = s.name;
+            ledgerViewState.search = '';
+            currentView = 'ledger_view';
+            renderRoot();
+          }
+        }));
+
+        const prodItems = (biz.products || []).map(p => ({
+          kind: 'product',
+          subLabel: `Code: ${p.barcode || p.sku || '-'} • HSN: ${p.hsn || '-'} • GST ${p.gstRate || 0}%`,
+          name: p.name,
+          balText: `Stock: ${p.stock || 0} • ESP ${fmtINR(p.price || 0)}`,
+          balClass: (Number(p.stock) || 0) <= (Number(p.minStock) || 5) ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200',
+          onSelect: () => {
+            closeModal();
+            itemDetailsSearch = p.name;
+            currentView = 'item_details';
+            renderRoot();
+          }
+        }));
+
+        const screenItems = [];
+        SHORTCUT_CATEGORIES.forEach(cat => {
+          if (cat.id === 'search') return;
+          cat.items.forEach(it => {
+            screenItems.push({
+              kind: 'screen',
+              subLabel: `${cat.title} — ${it.desc}`,
+              name: it.title,
+              balText: it.keys,
+              balClass: 'bg-slate-100 text-slate-700 border-slate-300 font-mono',
+              onSelect: () => { closeModal(); runAppShortcut(it.id); }
+            });
+          });
+        });
+
+        let activeMode = initialMode || 'all';
+        let activeIdx = 0;
+        let currentFiltered = [];
+
+        const modeMeta = {
+          all:      { title: '⚡ Quick Jump (Ctrl+K)', placeholder: 'Type customer, supplier, ledger, product, or voucher name...' },
+          customer: { title: '👤 Quick Customer Search & Balance (Alt+C)', placeholder: 'Type customer name or phone to view live balance...' },
+          supplier: { title: '🚚 Quick Supplier Search & Balance (Alt+S)', placeholder: 'Type supplier name or phone to view payable balance...' },
+          ledger:   { title: '📒 Quick Ledger & Balance Lookup (Alt+L)', placeholder: 'Type any customer, supplier, bank, cash, staff or account head...' },
+          product:  { title: '📦 Quick Product Stock & Price Check (Alt+P)', placeholder: 'Type product name, barcode, or HSN code...' }
+        };
+
+        openModal((modeMeta[activeMode] || modeMeta.all).title, `
+          <div class="space-y-3">
+            <div class="flex flex-wrap gap-1.5" id="qs-mode-tabs">
+              <button type="button" data-qs-mode="all" class="px-2.5 py-1 rounded-lg text-xs font-bold border">All</button>
+              <button type="button" data-qs-mode="customer" class="px-2.5 py-1 rounded-lg text-xs font-bold border">Customers (${custItems.length})</button>
+              <button type="button" data-qs-mode="supplier" class="px-2.5 py-1 rounded-lg text-xs font-bold border">Suppliers (${supItems.length})</button>
+              <button type="button" data-qs-mode="ledger" class="px-2.5 py-1 rounded-lg text-xs font-bold border">All Ledgers (${custItems.length + supItems.length + acctItems.length})</button>
+              <button type="button" data-qs-mode="product" class="px-2.5 py-1 rounded-lg text-xs font-bold border">Products (${prodItems.length})</button>
+            </div>
+            <div class="relative">
+              <input id="qs-input" type="text" autocomplete="off" placeholder="${(modeMeta[activeMode] || modeMeta.all).placeholder}" class="w-full px-4 py-3 text-sm font-medium border-2 border-emerald-500 rounded-xl focus:outline-none shadow-sm" />
+            </div>
+            <div id="qs-results" class="max-h-[360px] overflow-y-auto scrollbar-thin divide-y divide-slate-100 border border-slate-200 rounded-xl bg-white"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
+              <span>Use <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border font-mono">↑</kbd> <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border font-mono">↓</kbd> to move • <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border font-mono">Enter</kbd> to open Ledger / Screen • <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border font-mono">Esc</kbd> to close</span>
+              <button type="button" id="qs-open-guide-btn" class="text-emerald-700 font-bold hover:underline">All Shortcut Keys (F1) →</button>
+            </div>
+          </div>
+        `, 'max-w-2xl');
+
+        const inp = document.getElementById('qs-input');
+        const resEl = document.getElementById('qs-results');
+        const tabsEl = document.getElementById('qs-mode-tabs');
+        const modalTitleEl = document.getElementById('modal-title');
+
+        const getPool = () => {
+          if (activeMode === 'customer') return custItems;
+          if (activeMode === 'supplier') return supItems;
+          if (activeMode === 'ledger') return [...custItems, ...supItems, ...acctItems];
+          if (activeMode === 'product') return prodItems;
+          return [...custItems, ...supItems, ...acctItems, ...prodItems, ...screenItems];
+        };
+
+        const renderList = () => {
+          tabsEl.querySelectorAll('button[data-qs-mode]').forEach(b => {
+            const on = b.dataset.qsMode === activeMode;
+            b.className = `px-2.5 py-1 rounded-lg text-xs font-bold border transition ${on ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`;
+          });
+          if (modalTitleEl && modeMeta[activeMode]) modalTitleEl.textContent = modeMeta[activeMode].title;
+          if (inp && modeMeta[activeMode]) inp.placeholder = modeMeta[activeMode].placeholder;
+
+          const q = (inp.value || '').trim().toLowerCase();
+          const pool = getPool();
+          currentFiltered = pool.filter(it => !q || (it.name || '').toLowerCase().includes(q) || (it.subLabel || '').toLowerCase().includes(q) || (it.balText || '').toLowerCase().includes(q)).slice(0, 40);
+          if (activeIdx >= currentFiltered.length) activeIdx = Math.max(0, currentFiltered.length - 1);
+
+          if (!currentFiltered.length) {
+            resEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-500">No matching records found for "<strong>${escapeHtml(inp.value)}</strong>".</div>`;
+            return;
+          }
+          resEl.innerHTML = currentFiltered.map((it, idx) => `
+            <button type="button" data-qs-idx="${idx}" class="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition ${idx === activeIdx ? 'bg-emerald-50' : 'hover:bg-slate-50'}">
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(it.name)}</div>
+                <div class="text-[11px] text-slate-500 truncate">${escapeHtml(it.subLabel)}</div>
+              </div>
+              <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold border shrink-0 ${it.balClass}">${escapeHtml(it.balText)}</span>
+            </button>
+          `).join('');
+          resEl.querySelectorAll('button[data-qs-idx]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const item = currentFiltered[Number(btn.dataset.qsIdx)];
+              if (item && item.onSelect) item.onSelect();
+            });
+          });
+          const activeBtn = resEl.querySelector(`button[data-qs-idx="${activeIdx}"]`);
+          if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
+        };
+
+        tabsEl.querySelectorAll('button[data-qs-mode]').forEach(b => b.addEventListener('click', () => {
+          activeMode = b.dataset.qsMode;
+          activeIdx = 0;
+          renderList();
+          inp.focus();
+        }));
+        document.getElementById('qs-open-guide-btn').addEventListener('click', () => {
+          closeModal();
+          currentView = 'shortcuts_guide';
+          renderRoot();
+        });
+        inp.addEventListener('input', () => { activeIdx = 0; renderList(); });
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); if (currentFiltered.length) { activeIdx = (activeIdx + 1) % currentFiltered.length; renderList(); } }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); if (currentFiltered.length) { activeIdx = (activeIdx - 1 + currentFiltered.length) % currentFiltered.length; renderList(); } }
+          else if (e.key === 'Enter') { e.preventDefault(); const item = currentFiltered[activeIdx]; if (item && item.onSelect) item.onSelect(); }
+        });
+
+        renderList();
+        setTimeout(() => inp.focus(), 40);
+      }
+
+      function renderShortcutsGuide(el, biz) {
+        el.innerHTML = `
+          <div class="space-y-5 max-w-5xl mx-auto">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 class="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                  <i data-lucide="keyboard" class="w-5 h-5 text-emerald-600"></i>
+                  <span>Computer Keyboard Shortcuts Guide</span>
+                </h2>
+                <p class="text-xs text-slate-500 mt-1">Use these shortcuts on desktop/laptop for ultra-fast billing, vouchers, instant balance lookup &amp; navigation. Click any row below to launch it immediately.</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <input id="sg-search" type="search" placeholder="Filter shortcuts (e.g. Payment, Customer, F8)..." class="px-3.5 py-2 text-xs border border-slate-300 rounded-xl w-full sm:w-64" />
+                <button id="sg-try-spotlight" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm whitespace-nowrap">⚡ Quick Jump (Ctrl+K)</button>
+              </div>
+            </div>
+            <div id="sg-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+          </div>
+        `;
+        const gridEl = document.getElementById('sg-grid');
+        const searchEl = document.getElementById('sg-search');
+
+        const drawCards = (qStr = '') => {
+          const q = qStr.trim().toLowerCase();
+          const colorBadge = {
+            emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            blue: 'bg-blue-50 text-blue-700 border-blue-200',
+            indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+            violet: 'bg-violet-50 text-violet-700 border-violet-200',
+            amber: 'bg-amber-50 text-amber-800 border-amber-200'
+          };
+          const htmlCards = SHORTCUT_CATEGORIES.map(cat => {
+            const items = cat.items.filter(it => !q || it.title.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q) || it.keys.toLowerCase().includes(q) || (it.altKeys || '').toLowerCase().includes(q));
+            if (!items.length) return '';
+            return `
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-extrabold text-slate-900">${escapeHtml(cat.title)}</h3>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${colorBadge[cat.color] || colorBadge.emerald}">${escapeHtml(cat.badge)}</span>
+                </div>
+                <div class="divide-y divide-slate-100">
+                  ${items.map(it => `
+                    <button type="button" data-sg-run="${it.id}" class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-emerald-50/50 transition group">
+                      <div class="min-w-0">
+                        <div class="text-xs sm:text-sm font-bold text-slate-800 group-hover:text-emerald-700">${escapeHtml(it.title)}</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(it.desc)}</div>
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <kbd class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-300 text-[11px] font-mono font-bold text-slate-800 shadow-xs whitespace-nowrap">${escapeHtml(it.keys)}</kbd>
+                        ${it.altKeys ? `<kbd class="px-1.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-mono text-slate-600 whitespace-nowrap">${escapeHtml(it.altKeys)}</kbd>` : ''}
+                      </div>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          }).filter(Boolean).join('');
+
+          gridEl.innerHTML = htmlCards || `<div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">No shortcuts match "<strong>${escapeHtml(qStr)}</strong>".</div>`;
+          gridEl.querySelectorAll('button[data-sg-run]').forEach(btn => {
+            btn.addEventListener('click', () => runAppShortcut(btn.dataset.sgRun));
+          });
+        };
+
+        drawCards('');
+        searchEl.addEventListener('input', () => drawCards(searchEl.value));
+        document.getElementById('sg-try-spotlight').addEventListener('click', () => openQuickSpotlight('all'));
+        refreshIcons();
+      }
+
+      // Global Keyboard Shortcut Listener (Desktop Power-User Mode)
+      document.addEventListener('keydown', (e) => {
+        if (!platform.session || !getActiveBusiness()) return;
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+        const key = (e.key || '').toLowerCase();
+        const ctrl = e.ctrlKey || e.metaKey;
+        const alt = e.altKey;
+
+        // 1. Escape: close modal or go back (works everywhere)
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          runAppShortcut('n_esc');
+          return;
+        }
+        // 2. Ctrl+K: Universal Quick Jump
+        if (ctrl && !alt && key === 'k') { e.preventDefault(); runAppShortcut('s_all'); return; }
+        // 3. Ctrl+S: Save / Confirm active form
+        if (ctrl && !alt && key === 's') { e.preventDefault(); runAppShortcut('a_save'); return; }
+        // 4. Ctrl+P: Print active bill / view
+        if (ctrl && !alt && key === 'p') { e.preventDefault(); runAppShortcut('a_print'); return; }
+
+        // 5. Function Keys (F1, F2, F4–F9, Alt+F8, Alt+F9)
+        if (!ctrl && e.key === 'F1') { e.preventDefault(); runAppShortcut('a_guide'); return; }
+        if (!ctrl && !alt && e.key === 'F2') { e.preventDefault(); runAppShortcut('a_save'); return; }
+        if (!ctrl && !alt && e.key === 'F4') { e.preventDefault(); runAppShortcut('v_contra'); return; }
+        if (!ctrl && !alt && e.key === 'F5') { e.preventDefault(); runAppShortcut('v_payment'); return; }
+        if (!ctrl && !alt && e.key === 'F6') { e.preventDefault(); runAppShortcut('v_receipt'); return; }
+        if (!ctrl && !alt && e.key === 'F7') { e.preventDefault(); runAppShortcut('v_journal'); return; }
+        if (!ctrl && !alt && e.key === 'F8') { e.preventDefault(); runAppShortcut('v_sales'); return; }
+        if (!ctrl && !alt && e.key === 'F9') { e.preventDefault(); runAppShortcut('v_purchase'); return; }
+        if (!ctrl && alt && e.key === 'F8') { e.preventDefault(); runAppShortcut('v_sales_ret'); return; }
+        if (!ctrl && alt && e.key === 'F9') { e.preventDefault(); runAppShortcut('v_pur_ret'); return; }
+
+        // 6. Alt + Navigation / Search / Module Keys
+        if (alt && !ctrl) {
+          if (e.key === 'ArrowLeft')  { e.preventDefault(); runAppShortcut('n_back'); return; }
+          if (e.key === 'ArrowRight') { e.preventDefault(); runAppShortcut('n_fwd'); return; }
+          const altMap = {
+            'g': 's_all',
+            'c': 's_customer',
+            's': 's_supplier',
+            'l': 's_ledger',
+            'p': 's_product',
+            'h': 'n_home',
+            'm': 'n_menu',
+            'f': 'n_focus',
+            'q': 'v_quote',
+            'o': 'v_orders',
+            'i': 'm_pm',
+            'u': 'm_prod',
+            'k': 'm_stock',
+            'e': 'm_exp',
+            'd': 'm_counter',
+            'r': 'm_reports',
+            't': 'm_gst',
+            'a': 'm_acct',
+            'b': 'm_stmts',
+            'w': 'm_staff',
+            ',': 'm_settings'
+          };
+          if (altMap[key]) {
+            e.preventDefault();
+            runAppShortcut(altMap[key]);
+            return;
+          }
+        }
+
+        // 7. Shift + ? when not typing: Open Shortcuts Guide
+        if (!isTyping && !ctrl && !alt && e.key === '?') {
+          e.preventDefault();
+          runAppShortcut('a_guide');
+        }
+      });
       const headerLogoutEl = document.getElementById('header-logout-btn');
       if (headerLogoutEl) headerLogoutEl.addEventListener('click', () => {
         const lb = document.getElementById('logout-btn');
