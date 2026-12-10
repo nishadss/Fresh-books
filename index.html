@@ -311,6 +311,7 @@
             <kbd class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-slate-300 text-slate-500">Ctrl+K</kbd>
           </button>
           <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Switch App Language (English / Malayalam)">EN | മല</button>
+          <button id="header-reminders-btn" type="button" class="relative inline-flex items-center justify-center p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-amber-50 border border-slate-200 text-slate-700 shrink-0" title="Notes &amp; Reminders"><i data-lucide="bell" class="w-4 h-4"></i><span id="header-rem-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center">0</span></button>
           <button id="theme-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Theme: Light / Dark / System &amp; Colors">🎨 <span class="hidden sm:inline">Theme</span></button>
           <!-- Cloud Sync Pill (safely spaced away from Back button) -->
           <button id="header-sync-btn" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-full border transition bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 shrink-0" title="Click for Cloud Sync controls">
@@ -912,6 +913,7 @@ create policy "Allow public access to erp_store"
         { id: 'staff_hr', label: 'Staff Attendance & Payroll', icon: 'fingerprint', perm: 'staff_self', kbd: 'Alt+W', subtitle: 'Selfie + GPS Punch-In/Out, My Attendance Days & Monthly Salary Balance' },
         { id: 'users', label: 'Staff & Permissions', icon: 'shield-check', perm: 'users', subtitle: 'Create staff login IDs and assign module permissions' },
         { id: 'settings', label: 'Business Settings', icon: 'settings', perm: 'users', kbd: 'Alt+,', subtitle: 'Manage your supermarket profile, GSTIN, backup & data' },
+        { id: 'reminders', label: 'Notes & Reminders', icon: 'bell-ring', perm: 'always', subtitle: 'Payment reminders with Date/Time alarm notifications, Call-backs & Quick Purchase To-Do Notes' },
         { id: 'shortcuts_guide', label: 'Shortcut Keys', icon: 'keyboard', perm: 'always', kbd: 'F1', isDividerTop: true, subtitle: 'Complete computer keyboard shortcuts guide for vouchers, instant search, ledger balances & navigation' }
       ];
 
@@ -1289,6 +1291,9 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         base.quotes = mergeArr('quotes', idKey);
         base.purchaseOrders = mergeArr('purchaseOrders', idKey);
         base.productionLogs = mergeArr('productionLogs', idKey);
+          base.damageEntries = mergeArr('damageEntries', idKey);
+          base.consumableEntries = mergeArr('consumableEntries', idKey);
+          base.reminders = mergeArr('reminders', idKey);
         base.products = mergeArr('products', x => x.id || (x.name || '').toLowerCase());
         base.users = mergeArr('users', x => x.id || (x.username || '').toLowerCase());
 
@@ -1680,7 +1685,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           'products', 'sales', 'purchases', 'ledger', 'expenses', 'parties', 'accountHeads',
           'salesReturns', 'purchaseReturns', 'coaAccounts', 'vouchers', 'fixedAssets',
           'tdsEntries', 'attendance', 'staffSalaries', 'salaryPayments', 'auditLogs',
-          'quotes', 'purchaseOrders', 'dailyClosings', 'salesEditHistory', 'stockAdjustments', 'productionLogs', 'users'
+          'quotes', 'purchaseOrders', 'dailyClosings', 'salesEditHistory', 'stockAdjustments', 'productionLogs', 'damageEntries', 'consumableEntries', 'reminders', 'users'
         ];
         arrFields.forEach(k => { if (!Array.isArray(b[k])) b[k] = []; });
         if (!b.settings || typeof b.settings !== 'object') b.settings = { storeName: b.name || 'Supermarket', gstin: '', phone: '', address: '', invoicePrefix: 'INV' };
@@ -3538,7 +3543,7 @@ STRICT RULES:
             `, 'max-w-md');
             document.getElementById('lc-close-btn').addEventListener('click', closeModal);
             document.getElementById('lc-enhance-btn').addEventListener('click', () => { closeModal(); openBillPhotoEditorModal(pages, el, biz, 'bw'); });
-            document.getElementById('lc-retake-btn').addEventListener('click', () => { closeModal(); openCameraScannerModal(el, biz); });
+            document.getElementById('lc-retake-btn').addEventListener('click', () => { closeModal(); const camBtn = document.getElementById('pur-camera-scan-btn'); if (camBtn) camBtn.click(); });
           }
         });
 
@@ -4887,6 +4892,7 @@ STRICT RULES:
         else if (currentView === 'reports') renderReports(container, biz);
         else if (currentView === 'users') renderUsers(container, biz);
         else if (currentView === 'settings') renderSettings(container, biz);
+        else if (currentView === 'reminders') renderRemindersView(container, biz);
         else if (currentView === 'shortcuts_guide') renderShortcutsGuide(container, biz);
         else container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-md mx-auto mt-10"><h2 class="text-lg font-bold">Access Restricted</h2><p class="text-sm text-slate-500 mt-1">Ask your business owner to enable permissions.</p></div>`;
       }
@@ -5038,42 +5044,111 @@ STRICT RULES:
         return { suppliers, customers };
       }
 
-      // ================= MULTI-TIER QUANTITY PRICE HELPER =================
+      // ================= MULTI-TIER QUANTITY PRICE & BATCH CLUBBING HELPERS =================
+      function clubProductBatches(prod, latestMrp, latestEsp, latestPr, latestLc, latestTiers) {
+        if (!prod) return;
+        const totalStock = Array.isArray(prod.batches) && prod.batches.length
+          ? Number(prod.batches.reduce((s, b) => s + (Number(b.stock) || 0), 0).toFixed(3))
+          : Number(prod.stock) || 0;
+        const mrpV = Number(latestMrp) > 0 ? Number(latestMrp) : (Number(prod.mrp) || Number(prod.saleRate) || 0);
+        const espV = Number(latestEsp) > 0 ? Number(latestEsp) : (Number(prod.saleRate) || mrpV);
+        const prV = Number(latestPr) > 0 ? Number(latestPr) : (Number(prod.purchaseRate) || 0);
+        const lcV = Number(latestLc) > 0 ? Number(latestLc) : (Number(prod.landingCost) || prV);
+        const tiersV = Array.isArray(latestTiers) && latestTiers.length ? latestTiers : (Array.isArray(prod.priceTiers) ? prod.priceTiers : []);
+        prod.batches = [{
+          id: 'b_club_' + Date.now(),
+          mrp: mrpV,
+          purchaseRate: prV,
+          landingCost: lcV,
+          saleRate: espV,
+          stock: totalStock,
+          priceTiers: tiersV.map(t => ({ ...t })),
+          updatedAt: todayISO(0)
+        }];
+        prod.stock = totalStock;
+        prod.mrp = mrpV;
+        prod.saleRate = espV;
+        prod.purchaseRate = prV;
+        prod.landingCost = lcV;
+        prod.priceTiers = tiersV.map(t => ({ ...t }));
+      }
+
+      function matchTierRate(tiers, qty, fallbackRate) {
+        if (!Array.isArray(tiers) || !tiers.length) return Number(fallbackRate) || 0;
+        const q = Number(qty) || 0;
+        const matching = tiers.filter(t => {
+          const minQ = Number(t.minQty) || 0;
+          const maxQ = Number(t.maxQty) || 0; // 0 = Unlimited (∞)
+          return Number(t.price) > 0 && q >= minQ && (maxQ === 0 || q <= maxQ);
+        }).sort((a, b) => (Number(b.minQty) || 0) - (Number(a.minQty) || 0));
+        return matching.length ? Number(matching[0].price) : (Number(fallbackRate) || 0);
+      }
+
       function getTierPrice(prod, qty) {
         if (!prod) return 0;
-        const q = Number(qty) || 0;
-        const tiers = Array.isArray(prod.priceTiers) ? prod.priceTiers : [];
-        for (const t of tiers) {
-          if (q >= Number(t.minQty) && q <= Number(t.maxQty) && Number(t.price) > 0) {
-            return Number(t.price);
-          }
-        }
-        return Number(prod.saleRate) || 0;
+        return matchTierRate(prod.priceTiers, qty, prod.saleRate);
       }
 
       function openMultiPriceModal(itemObj, onSave) {
-        let tiers = Array.isArray(itemObj.priceTiers) && itemObj.priceTiers.length
-          ? itemObj.priceTiers.map(t => ({ ...t }))
-          : [
-              { minQty: 0.001, maxQty: 1, price: itemObj.esp || itemObj.saleRate || 0 },
-              { minQty: 1.001, maxQty: 5, price: 0 },
-              { minQty: 5.001, maxQty: 10, price: 0 }
-            ];
+        const hasMultiBatches = Array.isArray(itemObj.batches) && itemObj.batches.length > 1;
+        let selectedBatchId = hasMultiBatches ? itemObj.batches[0].id : null;
+        let clubAllBatches = false;
+
+        const defaultTiersFor = (rate) => [
+          { minQty: 0.001, maxQty: 1, price: rate || 0 },
+          { minQty: 1.001, maxQty: 2, price: 0 },
+          { minQty: 2.001, maxQty: 0, price: 0 } // 0 = Unlimited (∞)
+        ];
+
+        const loadTiersForTarget = () => {
+          if (hasMultiBatches && !clubAllBatches && selectedBatchId) {
+            const b = itemObj.batches.find(x => x.id === selectedBatchId) || itemObj.batches[0];
+            return (Array.isArray(b.priceTiers) && b.priceTiers.length)
+              ? b.priceTiers.map(t => ({ ...t }))
+              : defaultTiersFor(b.saleRate || itemObj.saleRate || 0);
+          }
+          return (Array.isArray(itemObj.priceTiers) && itemObj.priceTiers.length)
+            ? itemObj.priceTiers.map(t => ({ ...t }))
+            : defaultTiersFor(itemObj.esp || itemObj.saleRate || 0);
+        };
+
+        let tiers = loadTiersForTarget();
 
         const renderBody = () => `
           <div class="space-y-4">
-            <p class="text-xs text-slate-600">Set custom quantity-based selling prices for <strong>${escapeHtml(itemObj.name || 'this item')}</strong>. During Sales billing, entering a quantity in any range automatically applies that tier price.</p>
+            <p class="text-xs text-slate-600">Set quantity-based selling prices for <strong>${escapeHtml(itemObj.name || 'this item')}</strong>. Set <strong>Max Qty = 0</strong> for <strong>Unlimited (∞)</strong> (e.g., <code>2.001</code> to <code>0</code> = 2+ onwards).</p>
+            ${hasMultiBatches ? `
+              <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="font-bold text-blue-900">Multiple MRP Batches (${itemObj.batches.length})</span>
+                  <label class="inline-flex items-center gap-1.5 font-bold text-emerald-800 cursor-pointer">
+                    <input type="checkbox" id="tier-club-chk" ${clubAllBatches ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                    <span>Club / Apply Same Slabs to ALL Batches</span>
+                  </label>
+                </div>
+                ${!clubAllBatches ? `
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    ${itemObj.batches.map((b, bi) => `
+                      <button type="button" data-tier-batch="${b.id}" class="p-2 rounded-lg border text-left transition ${selectedBatchId === b.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-blue-200 hover:bg-blue-50'}">
+                        <div class="font-bold">Batch ${bi + 1}: MRP ₹${b.mrp}</div>
+                        <div class="text-[10px] ${selectedBatchId === b.id ? 'text-blue-100' : 'text-slate-500'}">Stock: ${b.stock} • ESP ₹${b.saleRate} • ${(b.priceTiers || []).length} slabs</div>
+                      </button>
+                    `).join('')}
+                  </div>
+                ` : `<div class="text-[11px] text-emerald-800 font-semibold">Saving will apply these slabs uniformly to all ${itemObj.batches.length} MRP batches of this product.</div>`}
+              </div>
+            ` : ''}
             <div id="tier-rows-box" class="space-y-2">
               ${tiers.map((t, i) => `
                 <div class="grid grid-cols-12 gap-2 items-center">
                   <div class="col-span-3"><label class="text-[10px] text-slate-500 block">Min Qty</label><input data-ti="${i}" data-tf="minQty" type="number" step="0.001" value="${t.minQty}" class="w-full px-2 py-1.5 text-xs border rounded-lg" /></div>
-                  <div class="col-span-3"><label class="text-[10px] text-slate-500 block">Max Qty</label><input data-ti="${i}" data-tf="maxQty" type="number" step="0.001" value="${t.maxQty}" class="w-full px-2 py-1.5 text-xs border rounded-lg" /></div>
+                  <div class="col-span-3"><label class="text-[10px] text-slate-500 block">Max Qty ${Number(t.maxQty) === 0 ? '<span class="text-emerald-700 font-bold">(∞)</span>' : ''}</label><input data-ti="${i}" data-tf="maxQty" type="number" step="0.001" min="0" value="${t.maxQty}" placeholder="0 = ∞" class="w-full px-2 py-1.5 text-xs border rounded-lg" /></div>
                   <div class="col-span-4"><label class="text-[10px] text-emerald-700 font-semibold block">Sale Price (₹)</label><input data-ti="${i}" data-tf="price" type="number" step="0.01" value="${t.price}" class="w-full px-2 py-1.5 text-xs border border-emerald-300 rounded-lg font-bold text-emerald-800" /></div>
                   <div class="col-span-2 pt-4 text-right"><button type="button" data-tdel="${i}" class="text-rose-500 hover:text-rose-700 text-xs font-semibold">Remove</button></div>
                 </div>
               `).join('')}
             </div>
-            <div class="flex items-center justify-between pt-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
               <button type="button" id="add-tier-row-btn" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">+ Add Price Slab</button>
               <div class="flex gap-2">
                 <button type="button" id="cancel-tier-btn" class="px-4 py-2 rounded-lg border text-xs font-semibold">Cancel</button>
@@ -5091,17 +5166,45 @@ STRICT RULES:
           document.querySelectorAll('[data-tdel]').forEach(btn => btn.addEventListener('click', () => {
             tiers.splice(Number(btn.dataset.tdel), 1); mount();
           }));
+          const clubChk = document.getElementById('tier-club-chk');
+          if (clubChk) clubChk.addEventListener('change', () => {
+            clubAllBatches = clubChk.checked;
+            tiers = loadTiersForTarget();
+            mount();
+          });
+          document.querySelectorAll('[data-tier-batch]').forEach(btn => btn.addEventListener('click', () => {
+            selectedBatchId = btn.dataset.tierBatch;
+            tiers = loadTiersForTarget();
+            mount();
+          }));
           document.getElementById('add-tier-row-btn').addEventListener('click', () => {
             const lastMax = tiers.length ? Number(tiers[tiers.length - 1].maxQty) : 0;
-            tiers.push({ minQty: Number((lastMax + 0.001).toFixed(3)), maxQty: lastMax + 10, price: 0 });
+            const nextMin = lastMax > 0 ? Number((lastMax + 0.001).toFixed(3)) : 1;
+            tiers.push({ minQty: nextMin, maxQty: 0, price: 0 });
             mount();
           });
           document.getElementById('cancel-tier-btn').addEventListener('click', closeModal);
           document.getElementById('save-tier-btn').addEventListener('click', () => {
-            const valid = tiers.filter(t => t.maxQty > 0 && t.price > 0);
-            onSave(valid);
+            const valid = tiers.filter(t => Number(t.price) > 0 && (Number(t.maxQty) === 0 || Number(t.maxQty) >= Number(t.minQty)));
+            if (hasMultiBatches) {
+              if (clubAllBatches) {
+                itemObj.batches.forEach(b => { b.priceTiers = valid.map(t => ({ ...t })); });
+                onSave(valid);
+                showToast(`Applied ${valid.length} price slab(s) to all ${itemObj.batches.length} batches!`);
+              } else {
+                const targetB = itemObj.batches.find(x => x.id === selectedBatchId);
+                if (targetB) targetB.priceTiers = valid.map(t => ({ ...t }));
+                onSave(itemObj.batches[0].priceTiers || valid);
+                showToast(`Saved ${valid.length} price slab(s) for Batch MRP ₹${targetB ? targetB.mrp : ''}!`);
+              }
+            } else {
+              if (Array.isArray(itemObj.batches) && itemObj.batches.length === 1) {
+                itemObj.batches[0].priceTiers = valid.map(t => ({ ...t }));
+              }
+              onSave(valid);
+              showToast(`Saved ${valid.length} price slab(s)!`);
+            }
             closeModal();
-            showToast(`Saved ${valid.length} price slab(s)!`);
           });
         };
         mount();
@@ -5699,10 +5802,7 @@ STRICT RULES:
       function getBatchTierPrice(batch, prod, qty) {
         const tiers = (batch && Array.isArray(batch.priceTiers) && batch.priceTiers.length) ? batch.priceTiers : (prod && prod.priceTiers ? prod.priceTiers : []);
         const base = (batch && Number(batch.saleRate) > 0) ? Number(batch.saleRate) : (Number(prod && prod.saleRate) || 0);
-        if (!tiers.length) return base;
-        const q = Number(qty) || 1;
-        const matched = tiers.filter(t => q >= (Number(t.minQty) || 0)).sort((a, b) => (Number(b.minQty) || 0) - (Number(a.minQty) || 0))[0];
-        return matched && Number(matched.price) > 0 ? Number(matched.price) : base;
+        return matchTierRate(tiers, qty, base);
       }
 
       function openSelectBatchModal(prod, onChoose) {
@@ -5921,7 +6021,13 @@ STRICT RULES:
                   <div class="col-span-2 sm:col-span-1 lg:col-span-2">
                     <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Customer</label>
                     <input id="pos-cust-name" list="pos-cust-datalist" type="text" value="${escapeHtml(posForm.customerName)}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg font-medium" />
-                    <datalist id="pos-cust-datalist">${Array.from(new Set([...(biz.parties || []).filter(p => p.group === 'Sundry Debtor').map(p => p.name), ...(biz.sales || []).map(x => x.customerName).filter(Boolean)])).map(n => `<option value="${escapeHtml(n)}"></option>`).join('')}</datalist>
+                    <datalist id="pos-cust-datalist">${(() => {
+                      const hiddenSet = new Set((biz.parties || []).filter(p => p.hideFromSales).map(p => (p.name || '').trim().toLowerCase()));
+                      return Array.from(new Set([
+                        ...(biz.parties || []).filter(p => p.group === 'Sundry Debtor' && !p.hideFromSales).map(p => p.name),
+                        ...(biz.sales || []).map(x => x.customerName).filter(n => n && !hiddenSet.has(n.trim().toLowerCase()))
+                      ])).map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+                    })()}</datalist>
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Phone / GSTIN</label>
@@ -7548,7 +7654,7 @@ STRICT RULES:
                               <label class="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">ESP (Sale ₹)</label>
                               <div class="flex items-center gap-1">
                                 <input data-pur-idx="${idx}" data-field="esp" enterkeyhint="done" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-full min-w-0 px-2 py-2 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" />
-                                <button type="button" data-pur-tier="${idx}" class="px-2 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button>
+                                <button type="button" data-pur-tier="${idx}" class="px-2 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button><button type="button" data-pur-nobatch="${idx}" class="px-2 py-2 rounded-lg text-[10px] font-bold shrink-0 border ${l.noBatch ? 'bg-amber-100 border-amber-400 text-amber-900' : 'bg-slate-100 border-slate-300 text-slate-600'}" title="Batch vs No-Batch (Club to latest MRP)">${l.noBatch ? 'No Batch' : 'Batch'}</button>
                               </div>
                             </div>
                           </div>
@@ -7592,7 +7698,7 @@ STRICT RULES:
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="rate" type="number" step="0.01" value="${l.rate}" class="w-24 min-w-[88px] px-2 py-1.5 border border-slate-300 rounded-lg text-right font-semibold" /></td>
                               <td class="px-2 py-2"><select data-pur-idx="${idx}" data-field="gst" class="px-1 py-1 border border-slate-300 rounded bg-white">${[0, 5, 12, 18, 28, 40].map(g => `<option value="${g}" ${l.gst === g ? 'selected' : ''}>${g}%</option>`).join('')}</select></td>
                               <td class="px-2 py-2"><div data-pur-lc="${idx}" class="px-2 py-1 rounded bg-blue-50 border border-blue-200 text-right font-bold text-blue-800 text-xs">${fmtINR(l.qty > 0 ? (l.total / l.qty) : (l.rate * (1 + (l.gst || 0) / 100)))}</div><div data-pur-rsp="${idx}" class="${(Number(l.gst) === 40 || l.taxOnMrp === true) ? '' : 'hidden '}mt-1 px-1.5 py-0.5 rounded ${l.isRsp ? 'bg-purple-50 border border-purple-200 text-purple-900' : 'bg-amber-50 border border-amber-300 text-amber-900'} text-[10px] font-semibold leading-tight">${l.isRsp ? `RSP Tax: ${fmtINR(l.cgst + l.sgst + l.igst)}` : '⚠ Enter MRP'}</div></td>
-                              <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-24 min-w-[84px] px-2 py-1.5 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button></div></td>
+                              <td class="px-2 py-2"><div class="flex items-center gap-1"><input data-pur-idx="${idx}" data-field="esp" type="number" step="0.01" value="${l.esp != null ? l.esp : ''}" placeholder="ESP" class="w-24 min-w-[84px] px-2 py-1.5 border-2 border-emerald-300 bg-emerald-50/40 rounded-lg text-right font-bold text-emerald-800" /><button type="button" data-pur-tier="${idx}" class="px-1.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0" title="Add Multiple Quantity Prices">${(l.priceTiers && l.priceTiers.length) ? '+' + l.priceTiers.length : '+'}</button><button type="button" data-pur-nobatch="${idx}" class="px-1.5 py-1 rounded text-[10px] font-bold shrink-0 border ${l.noBatch ? 'bg-amber-100 border-amber-400 text-amber-900' : 'bg-slate-100 border-slate-200 text-slate-600'}" title="Toggle Batch vs No-Batch (Club to latest MRP)">${l.noBatch ? 'NoB' : 'Bat'}</button></div></td>
                               <td data-pur-total="${idx}" class="px-2 py-2 text-right font-bold">${fmtINR(l.total)}</td>
                               <td class="px-2 py-2"><button type="button" data-pur-del="${idx}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
                             </tr>
@@ -7955,6 +8061,14 @@ STRICT RULES:
               renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
             });
           }));
+          el.querySelectorAll('[data-pur-nobatch]').forEach(btn => btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.purNobatch);
+            if (purchaseCart[idx]) {
+              purchaseCart[idx].noBatch = !purchaseCart[idx].noBatch;
+              savePurchaseDraft();
+              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+            }
+          }));
           el.querySelectorAll('[data-pur-del]').forEach(btn => btn.addEventListener('click', () => {
             purchaseCart.splice(Number(btn.dataset.purDel), 1); renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
           }));
@@ -8085,29 +8199,45 @@ STRICT RULES:
                 let prod = biz.products.find(p => p.id === line.productId || p.name.toLowerCase() === line.name.trim().toLowerCase());
                 if (prod) {
                   const newMrp = Number(line.mrp) > 0 ? Number(line.mrp) : Math.max(prod.mrp || 0, finalEsp);
+                  const useNoBatch = (line.noBatch === true) || (line.noBatch !== false && prod.noBatch === true);
+                  if (typeof line.noBatch === 'boolean') prod.noBatch = line.noBatch;
                   const batches = ensureProductBatches(prod);
-                  const existingBatch = batches.find(b => Math.abs((Number(b.mrp) || 0) - newMrp) <= 0.01);
-                  if (existingBatch) {
-                    existingBatch.stock = Number(((Number(existingBatch.stock) || 0) + line.qty).toFixed(3));
-                    existingBatch.purchaseRate = line.rate;
-                    existingBatch.landingCost = landingCost;
-                    existingBatch.saleRate = finalEsp;
-                    if (Array.isArray(line.priceTiers) && line.priceTiers.length) existingBatch.priceTiers = line.priceTiers;
-                    existingBatch.updatedAt = record.date;
-                  } else {
-                    // Different MRP under same Item Code & Barcode -> create a separate MRP Batch with its own ESP & Slabs!
-                    batches.push({
-                      id: 'b_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+                  if (useNoBatch) {
+                    const prevTotal = batches.reduce((s, b) => s + (Number(b.stock) || 0), 0);
+                    prod.batches = [{
+                      id: 'b_club_' + Date.now() + '_' + Math.floor(Math.random() * 999),
                       mrp: newMrp,
                       purchaseRate: line.rate,
                       landingCost: landingCost,
                       saleRate: finalEsp,
-                      stock: Number(line.qty),
-                      priceTiers: Array.isArray(line.priceTiers) ? line.priceTiers : [],
+                      stock: Number((prevTotal + Number(line.qty)).toFixed(3)),
+                      priceTiers: (Array.isArray(line.priceTiers) && line.priceTiers.length) ? line.priceTiers : (prod.priceTiers || []),
                       updatedAt: record.date
-                    });
+                    }];
+                    prod.stock = prod.batches[0].stock;
+                  } else {
+                    const existingBatch = batches.find(b => Math.abs((Number(b.mrp) || 0) - newMrp) <= 0.01);
+                    if (existingBatch) {
+                      existingBatch.stock = Number(((Number(existingBatch.stock) || 0) + line.qty).toFixed(3));
+                      existingBatch.purchaseRate = line.rate;
+                      existingBatch.landingCost = landingCost;
+                      existingBatch.saleRate = finalEsp;
+                      if (Array.isArray(line.priceTiers) && line.priceTiers.length) existingBatch.priceTiers = line.priceTiers;
+                      existingBatch.updatedAt = record.date;
+                    } else {
+                      batches.push({
+                        id: 'b_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+                        mrp: newMrp,
+                        purchaseRate: line.rate,
+                        landingCost: landingCost,
+                        saleRate: finalEsp,
+                        stock: Number(line.qty),
+                        priceTiers: Array.isArray(line.priceTiers) ? line.priceTiers : [],
+                        updatedAt: record.date
+                      });
+                    }
+                    prod.stock = Number(batches.reduce((s, b) => s + (Number(b.stock) || 0), 0).toFixed(3));
                   }
-                  prod.stock = Number(batches.reduce((s, b) => s + (Number(b.stock) || 0), 0).toFixed(3));
                   prod.purchaseRate = line.rate;
                   prod.landingCost = landingCost;
                   prod.lastSupplier = record.supplierName;
@@ -8191,9 +8321,161 @@ STRICT RULES:
       }
 
       // ================= 4. STOCK ENTRY =================
+      function renderDamageConsumables(el, biz, mode) {
+        if (!Array.isArray(biz.damageEntries)) biz.damageEntries = [];
+        if (!Array.isArray(biz.consumableEntries)) biz.consumableEntries = [];
+        const isDmg = mode === 'damage';
+        const list = isDmg ? biz.damageEntries : biz.consumableEntries;
+        const suppliers = Array.from(new Set([
+          ...(biz.parties || []).filter(p => p.group === 'Sundry Creditors').map(p => p.name),
+          ...(biz.purchases || []).map(p => (p.supplierName || '').trim()).filter(Boolean)
+        ])).sort();
+        const totalVal = list.reduce((s, x) => s + (Number(x.totalCost) || 0), 0);
+        const pendingDmgCount = biz.damageEntries.filter(d => d.status !== 'Returned').length;
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="flex flex-wrap gap-2">
+              <button data-inv-tab="quick" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Quick Stock Entry</button>
+              <button data-inv-tab="correction" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Stock Correction (+/- &amp; Set Qty)</button>
+              <button data-inv-tab="physical" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Physical Stock Entry</button>
+              <button data-inv-tab="damage" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${isDmg ? 'bg-rose-600 text-white shadow-sm' : 'bg-white border border-rose-200 text-rose-700 hover:bg-rose-50'}">Damage Entry (${pendingDmgCount})</button>
+              <button data-inv-tab="consumables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isDmg ? 'bg-purple-600 text-white shadow-sm' : 'bg-white border border-purple-200 text-purple-700 hover:bg-purple-50'}">Consumables / Self-Use</button>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm sm:text-base font-bold text-slate-900">${isDmg ? 'Record Damaged / Expired Stock Entry' : 'Record Consumables / Shop Self-Use Stock'}</h2>
+                  <p class="text-xs text-slate-500">${isDmg ? 'Deducts damaged stock immediately. Pending damaged items can be loaded in 1-click inside Purchase Returns (Debit Note).' : 'Deducts stock taken for shop internal use (tea, sugar, carry bags, cleaning items, staff use) with cost tracking.'}</p>
+                </div>
+                <div class="px-3 py-1.5 rounded-xl ${isDmg ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-purple-50 text-purple-800 border-purple-200'} border text-xs font-extrabold">
+                  Total ${isDmg ? 'Damage' : 'Consumables'} Value: ${fmtINR(totalVal)}
+                </div>
+              </div>
+              <form id="dc-entry-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end text-xs">
+                <div><label class="block font-semibold text-slate-600 mb-1">Date *</label><input name="date" type="date" required value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-lg" /></div>
+                <div class="sm:col-span-2">
+                  <label class="block font-semibold text-slate-600 mb-1">Select Product *</label>
+                  <select id="dc-prod-sel" name="productId" required class="w-full px-3 py-2 border rounded-lg bg-white font-semibold">
+                    <option value="">-- Choose Product --</option>
+                    ${(biz.products || []).map(p => `<option value="${p.id}" data-lc="${Number(p.landingCost)||Number(p.purchaseRate)||0}" data-sup="${escapeHtml(p.lastSupplier||'')}" data-gst="${p.gst||0}">${escapeHtml(p.name)} (Stock: ${p.stock||0} | LC: ${fmtINR(p.landingCost||p.purchaseRate||0)})</option>`).join('')}
+                  </select>
+                </div>
+                <div><label class="block font-semibold text-slate-600 mb-1">Qty *</label><input name="qty" type="number" step="0.001" min="0.001" required value="1" class="w-full px-3 py-2 border rounded-lg font-bold" /></div>
+                <div><label class="block font-semibold text-slate-600 mb-1">Cost Rate (₹)</label><input id="dc-cost-inp" name="costRate" type="number" step="0.01" min="0" value="0" class="w-full px-3 py-2 border rounded-lg" /></div>
+                ${isDmg ? `
+                  <div>
+                    <label class="block font-semibold text-slate-600 mb-1">Supplier (for Return)</label>
+                    <input id="dc-sup-inp" name="supplierName" list="dc-sup-list" placeholder="Supplier name" class="w-full px-3 py-2 border rounded-lg" />
+                    <datalist id="dc-sup-list">${suppliers.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}</datalist>
+                  </div>
+                ` : `
+                  <div><label class="block font-semibold text-slate-600 mb-1">Used By / Dept</label><input name="usedBy" placeholder="e.g. Billing Counter / Staff" class="w-full px-3 py-2 border rounded-lg" /></div>
+                `}
+                <div class="sm:col-span-2 lg:col-span-4"><label class="block font-semibold text-slate-600 mb-1">${isDmg ? 'Damage Reason (Expired / Broken / Torn)' : 'Purpose / Notes'}</label><input name="reason" placeholder="${isDmg ? 'e.g. Expired batch, leakage, broken seal' : 'e.g. Daily shop cleaning / office tea'}" class="w-full px-3 py-2 border rounded-lg" /></div>
+                <div class="sm:col-span-2"><button type="submit" class="w-full py-2.5 px-4 rounded-xl ${isDmg ? 'bg-rose-600 hover:bg-rose-700' : 'bg-purple-600 hover:bg-purple-700'} text-white font-bold shadow-sm">+ Save ${isDmg ? 'Damage' : 'Consumable'} Entry</button></div>
+              </form>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-sm font-bold text-slate-900">${isDmg ? 'Damage Stock Register' : 'Consumables / Self-Use Register'} (${list.length})</span>
+                ${isDmg ? `<button type="button" id="dc-goto-pur-ret" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Open Purchase Returns (Debit Note) →</button>` : ''}
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                    <tr><th class="px-3 py-2.5">Date</th><th class="px-3 py-2.5">Product</th><th class="px-3 py-2.5 text-right">Qty</th><th class="px-3 py-2.5 text-right">Cost Value</th><th class="px-3 py-2.5">${isDmg ? 'Supplier' : 'Used By'}</th><th class="px-3 py-2.5">Reason / Notes</th>${isDmg ? '<th class="px-3 py-2.5">Status</th>' : ''}<th class="px-3 py-2.5 text-right">Action</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${list.length ? list.slice().reverse().map(r => `
+                      <tr>
+                        <td class="px-3 py-2">${escapeHtml(r.date)}</td>
+                        <td class="px-3 py-2 font-bold text-slate-900">${escapeHtml(r.productName)}</td>
+                        <td class="px-3 py-2 text-right font-bold">${r.qty}</td>
+                        <td class="px-3 py-2 text-right font-semibold">${fmtINR(r.totalCost)}</td>
+                        <td class="px-3 py-2">${escapeHtml(isDmg ? (r.supplierName || '-') : (r.usedBy || '-'))}</td>
+                        <td class="px-3 py-2 text-slate-600">${escapeHtml(r.reason || '-')}</td>
+                        ${isDmg ? `<td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status === 'Returned' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${escapeHtml(r.status || 'Pending Return')}</span></td>` : ''}
+                        <td class="px-3 py-2 text-right"><button type="button" data-dc-del="${r.id}" class="text-rose-500 hover:text-rose-700 font-bold">Delete</button></td>
+                      </tr>
+                    `).join('') : `<tr><td colspan="${isDmg ? 8 : 7}" class="px-4 py-8 text-center text-slate-400">No entries recorded yet.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+        el.querySelectorAll('[data-inv-tab]').forEach(btn => btn.addEventListener('click', () => { inventoryTab = btn.dataset.invTab; renderInventory(el, biz); refreshIcons(); }));
+        const prodSel = document.getElementById('dc-prod-sel');
+        if (prodSel) prodSel.addEventListener('change', () => {
+          const opt = prodSel.options[prodSel.selectedIndex];
+          if (!opt) return;
+          document.getElementById('dc-cost-inp').value = opt.dataset.lc || 0;
+          const supInp = document.getElementById('dc-sup-inp');
+          if (supInp && opt.dataset.sup) supInp.value = opt.dataset.sup;
+        });
+        const gotoRet = document.getElementById('dc-goto-pur-ret');
+        if (gotoRet) gotoRet.addEventListener('click', () => { retState.tab = 'pur_ret'; currentView = 'returns'; renderRoot(); });
+        document.getElementById('dc-entry-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const pid = fd.get('productId');
+          const prod = (biz.products || []).find(p => p.id === pid);
+          if (!prod) { showToast('Select a valid product', 'error'); return; }
+          const qty = Number(fd.get('qty')) || 0;
+          if (qty <= 0) { showToast('Enter valid quantity', 'error'); return; }
+          const costRate = Number(fd.get('costRate')) || Number(prod.landingCost) || Number(prod.purchaseRate) || 0;
+          const entry = {
+            id: (isDmg ? 'dmg_' : 'con_') + Date.now(),
+            date: fd.get('date') || todayISO(0),
+            productId: prod.id,
+            productName: prod.name,
+            hsn: prod.hsn || '0000',
+            gst: Number(prod.gst) || 0,
+            qty,
+            costRate,
+            totalCost: Number((qty * costRate).toFixed(2)),
+            supplierName: isDmg ? (fd.get('supplierName') || prod.lastSupplier || '').trim() : '',
+            usedBy: !isDmg ? (fd.get('usedBy') || getActiveUser().name || '').trim() : '',
+            reason: (fd.get('reason') || '').trim(),
+            status: isDmg ? 'Pending Return' : 'Consumed',
+            createdBy: getActiveUser().name
+          };
+          list.push(entry);
+          prod.stock = Math.max(0, Number(((Number(prod.stock) || 0) - qty).toFixed(3)));
+          if (Array.isArray(prod.batches) && prod.batches.length) {
+            let rem = qty;
+            for (const b of prod.batches) {
+              if (rem <= 0) break;
+              const take = Math.min(Number(b.stock) || 0, rem);
+              b.stock = Number(((Number(b.stock) || 0) - take).toFixed(3));
+              rem -= take;
+            }
+          }
+          savePlatform(biz.id);
+          showToast(`${isDmg ? 'Damage' : 'Consumable'} entry saved & stock deducted!`);
+          renderDamageConsumables(el, biz, mode);
+        });
+        el.querySelectorAll('[data-dc-del]').forEach(btn => btn.addEventListener('click', () => {
+          const idx = list.findIndex(x => x.id === btn.dataset.dcDel);
+          if (idx > -1) {
+            const removed = list[idx];
+            const prod = (biz.products || []).find(p => p.id === removed.productId);
+            if (prod) prod.stock = Number(((Number(prod.stock) || 0) + (Number(removed.qty) || 0)).toFixed(3));
+            list.splice(idx, 1);
+            savePlatform(biz.id);
+            showToast('Entry deleted & stock restored!');
+            renderDamageConsumables(el, biz, mode);
+          }
+        }));
+      }
+
       function renderInventory(el, biz) {
+        if (inventoryTab === 'damage' || inventoryTab === 'consumables') { renderDamageConsumables(el, biz, inventoryTab); return; }
         if (!Array.isArray(biz.stockAdjustments)) biz.stockAdjustments = [];
-        const list = biz.products.filter(p => !inventorySearch.trim() || p.name.toLowerCase().includes(inventorySearch.toLowerCase()) || String(p.sku || '').includes(inventorySearch) || String(p.barcode || '').toLowerCase().includes(inventorySearch.toLowerCase()));
+        const list = biz.products.filter(p => !p.hideFromStock && (!inventorySearch.trim() || p.name.toLowerCase().includes(inventorySearch.toLowerCase()) || String(p.sku || '').includes(inventorySearch) || String(p.barcode || '').toLowerCase().includes(inventorySearch.toLowerCase())));
 
         el.innerHTML = `
           <div class="space-y-5">
@@ -8201,6 +8483,8 @@ STRICT RULES:
               <button data-inv-tab="quick" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${inventoryTab === 'quick' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}">Quick Stock Entry</button>
               <button data-inv-tab="correction" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${inventoryTab === 'correction' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}">Stock Correction (+/- &amp; Set Qty)</button>
               <button data-inv-tab="physical" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${inventoryTab === 'physical' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}">Physical Stock Entry (Bulk Audit)</button>
+              <button data-inv-tab="damage" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-rose-200 text-rose-700 hover:bg-rose-50">Damage Entry (${(biz.damageEntries || []).filter(d => d.status !== 'Returned').length})</button>
+              <button data-inv-tab="consumables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-purple-200 text-purple-700 hover:bg-purple-50">Consumables / Self-Use</button>
             </div>
 
             ${inventoryTab === 'quick' ? `
@@ -8605,7 +8889,167 @@ STRICT RULES:
         return matchedStaff;
       }
 
+      let accountsSubTab = 'entry'; // 'entry' | 'cash_book' | 'bank_book'
+      let bookFilterState = { from: '', to: '', bankName: 'ALL' };
+
+      function renderCashBankBook(el, biz, mode) {
+        ensureAccountingProData(biz);
+        const isCash = mode === 'cash_book';
+        const customBanks = [
+          ...(biz.coaAccounts || []).filter(a => /Bank|OD/i.test(a.group || '')).map(a => a.name),
+          ...(biz.accountHeads || []).filter(a => /Bank|OD/i.test(a.group || '')).map(a => a.name)
+        ];
+        const bankNames = Array.from(new Set(['Bank / UPI', 'UPI', 'Bank Transfer', 'Card', 'Cheque', ...customBanks]));
+
+        const isCashAcc = (nm) => {
+          const s = (nm || '').toLowerCase();
+          return s === 'cash' || s === 'cash-in-hand' || s === 'petty cash' || s.includes('cash');
+        };
+        const isBankAcc = (nm) => {
+          const s = (nm || '').toLowerCase();
+          if (!s || isCashAcc(s) || s.includes('credit')) return false;
+          return true;
+        };
+        const matchesSelectedBank = (nm) => {
+          if (isCash) return isCashAcc(nm);
+          if (!isBankAcc(nm)) return false;
+          if (bookFilterState.bankName === 'ALL') return true;
+          return (nm || '').trim().toLowerCase() === bookFilterState.bankName.trim().toLowerCase();
+        };
+
+        const rows = [];
+        // Opening balances from COA
+        (biz.coaAccounts || []).forEach(a => {
+          const op = Number(a.opening) || 0;
+          if (op <= 0) return;
+          if (isCash && /Cash/i.test(a.group || a.name || '')) {
+            rows.push({ date: '0000-00-00', displayDate: 'Opening', type: 'Opening Balance', party: a.name, mode: a.name, ref: 'OPEN', dr: a.drCr === 'Cr' ? 0 : op, cr: a.drCr === 'Cr' ? op : 0 });
+          } else if (!isCash && /Bank|OD/i.test(a.group || '') && matchesSelectedBank(a.name)) {
+            rows.push({ date: '0000-00-00', displayDate: 'Opening', type: 'Opening Balance', party: a.name, mode: a.name, ref: 'OPEN', dr: a.drCr === 'Cr' ? 0 : op, cr: a.drCr === 'Cr' ? op : 0 });
+          }
+        });
+        // Sales (Cash / Bank / UPI)
+        (biz.sales || []).forEach(s => {
+          const pm = s.paymentMode || 'Cash';
+          if (matchesSelectedBank(pm)) {
+            rows.push({ date: s.date || '', displayDate: s.date || '-', type: 'Sales Bill', party: s.customerName || 'Walk-in', mode: pm, ref: s.invoiceNo || '-', dr: Number(s.grandTotal) || 0, cr: 0 });
+          }
+        });
+        // Ledger entries (Receipts, Payments, Purchases paid immediately)
+        (biz.ledger || []).forEach(l => {
+          const acc = l.account || 'Cash';
+          if (!matchesSelectedBank(acc)) return;
+          const isIn = l.type === 'Receipt' || l.type === 'Income';
+          rows.push({ date: l.date || '', displayDate: l.date || '-', type: l.type || 'Entry', party: l.partyName || l.narration || l.category || '-', mode: acc, ref: l.ref || '-', dr: isIn ? (Number(l.amount) || 0) : 0, cr: isIn ? 0 : (Number(l.amount) || 0) });
+        });
+        // Expenses
+        (biz.expenses || []).forEach(ex => {
+          const acc = ex.account || ex.paymentMode || 'Cash';
+          if (!matchesSelectedBank(acc)) return;
+          rows.push({ date: ex.date || '', displayDate: ex.date || '-', type: 'Expense', party: ex.category || ex.vendorName || 'Expense', mode: acc, ref: ex.billNo || '-', dr: 0, cr: Number(ex.netAmount) || Number(ex.taxableAmount) || 0 });
+        });
+        // Vouchers (Contra / Payment / Receipt / Journal touching Cash or Bank)
+        (biz.vouchers || []).forEach(v => {
+          const amt = Number(v.amount) || 0;
+          if (matchesSelectedBank(v.debitAccount)) {
+            rows.push({ date: v.date || '', displayDate: v.date || '-', type: `Voucher (${v.type})`, party: v.creditAccount + (v.narration ? ' — ' + v.narration : ''), mode: v.debitAccount, ref: v.id.slice(-5), dr: amt, cr: 0 });
+          }
+          if (matchesSelectedBank(v.creditAccount)) {
+            rows.push({ date: v.date || '', displayDate: v.date || '-', type: `Voucher (${v.type})`, party: v.debitAccount + (v.narration ? ' — ' + v.narration : ''), mode: v.creditAccount, ref: v.id.slice(-5), dr: 0, cr: amt });
+          }
+        });
+
+        rows.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        const filtered = rows.filter(r => {
+          if (r.displayDate === 'Opening') return true;
+          if (bookFilterState.from && r.date < bookFilterState.from) return false;
+          if (bookFilterState.to && r.date > bookFilterState.to) return false;
+          return true;
+        });
+
+        let running = 0;
+        let totDr = 0, totCr = 0;
+        const ledgerRows = filtered.map(r => {
+          totDr += r.dr; totCr += r.cr;
+          running += (r.dr - r.cr);
+          return { ...r, running };
+        });
+
+        el.innerHTML = `
+          <div class="space-y-4">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-acc-subtab="entry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Payment &amp; Receipt</button>
+              <button type="button" data-acc-subtab="cash_book" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${isCash ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}">Cash Book</button>
+              <button type="button" data-acc-subtab="bank_book" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isCash ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}">Bank Book</button>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-end justify-between gap-3 text-xs">
+              <div class="flex flex-wrap items-end gap-2.5">
+                ${!isCash ? `
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Bank Account</label>
+                    <select id="cb-bank-sel" class="px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold">
+                      <option value="ALL" ${bookFilterState.bankName==='ALL'?'selected':''}>All Bank / UPI Accounts</option>
+                      ${bankNames.map(bn => `<option value="${escapeHtml(bn)}" ${bookFilterState.bankName===bn?'selected':''}>${escapeHtml(bn)}</option>`).join('')}
+                    </select>
+                  </div>
+                ` : ''}
+                <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">From Date</label><input id="cb-from" type="date" value="${bookFilterState.from}" class="px-3 py-1.5 border rounded-xl" /></div>
+                <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">To Date</label><input id="cb-to" type="date" value="${bookFilterState.to}" class="px-3 py-1.5 border rounded-xl" /></div>
+                <button type="button" id="cb-clear-btn" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-slate-700">Reset</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" id="cb-csv-btn" class="px-3 py-2 rounded-xl bg-slate-900 text-white font-bold">Export CSV</button>
+                <button type="button" onclick="window.print()" class="px-3 py-2 rounded-xl border border-slate-300 font-bold text-slate-700 hover:bg-slate-50">Print</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 text-xs">
+              <div class="p-4 bg-white rounded-2xl border border-emerald-200"><div class="text-slate-500 font-bold">Total In (Debit / Receipt)</div><div class="text-lg font-extrabold text-emerald-700 mt-1">${fmtINR(totDr)}</div></div>
+              <div class="p-4 bg-white rounded-2xl border border-rose-200"><div class="text-slate-500 font-bold">Total Out (Credit / Payment)</div><div class="text-lg font-extrabold text-rose-700 mt-1">${fmtINR(totCr)}</div></div>
+              <div class="p-4 bg-slate-900 text-white rounded-2xl"><div class="text-slate-300 font-bold">Closing ${isCash ? 'Cash' : 'Bank'} Balance</div><div class="text-lg font-extrabold text-emerald-400 mt-1">${fmtINR(running)}</div></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] sticky top-0">
+                    <tr><th class="px-3 py-2.5">Date</th><th class="px-3 py-2.5">Type</th><th class="px-3 py-2.5">Particulars / Party</th><th class="px-3 py-2.5">Account / Mode</th><th class="px-3 py-2.5">Ref</th><th class="px-3 py-2.5 text-right text-emerald-700">In (Dr)</th><th class="px-3 py-2.5 text-right text-rose-700">Out (Cr)</th><th class="px-3 py-2.5 text-right">Balance</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${ledgerRows.length ? ledgerRows.map(r => `
+                      <tr class="hover:bg-slate-50">
+                        <td class="px-3 py-2 whitespace-nowrap">${escapeHtml(r.displayDate)}</td>
+                        <td class="px-3 py-2 font-semibold">${escapeHtml(r.type)}</td>
+                        <td class="px-3 py-2 font-bold text-slate-800">${escapeHtml(r.party)}</td>
+                        <td class="px-3 py-2 text-slate-500">${escapeHtml(r.mode)}</td>
+                        <td class="px-3 py-2 font-mono text-slate-500">${escapeHtml(r.ref)}</td>
+                        <td class="px-3 py-2 text-right font-bold text-emerald-700">${r.dr > 0 ? fmtINR(r.dr) : '-'}</td>
+                        <td class="px-3 py-2 text-right font-bold text-rose-700">${r.cr > 0 ? fmtINR(r.cr) : '-'}</td>
+                        <td class="px-3 py-2 text-right font-extrabold text-slate-900">${fmtINR(r.running)}</td>
+                      </tr>
+                    `).join('') : `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">No ${isCash ? 'Cash' : 'Bank'} transactions found for this filter.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+        el.querySelectorAll('[data-acc-subtab]').forEach(b => b.addEventListener('click', () => { accountsSubTab = b.dataset.accSubtab; renderAccounts(el, biz); refreshIcons(); }));
+        const bankSel = document.getElementById('cb-bank-sel');
+        if (bankSel) bankSel.addEventListener('change', () => { bookFilterState.bankName = bankSel.value; renderCashBankBook(el, biz, mode); });
+        document.getElementById('cb-from').addEventListener('change', e => { bookFilterState.from = e.target.value; renderCashBankBook(el, biz, mode); });
+        document.getElementById('cb-to').addEventListener('change', e => { bookFilterState.to = e.target.value; renderCashBankBook(el, biz, mode); });
+        document.getElementById('cb-clear-btn').addEventListener('click', () => { bookFilterState = { from: '', to: '', bankName: 'ALL' }; renderCashBankBook(el, biz, mode); });
+        document.getElementById('cb-csv-btn').addEventListener('click', () => {
+          const csv = ['Date,Type,Particulars,Account,Ref,In(Dr),Out(Cr),Balance', ...ledgerRows.map(r => `"${r.displayDate}","${r.type}","${(r.party||'').replace(/"/g,'""')}","${r.mode}","${r.ref}",${r.dr.toFixed(2)},${r.cr.toFixed(2)},${r.running.toFixed(2)}`)].join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${mode}_${todayISO(0)}.csv`; a.click();
+        });
+      }
+
       function renderAccounts(el, biz) {
+        if (accountsSubTab === 'cash_book' || accountsSubTab === 'bank_book') { renderCashBankBook(el, biz, accountsSubTab); return; }
         const m = getFinancialSummary(biz);
         const { suppliers, customers } = getPartyLedgers(biz);
         const isPay = accountsFilter.formType === 'Payment';
@@ -8619,6 +9063,11 @@ STRICT RULES:
 
         el.innerHTML = `
           <div class="space-y-5">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-acc-subtab="entry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white shadow-sm">Payment &amp; Receipt</button>
+              <button type="button" data-acc-subtab="cash_book" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50">Cash Book</button>
+              <button type="button" data-acc-subtab="bank_book" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50">Bank Book</button>
+            </div>
             <!-- Party-Aware Payment & Receipt Form -->
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -8807,6 +9256,7 @@ STRICT RULES:
           </div>
         `;
 
+        el.querySelectorAll('[data-acc-subtab]').forEach(b => b.addEventListener('click', () => { accountsSubTab = b.dataset.accSubtab; renderAccounts(el, biz); refreshIcons(); }));
         el.querySelectorAll('[data-acc-form-type]').forEach(btn => btn.addEventListener('click', () => {
           accountsFilter.formType = btn.dataset.accFormType;
           accountsFilter.selectedParty = '';
@@ -9635,7 +10085,197 @@ STRICT RULES:
         });
       }
 
+      let pmSubTab = 'list'; // 'list' | 'below_cost'
+      let pmMinMarginPct = 2;
+
+      function renderBelowCostHistory(el, biz) {
+        const minPct = Number(pmMinMarginPct);
+        const threshPct = isNaN(minPct) ? 2 : minPct;
+
+        // 1. Current Products & Price Slabs below LC or below LC + threshPct%
+        const flaggedProds = [];
+        (biz.products || []).forEach(p => {
+          const lc = Number(p.landingCost) || (Number(p.purchaseRate) || 0) * (1 + (Number(p.gst) || 0) / 100);
+          if (lc <= 0) return;
+          const minAllowed = lc * (1 + threshPct / 100);
+          const sr = Number(p.saleRate) || 0;
+          const marginPct = ((sr - lc) / lc) * 100;
+          const badSlabs = (Array.isArray(p.priceTiers) ? p.priceTiers : []).filter(t => Number(t.price) > 0 && Number(t.price) < minAllowed);
+          if (sr < minAllowed || badSlabs.length) {
+            flaggedProds.push({
+              p, lc, sr, marginPct,
+              isBelowCost: sr < lc || badSlabs.some(t => Number(t.price) < lc),
+              badSlabs
+            });
+          }
+        });
+        flaggedProds.sort((a, b) => a.marginPct - b.marginPct);
+
+        // 2. Sales History Below Cost / Low Margin + Product Profit Tracking
+        const prodByName = {};
+        const prodById = {};
+        (biz.products || []).forEach(p => {
+          prodById[p.id] = p;
+          prodByName[(p.name || '').trim().toLowerCase()] = p;
+        });
+
+        const lowSaleLines = [];
+        const profitMap = {};
+        (biz.sales || []).forEach(sale => {
+          (sale.items || []).forEach(it => {
+            const prod = prodById[it.productId] || prodByName[(it.name || '').trim().toLowerCase()];
+            const qty = Number(it.qty) || 0;
+            if (qty <= 0) return;
+            const lc = Number(it.landingCost) || (prod ? (Number(prod.landingCost) || (Number(prod.purchaseRate) || 0) * (1 + (Number(prod.gst) || 0) / 100)) : 0);
+            const soldUnit = qty > 0 ? ((Number(it.total) || (Number(it.rate) * qty)) / qty) : (Number(it.rate) || 0);
+            const pk = (it.name || 'Item').trim();
+            if (!profitMap[pk]) profitMap[pk] = { name: pk, qty: 0, rev: 0, cost: 0, bills: 0 };
+            profitMap[pk].qty += qty;
+            profitMap[pk].rev += soldUnit * qty;
+            profitMap[pk].cost += lc * qty;
+            profitMap[pk].bills++;
+
+            if (lc > 0) {
+              const minAllowed = lc * (1 + threshPct / 100);
+              const mPct = ((soldUnit - lc) / lc) * 100;
+              if (soldUnit < minAllowed) {
+                lowSaleLines.push({
+                  date: sale.date || '',
+                  billNo: sale.invoiceNo || sale.id,
+                  customer: sale.customerName || 'Walk-in',
+                  itemName: pk,
+                  qty, lc, soldUnit, mPct,
+                  diffTotal: (soldUnit - lc) * qty,
+                  isLoss: soldUnit < lc
+                });
+              }
+            }
+          });
+        });
+        lowSaleLines.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        const profitRows = Object.values(profitMap).map(r => ({
+          ...r,
+          profit: r.rev - r.cost,
+          marginPct: r.cost > 0 ? ((r.rev - r.cost) / r.cost) * 100 : 0
+        })).sort((a, b) => b.profit - a.profit);
+
+        el.innerHTML = `
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex gap-1.5">
+                <button type="button" data-pm-subtab="list" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">All Products (${(biz.products || []).length})</button>
+                <button type="button" data-pm-subtab="below_cost" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 text-white shadow-sm">Below Cost &amp; Profit History</button>
+              </div>
+              <div class="flex items-center gap-2 bg-white border border-rose-200 rounded-xl px-3 py-1.5 text-xs">
+                <label class="font-bold text-rose-800 whitespace-nowrap">Min Margin Threshold (% over LC):</label>
+                <input id="pm-min-margin-inp" type="number" step="0.5" min="0" value="${threshPct}" class="w-16 px-2 py-1 border border-rose-300 rounded-lg font-extrabold text-right text-rose-900" />
+                <button type="button" id="pm-min-margin-apply" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold">Check</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div class="p-4 bg-white rounded-2xl border border-rose-200"><div class="text-slate-500 font-bold">Products Below LC + ${threshPct}%</div><div class="text-xl font-extrabold text-rose-700 mt-1">${flaggedProds.length}</div></div>
+              <div class="p-4 bg-white rounded-2xl border border-amber-200"><div class="text-slate-500 font-bold">Sold Bills Below LC + ${threshPct}%</div><div class="text-xl font-extrabold text-amber-700 mt-1">${lowSaleLines.length}</div></div>
+              <div class="p-4 bg-white rounded-2xl border border-emerald-200"><div class="text-slate-500 font-bold">Tracked Sold Revenue</div><div class="text-xl font-extrabold text-emerald-700 mt-1">${fmtINR(profitRows.reduce((s, r) => s + r.rev, 0))}</div></div>
+              <div class="p-4 bg-white rounded-2xl border border-blue-200"><div class="text-slate-500 font-bold">Est. Net Product Profit</div><div class="text-xl font-extrabold text-blue-700 mt-1">${fmtINR(profitRows.reduce((s, r) => s + r.profit, 0))}</div></div>
+            </div>
+
+            <!-- 1. Current Catalog Below Cost / Below Min Margin -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-4 py-3 bg-rose-50/70 border-b border-rose-200 flex items-center justify-between">
+                <h3 class="text-sm font-extrabold text-rose-900">1. Current Products &amp; Slabs Below Landing Cost + ${threshPct}% (${flaggedProds.length})</h3>
+                <span class="text-[11px] text-rose-700 font-semibold">Red = Below Landing Cost (Loss) • Amber = Below ${threshPct}% Margin</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                    <tr><th class="px-3 py-2.5">Product</th><th class="px-3 py-2.5 text-right">Landing Cost</th><th class="px-3 py-2.5 text-right">Selling Price</th><th class="px-3 py-2.5 text-right">Margin %</th><th class="px-3 py-2.5">Low Slabs</th><th class="px-3 py-2.5 text-right">Stock</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${flaggedProds.length ? flaggedProds.map(f => `
+                      <tr class="${f.isBelowCost ? 'bg-rose-50/50' : 'bg-amber-50/30'}">
+                        <td class="px-3 py-2.5 font-bold text-slate-900">${escapeHtml(f.p.name)}</td>
+                        <td class="px-3 py-2.5 text-right font-semibold">${fmtINR(f.lc)}</td>
+                        <td class="px-3 py-2.5 text-right font-extrabold ${f.sr < f.lc ? 'text-rose-700' : 'text-amber-700'}">${fmtINR(f.sr)}</td>
+                        <td class="px-3 py-2.5 text-right font-bold ${f.marginPct < 0 ? 'text-rose-700' : 'text-amber-700'}">${f.marginPct.toFixed(2)}%</td>
+                        <td class="px-3 py-2.5 text-[11px]">${f.badSlabs.length ? f.badSlabs.map(t => `<span class="inline-block px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-semibold mr-1">${t.minQty}–${Number(t.maxQty)===0?'∞':t.maxQty}: ₹${t.price}</span>`).join('') : '-'}</td>
+                        <td class="px-3 py-2.5 text-right font-semibold">${f.p.stock || 0}</td>
+                      </tr>
+                    `).join('') : `<tr><td colspan="6" class="px-4 py-6 text-center text-emerald-700 font-semibold">All products &amp; slabs are safely above Landing Cost + ${threshPct}%!</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 2. Sales History Below Cost / Low Margin -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-4 py-3 bg-amber-50/70 border-b border-amber-200 flex items-center justify-between">
+                <h3 class="text-sm font-extrabold text-amber-900">2. Billed Sales History Below LC + ${threshPct}% (${lowSaleLines.length} lines)</h3>
+              </div>
+              <div class="overflow-x-auto max-h-[320px] overflow-y-auto">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] sticky top-0">
+                    <tr><th class="px-3 py-2.5">Date</th><th class="px-3 py-2.5">Bill #</th><th class="px-3 py-2.5">Customer</th><th class="px-3 py-2.5">Product</th><th class="px-3 py-2.5 text-right">Qty</th><th class="px-3 py-2.5 text-right">LC</th><th class="px-3 py-2.5 text-right">Sold Rate</th><th class="px-3 py-2.5 text-right">Margin %</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${lowSaleLines.length ? lowSaleLines.slice(0, 100).map(r => `
+                      <tr class="${r.isLoss ? 'bg-rose-50/40' : ''}">
+                        <td class="px-3 py-2">${escapeHtml(r.date)}</td>
+                        <td class="px-3 py-2 font-mono font-bold">${escapeHtml(r.billNo)}</td>
+                        <td class="px-3 py-2">${escapeHtml(r.customer)}</td>
+                        <td class="px-3 py-2 font-bold">${escapeHtml(r.itemName)}</td>
+                        <td class="px-3 py-2 text-right">${r.qty}</td>
+                        <td class="px-3 py-2 text-right">${fmtINR(r.lc)}</td>
+                        <td class="px-3 py-2 text-right font-bold ${r.isLoss ? 'text-rose-700' : 'text-amber-700'}">${fmtINR(r.soldUnit)}</td>
+                        <td class="px-3 py-2 text-right font-extrabold ${r.isLoss ? 'text-rose-700' : 'text-amber-700'}">${r.mPct.toFixed(1)}%</td>
+                      </tr>
+                    `).join('') : `<tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">No sales bills found below LC + ${threshPct}%.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 3. Complete Product Profit Tracking -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-4 py-3 bg-emerald-50/60 border-b border-emerald-200">
+                <h3 class="text-sm font-extrabold text-emerald-900">3. Product-Wise Profit Tracking (${profitRows.length} items sold)</h3>
+              </div>
+              <div class="overflow-x-auto max-h-[340px] overflow-y-auto">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] sticky top-0">
+                    <tr><th class="px-3 py-2.5">Product</th><th class="px-3 py-2.5 text-right">Qty Sold</th><th class="px-3 py-2.5 text-right">Total Sales</th><th class="px-3 py-2.5 text-right">Est. Cost (LC)</th><th class="px-3 py-2.5 text-right">Net Profit</th><th class="px-3 py-2.5 text-right">Margin %</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${profitRows.length ? profitRows.map(r => `
+                      <tr>
+                        <td class="px-3 py-2 font-bold text-slate-900">${escapeHtml(r.name)}</td>
+                        <td class="px-3 py-2 text-right">${Number(r.qty.toFixed(3))}</td>
+                        <td class="px-3 py-2 text-right font-semibold">${fmtINR(r.rev)}</td>
+                        <td class="px-3 py-2 text-right text-slate-600">${fmtINR(r.cost)}</td>
+                        <td class="px-3 py-2 text-right font-extrabold ${r.profit >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${fmtINR(r.profit)}</td>
+                        <td class="px-3 py-2 text-right font-bold ${r.marginPct >= threshPct ? 'text-emerald-700' : 'text-rose-700'}">${r.marginPct.toFixed(1)}%</td>
+                      </tr>
+                    `).join('') : `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">No sales recorded yet.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+        el.querySelectorAll('[data-pm-subtab]').forEach(b => b.addEventListener('click', () => {
+          pmSubTab = b.dataset.pmSubtab;
+          renderProductMaster(el, biz);
+          refreshIcons();
+        }));
+        const applyBtn = document.getElementById('pm-min-margin-apply');
+        if (applyBtn) applyBtn.addEventListener('click', () => {
+          pmMinMarginPct = Number(document.getElementById('pm-min-margin-inp').value) || 0;
+          renderBelowCostHistory(el, biz);
+        });
+      }
+
       function renderProductMaster(el, biz) {
+        if (pmSubTab === 'below_cost') { renderBelowCostHistory(el, biz); return; }
         const q = pmSearch.trim().toLowerCase();
         const prodSuppliersMap = {};
         (biz.purchases || []).forEach(pur => {
@@ -9673,6 +10313,10 @@ STRICT RULES:
 
         el.innerHTML = `
           <div class="space-y-4">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-pm-subtab="list" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white shadow-sm">All Products (${(biz.products || []).length})</button>
+              <button type="button" data-pm-subtab="below_cost" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-rose-200 text-rose-700 hover:bg-rose-50">Below Cost &amp; Profit History</button>
+            </div>
             <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-3">
               <div class="flex flex-wrap items-center gap-2.5">
                 <input id="pm-search-inp" type="text" value="${escapeHtml(pmSearch)}" placeholder="Search product, barcode, HSN..." class="flex-1 min-w-[200px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl" />
@@ -9744,7 +10388,7 @@ STRICT RULES:
                           </td>
                           <td class="px-3 py-3 text-right font-bold">${p.stock}</td>
                           <td class="px-3 py-3 text-right whitespace-nowrap">
-                            <button data-pm-edit="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button>
+                            <button data-pm-toggle-hide="${p.id}" class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${p.hideFromStock ? 'bg-amber-100 border-amber-400 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'}" title="${p.hideFromStock ? 'Currently Hidden from Stock — Click to Show' : 'Hide from Stock & POS'}">${p.hideFromStock ? 'Hidden · Show' : 'Hide'}</button> <button data-pm-edit="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button>
                           </td>
                         </tr>
                       `).join('')}
@@ -9797,6 +10441,18 @@ STRICT RULES:
                 <div><label class="block text-xs font-semibold text-rose-700 mb-1">Minimum Stock Alert Qty</label><input name="minStock" type="number" step="any" min="0" value="${p.minStock || 0}" placeholder="0 = Off" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold text-blue-800 mb-1">Category</label><input name="category" list="pm-cat-datalist" value="${escapeHtml(p.category || 'Supermarket')}" class="w-full px-3 py-2 text-sm border border-blue-200 rounded-lg" /><datalist id="pm-cat-datalist">${allCategories.map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}</datalist></div>
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Name (Optional)</label><input name="lastSupplier" list="pm-sup-datalist" value="${escapeHtml(p.lastSupplier || '')}" placeholder="Supplier name for filtering" class="w-full px-3 py-2 text-sm border rounded-lg" /><datalist id="pm-sup-datalist">${allSuppliers.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}</datalist></div>
+                <div class="sm:col-span-2 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200">
+                  <label class="flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer">
+                    <input type="checkbox" name="noBatch" ${p.noBatch ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
+                    <span>No Batch Mode (Club all batches into 1 at latest MRP &amp; Selling Price — ideal for Loose Rice, Sugar &amp; Market-Rate Items)</span>
+                  </label>
+                </div>
+                <div class="sm:col-span-2 p-2.5 rounded-xl bg-slate-100/90 border border-slate-300">
+                  <label class="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                    <input type="checkbox" name="hideFromStock" ${p.hideFromStock ? 'checked' : ''} class="w-4 h-4 accent-slate-700" />
+                    <span>Hide from Stock &amp; POS (Temporarily hide this item from Stock &amp; Sales Billing — untick anytime to restore)</span>
+                  </label>
+                </div>
                 <div class="sm:col-span-2 p-2.5 rounded-xl bg-purple-50/70 border border-purple-200">
                   <label class="flex items-center gap-2 text-xs font-bold text-purple-900 cursor-pointer">
                     <input type="checkbox" name="taxOnMrp" ${p.taxOnMrp ? 'checked' : ''} class="w-4 h-4 accent-purple-600" />
@@ -9822,19 +10478,35 @@ STRICT RULES:
             const mrpV = Number(fd.get('mrp')) || sr;
             const hsnV = (fd.get('hsn') || '').trim() || '0000';
             const taxOnMrpFlag = fd.get('taxOnMrp') === 'on';
+            const noBatchFlag = fd.get('noBatch') === 'on';
+            const hideFromStockFlag = fd.get('hideFromStock') === 'on';
             const isRspP = (g === 40 || taxOnMrpFlag) && mrpV > 0;
             const lc = isRspP ? Number((pr + (mrpV * g) / (100 + g)).toFixed(2)) : Number((pr * (1 + g / 100)).toFixed(2));
             if (prod) {
               prod.name = fd.get('name').trim(); prod.barcode = (fd.get('barcode') || '').trim(); prod.hsn = hsnV;
-              prod.gst = g; prod.taxOnMrp = taxOnMrpFlag; prod.purchaseRate = pr; prod.landingCost = lc; prod.saleRate = sr; prod.mrp = mrpV; prod.stock = Number(fd.get('stock')) || 0; prod.minStock = Math.max(0, Number(fd.get('minStock')) || 0); prod.reorder = prod.minStock; prod.category = (fd.get('category') || '').trim() || 'Supermarket'; prod.lastSupplier = (fd.get('lastSupplier') || '').trim();
+              prod.gst = g; prod.taxOnMrp = taxOnMrpFlag; prod.noBatch = noBatchFlag; prod.hideFromStock = hideFromStockFlag; prod.purchaseRate = pr; prod.landingCost = lc; prod.saleRate = sr; prod.mrp = mrpV; prod.stock = Number(fd.get('stock')) || 0; prod.minStock = Math.max(0, Number(fd.get('minStock')) || 0); prod.reorder = prod.minStock; prod.category = (fd.get('category') || '').trim() || 'Supermarket'; prod.lastSupplier = (fd.get('lastSupplier') || '').trim();
+              if (noBatchFlag) {
+                clubProductBatches(prod, mrpV, sr, pr, lc, prod.priceTiers);
+                prod.stock = Number(fd.get('stock')) || prod.stock;
+                if (prod.batches && prod.batches[0]) prod.batches[0].stock = prod.stock;
+              }
             } else {
-              biz.products.push({ id: 'p_' + Date.now(), sku: '890' + Math.floor(100 + Math.random() * 900), barcode: (fd.get('barcode') || '').trim(), name: fd.get('name').trim(), category: (fd.get('category') || '').trim() || 'Supermarket', lastSupplier: (fd.get('lastSupplier') || '').trim(), hsn: hsnV, gst: g, taxOnMrp: taxOnMrpFlag, purchaseRate: pr, landingCost: lc, saleRate: sr, mrp: mrpV, stock: Number(fd.get('stock')) || 0, reorder: 5, priceTiers: [], minStock: Math.max(0, Number(fd.get('minStock')) || 0) });
+              biz.products.push({ id: 'p_' + Date.now(), sku: '890' + Math.floor(100 + Math.random() * 900), barcode: (fd.get('barcode') || '').trim(), name: fd.get('name').trim(), category: (fd.get('category') || '').trim() || 'Supermarket', lastSupplier: (fd.get('lastSupplier') || '').trim(), hsn: hsnV, gst: g, taxOnMrp: taxOnMrpFlag, noBatch: noBatchFlag, hideFromStock: hideFromStockFlag, purchaseRate: pr, landingCost: lc, saleRate: sr, mrp: mrpV, stock: Number(fd.get('stock')) || 0, reorder: 5, priceTiers: [], minStock: Math.max(0, Number(fd.get('minStock')) || 0) });
             }
             savePlatform(biz.id); closeModal(); showToast('Product Master saved!'); renderRoot();
           });
         };
 
+        el.querySelectorAll('[data-pm-subtab]').forEach(b => b.addEventListener('click', () => { pmSubTab = b.dataset.pmSubtab; renderProductMaster(el, biz); refreshIcons(); }));
         document.getElementById('pm-add-new-btn').addEventListener('click', () => openPmModal(null));
+        el.querySelectorAll('[data-pm-toggle-hide]').forEach(btn => btn.addEventListener('click', () => {
+          const p = biz.products.find(x => x.id === btn.dataset.pmToggleHide);
+          if (!p) return;
+          p.hideFromStock = !p.hideFromStock;
+          savePlatform(biz.id);
+          showToast(p.hideFromStock ? `"${p.name}" hidden from Stock & POS` : `"${p.name}" restored to Stock & POS!`);
+          renderProductMaster(el, biz); if (window.lucide) lucide.createIcons();
+        }));
         el.querySelectorAll('[data-pm-edit]').forEach(btn => btn.addEventListener('click', () => {
           const p = biz.products.find(x => x.id === btn.dataset.pmEdit); if (p) openPmModal(p);
         }));
@@ -9999,6 +10671,7 @@ STRICT RULES:
             <div class="flex gap-2 border-b pb-3">
               <button data-ret-tab="sales_ret" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${isSalesRet ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-700'}">Sales Return / Credit Note (${biz.salesReturns.length})</button>
               <button data-ret-tab="pur_ret" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isSalesRet ? 'bg-blue-600 text-white' : 'bg-white border text-slate-700'}">Purchase Return / Debit Note (${biz.purchaseReturns.length})</button>
+              ${!isSalesRet ? `<button type="button" id="ret-pick-damage-btn" class="ml-auto px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm">📦 Pick from Damage Entry (${(biz.damageEntries || []).filter(d => d.status !== 'Returned').length})</button>` : ''}
             </div>
 
             <!-- STEP 1: Search & Load Original Bill -->
@@ -10069,6 +10742,84 @@ STRICT RULES:
           retState.tab = btn.dataset.retTab; retState.selectedBillId = ''; retState.billItems = []; retState.billSearch = '';
           renderReturns(el, biz); if (window.lucide) lucide.createIcons();
         }));
+        const pickDmgBtn = document.getElementById('ret-pick-damage-btn');
+        if (pickDmgBtn) pickDmgBtn.addEventListener('click', () => {
+          const pending = (biz.damageEntries || []).filter(d => d.status !== 'Returned');
+          if (!pending.length) { showToast('No pending Damage Entries found. Add them under Stock Entry → Damage Entry.', 'info'); return; }
+          const sups = Array.from(new Set(pending.map(d => (d.supplierName || 'General Supplier').trim()))).sort();
+          openModal('Pick Damaged Items for Purchase Return (Debit Note)', `
+            <div class="space-y-3 text-xs">
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="font-bold text-slate-700">Filter by Supplier:</label>
+                <select id="dmg-pick-sup" class="px-3 py-1.5 border rounded-lg bg-white font-semibold">
+                  <option value="">All Suppliers (${pending.length} items)</option>
+                  ${sups.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')}
+                </select>
+                <input id="dmg-pick-party-override" placeholder="Supplier Name for Debit Note *" value="${escapeHtml(sups[0] || '')}" class="flex-1 px-3 py-1.5 border rounded-lg font-bold" />
+              </div>
+              <div id="dmg-pick-list" class="max-h-72 overflow-y-auto divide-y border rounded-xl"></div>
+              <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" id="dmg-pick-cancel" class="px-4 py-2 border rounded-lg font-semibold">Cancel</button>
+                <button type="button" id="dmg-pick-create" class="px-4 py-2 rounded-lg bg-blue-600 text-white font-bold">Create Debit Note from Selected</button>
+              </div>
+            </div>
+          `, 'max-w-2xl');
+          const listBox = document.getElementById('dmg-pick-list');
+          const supSel = document.getElementById('dmg-pick-sup');
+          const partyInp = document.getElementById('dmg-pick-party-override');
+          const drawDmg = () => {
+            const fSup = supSel.value;
+            const rows = pending.filter(d => !fSup || (d.supplierName || 'General Supplier').trim() === fSup);
+            listBox.innerHTML = rows.map(d => `
+              <label class="flex items-center justify-between gap-3 p-3 hover:bg-slate-50 cursor-pointer">
+                <span class="flex items-center gap-2.5 min-w-0">
+                  <input type="checkbox" class="dmg-pick-chk w-4 h-4 accent-blue-600" value="${d.id}" checked />
+                  <span class="min-w-0">
+                    <div class="font-bold text-slate-900 truncate">${escapeHtml(d.productName)} <span class="text-slate-500 font-normal">(${escapeHtml(d.date)})</span></div>
+                    <div class="text-[11px] text-slate-500">Supplier: ${escapeHtml(d.supplierName || '-')} • Reason: ${escapeHtml(d.reason || 'Damaged')}</div>
+                  </span>
+                </span>
+                <span class="text-right shrink-0 font-bold text-rose-700">${d.qty} × ${fmtINR(d.costRate)} = ${fmtINR(d.totalCost)}</span>
+              </label>
+            `).join('');
+          };
+          drawDmg();
+          supSel.addEventListener('change', () => { if (supSel.value) partyInp.value = supSel.value; drawDmg(); });
+          document.getElementById('dmg-pick-cancel').addEventListener('click', closeModal);
+          document.getElementById('dmg-pick-create').addEventListener('click', () => {
+            const ids = Array.from(document.querySelectorAll('.dmg-pick-chk:checked')).map(c => c.value);
+            if (!ids.length) { showToast('Tick at least one damaged item', 'error'); return; }
+            const supName = (partyInp.value || '').trim() || 'Supplier';
+            const picked = pending.filter(d => ids.includes(d.id));
+            let totalAmt = 0, gstAmt = 0;
+            const items = picked.map(d => {
+              const lineTotal = Number(d.totalCost) || (d.qty * d.costRate);
+              const g = Number(d.gst) || 0;
+              const lineGst = g > 0 ? Number((lineTotal - (lineTotal / (1 + g / 100))).toFixed(2)) : 0;
+              totalAmt += lineTotal; gstAmt += lineGst;
+              d.status = 'Returned';
+              return { productId: d.productId, name: d.productName, qty: d.qty, rate: d.costRate, gst: g, total: lineTotal };
+            });
+            biz.purchaseReturns.push({
+              id: 'pret_' + Date.now(),
+              noteNo: 'DN-' + String((biz.purchaseReturns.length || 0) + 1).padStart(4, '0'),
+              date: todayISO(0),
+              partyName: supName,
+              supplierName: supName,
+              origBillNo: 'DAMAGE-RETURN',
+              reason: 'Damaged Stock Return',
+              items,
+              gstAmount: Number(gstAmt.toFixed(2)),
+              total: Number(totalAmt.toFixed(2)),
+              totalAmount: Number(totalAmt.toFixed(2)),
+              createdBy: getActiveUser().name
+            });
+            savePlatform(biz.id);
+            closeModal();
+            showToast(`Debit Note created for ${picked.length} damaged item(s) & marked Returned!`);
+            renderReturns(el, biz); if (window.lucide) lucide.createIcons();
+          });
+        });
         const bSearch = document.getElementById('ret-bill-search');
         bSearch.addEventListener('input', e => {
           retState.billSearch = e.target.value; const pos = e.target.selectionStart;
@@ -10281,6 +11032,11 @@ STRICT RULES:
                       </div>
                       <div class="flex flex-wrap items-center gap-2 pt-1">
                         ${isParty ? `<button id="lv-edit-credit-btn" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100">⚙ Credit Limit / Days</button>` : ''}
+                        ${isParty ? (() => {
+                          const pRec = (biz.parties || []).find(x => (x.name || '').trim().toLowerCase() === (activeLedger.name || '').trim().toLowerCase());
+                          const isHiddenSales = !!(pRec && pRec.hideFromSales);
+                          return `<button id="lv-toggle-hide-sales-btn" type="button" class="px-3 py-1.5 rounded-lg border text-xs font-bold transition ${isHiddenSales ? 'bg-rose-100 border-rose-300 text-rose-800 hover:bg-rose-200' : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'}" title="Hide or Show this party in Sales Billing Window">${isHiddenSales ? '🙈 Hidden from Sales (Click to Show)' : '👁 Hide from Sales Window'}</button>`;
+                        })() : ''}
                         ${isParty && (getActiveUser().role === 'Business Owner' || getActiveUser().role === 'Super Admin' || hasPerm('settings')) ? `<button id="lv-admin-settings-btn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">🛡 Admin Settings</button>` : ''}
                         <button id="lv-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50">Export / Save As</button>
                         ${activeLedger.canDeleteHead ? `<button data-del-head="${activeLedger.id}" class="px-3 py-1.5 rounded-lg border border-rose-200 text-xs font-bold text-rose-600 hover:bg-rose-50">Delete Head</button>` : ''}
@@ -10407,7 +11163,7 @@ STRICT RULES:
               </div>
               <div class="flex justify-end gap-2 pt-3 border-t">
                 <button type="button" id="cancel-np" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button>
-                <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold">Create Party Ledger</button>
+                <label class="mr-auto inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer"><input type="checkbox" name="hideFromSales" class="w-4 h-4 accent-rose-600" /><span>Hide from Sales Window</span></label><button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold">Create Party Ledger</button>
               </div>
             </form>
           `, 'max-w-xl');
@@ -10455,6 +11211,7 @@ STRICT RULES:
               openingBalance: Number(fd.get('openingBalance')) || 0,
               creditLimit: Number(fd.get('creditLimit')) || 0,
               creditDays: Number(fd.get('creditDays')) || 0,
+              hideFromSales: fd.get('hideFromSales') === 'on',
               createdAt: todayISO(0)
             };
             const commitNewParty = () => {
@@ -10539,6 +11296,19 @@ STRICT RULES:
           savePlatform(biz.id); showToast('Account Head removed', 'info'); renderRoot();
         }));
 
+        const toggleHideSalesBtn = document.getElementById('lv-toggle-hide-sales-btn');
+        if (toggleHideSalesBtn && activeLedger) toggleHideSalesBtn.addEventListener('click', () => {
+          if (!Array.isArray(biz.parties)) biz.parties = [];
+          let pRec = biz.parties.find(x => (x.name || '').trim().toLowerCase() === (activeLedger.name || '').trim().toLowerCase());
+          if (!pRec) {
+            pRec = { id: 'pt_' + Date.now(), name: activeLedger.name, group: activeLedger.kind === 'supplier' ? 'Sundry Creditor' : 'Sundry Debtor', gstin: activeLedger.gstin || '', phone: activeLedger.phone || '', address: activeLedger.address || '', hideFromSales: false, createdAt: todayISO(0) };
+            biz.parties.push(pRec);
+          }
+          pRec.hideFromSales = !pRec.hideFromSales;
+          savePlatform(biz.id);
+          showToast(pRec.hideFromSales ? `"${activeLedger.name}" hidden from Sales Billing window!` : `"${activeLedger.name}" visible in Sales Billing window again!`);
+          renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+        });
         const lvCredBtn = document.getElementById('lv-edit-credit-btn');
         if (lvCredBtn && activeParty) {
           lvCredBtn.addEventListener('click', () => {
@@ -11123,7 +11893,7 @@ STRICT RULES:
               <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
                   <div class="flex flex-wrap gap-1.5">
-                    ${['Contra','Payment','Receipt','Journal'].map(vt => `<button type="button" data-ap-vtype="${vt}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${st.vType===vt ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">${vt} ${vt==='Contra'?'(F4)':vt==='Payment'?'(F5)':vt==='Receipt'?'(F6)':'(F7)'}</button>`).join('')}
+                    ${['Contra','Payment','Receipt','Journal'].map(vt => `<button type="button" data-ap-vtype="${vt}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${st.vType===vt ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">${vt} ${vt==='Contra'?'(F4)':vt==='Payment'?'(F5)':vt==='Receipt'?'(F6)':'(F7)'}</button>`).join('')}<button type="button" id="ap-open-multi-voucher" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">⚡ Multi-Voucher</button>
                   </div>
                   <form id="ap-voucher-form" class="space-y-3 text-xs sm:text-sm">
                     <div class="grid grid-cols-2 gap-2.5">
@@ -11467,6 +12237,126 @@ STRICT RULES:
         const fySel = document.getElementById('ap-fy-sel');
         if (fySel) fySel.addEventListener('change', e => { st.fy = e.target.value; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); });
         el.querySelectorAll('[data-ap-vtype]').forEach(b => b.addEventListener('click', () => { st.vType = b.dataset.apVtype; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+        const multiVBtn = document.getElementById('ap-open-multi-voucher');
+        if (multiVBtn) multiVBtn.addEventListener('click', () => {
+          const { suppliers, customers } = getPartyLedgers(biz);
+          const allParties = Array.from(new Set([
+            ...customers.map(c => c.name),
+            ...suppliers.map(s => s.name),
+            ...(biz.coaAccounts || []).map(a => a.name)
+          ])).sort();
+          const cashBankAccs = Array.from(new Set(['Cash', 'Bank / UPI', ...(biz.coaAccounts || []).map(a => a.name)]));
+          let mvRows = [
+            { vType: 'Receipt', offsetAcc: 'Cash', amount: '', narration: '' },
+            { vType: 'Payment', offsetAcc: 'Cash', amount: '', narration: '' }
+          ];
+          const drawMv = () => {
+            openModal('⚡ Multi-Voucher Entry (1 Party → Multiple Vouchers)', `
+              <div class="space-y-4 text-xs">
+                <p class="text-slate-600">Select one Party / Account at the top, then record multiple <strong>Receipt, Payment, Contra, or Journal</strong> entries together in a single save.</p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div class="sm:col-span-2">
+                    <label class="block font-bold text-slate-700 mb-1">Party / Primary Account *</label>
+                    <input id="mv-party" list="mv-party-dl" placeholder="Select Customer, Supplier, or Account..." class="w-full px-3 py-2 border-2 border-indigo-300 rounded-xl font-bold" />
+                    <datalist id="mv-party-dl">${allParties.map(p => `<option value="${escapeHtml(p)}"></option>`).join('')}</datalist>
+                  </div>
+                  <div><label class="block font-bold text-slate-700 mb-1">Date *</label><input id="mv-date" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" /></div>
+                </div>
+                <div class="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  ${mvRows.map((r, i) => `
+                    <div class="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                      <div class="col-span-3">
+                        <label class="text-[10px] font-bold text-slate-500 block">Voucher Type</label>
+                        <select data-mvi="${i}" data-mvf="vType" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold">
+                          ${['Receipt','Payment','Journal','Contra'].map(vt => `<option value="${vt}" ${r.vType===vt?'selected':''}>${vt}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div class="col-span-3">
+                        <label class="text-[10px] font-bold text-slate-500 block">Cash / Bank / Offset A/c</label>
+                        <select data-mvi="${i}" data-mvf="offsetAcc" class="w-full px-2 py-1.5 border rounded-lg bg-white">
+                          ${cashBankAccs.map(a => `<option value="${escapeHtml(a)}" ${r.offsetAcc===a?'selected':''}>${escapeHtml(a)}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div class="col-span-2">
+                        <label class="text-[10px] font-bold text-emerald-700 block">Amount (₹)</label>
+                        <input data-mvi="${i}" data-mvf="amount" type="number" step="0.01" min="0" value="${r.amount}" placeholder="0.00" class="w-full px-2 py-1.5 border rounded-lg font-bold text-right" />
+                      </div>
+                      <div class="col-span-3">
+                        <label class="text-[10px] font-bold text-slate-500 block">Narration</label>
+                        <input data-mvi="${i}" data-mvf="narration" value="${escapeHtml(r.narration)}" placeholder="Note / Ref" class="w-full px-2 py-1.5 border rounded-lg" />
+                      </div>
+                      <div class="col-span-1 pt-4 text-right"><button type="button" data-mvdel="${i}" class="text-rose-500 font-bold">✕</button></div>
+                    </div>
+                  `).join('')}
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+                  <button type="button" id="mv-add-row" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700">+ Add Voucher Row</button>
+                  <div class="flex gap-2">
+                    <button type="button" id="mv-cancel" class="px-4 py-2 border rounded-xl font-semibold">Cancel</button>
+                    <button type="button" id="mv-save-all" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-sm">Save All Vouchers</button>
+                  </div>
+                </div>
+              </div>
+            `, 'max-w-3xl');
+            document.querySelectorAll('[data-mvi]').forEach(inp => inp.addEventListener('change', () => {
+              mvRows[Number(inp.dataset.mvi)][inp.dataset.mvf] = inp.value;
+            }));
+            document.querySelectorAll('[data-mvdel]').forEach(btn => btn.addEventListener('click', () => {
+              const pVal = document.getElementById('mv-party').value;
+              mvRows.splice(Number(btn.dataset.mvdel), 1);
+              drawMv();
+              document.getElementById('mv-party').value = pVal;
+            }));
+            document.getElementById('mv-add-row').addEventListener('click', () => {
+              const pVal = document.getElementById('mv-party').value;
+              mvRows.push({ vType: 'Payment', offsetAcc: 'Cash', amount: '', narration: '' });
+              drawMv();
+              document.getElementById('mv-party').value = pVal;
+            });
+            document.getElementById('mv-cancel').addEventListener('click', closeModal);
+            document.getElementById('mv-save-all').addEventListener('click', () => {
+              const party = (document.getElementById('mv-party').value || '').trim();
+              const dt = document.getElementById('mv-date').value || todayISO(0);
+              if (!party) { showToast('Enter or select a Party / Account', 'error'); return; }
+              const valid = mvRows.filter(r => Number(r.amount) > 0);
+              if (!valid.length) { showToast('Enter amount in at least one voucher row', 'error'); return; }
+              valid.forEach((r, idx) => {
+                const amt = Number(r.amount);
+                const drAcc = (r.vType === 'Receipt' || r.vType === 'Contra') ? r.offsetAcc : party;
+                const crAcc = (r.vType === 'Receipt' || r.vType === 'Contra') ? party : r.offsetAcc;
+                biz.vouchers.push({
+                  id: 'v_' + Date.now() + '_' + idx,
+                  type: r.vType,
+                  date: dt,
+                  debitAccount: drAcc,
+                  creditAccount: crAcc,
+                  amount: amt,
+                  narration: (r.narration || `Multi-Voucher (${party})`).trim(),
+                  createdBy: getActiveUser().name
+                });
+                if (r.vType === 'Receipt' || r.vType === 'Payment') {
+                  biz.ledger.push({
+                    id: 'l_' + Date.now() + '_' + idx,
+                    date: dt,
+                    book: 'Supermarket',
+                    type: r.vType,
+                    category: r.vType === 'Receipt' ? 'Customer Receipt' : 'Supplier Payment',
+                    partyName: party,
+                    account: r.offsetAcc,
+                    amount: amt,
+                    ref: 'MV-' + (idx + 1),
+                    narration: (r.narration || `Multi-Voucher ${r.vType} (${party})`).trim()
+                  });
+                }
+              });
+              savePlatform(biz.id);
+              closeModal();
+              showToast(`Saved ${valid.length} vouchers for ${party}!`);
+              renderAccountingPro(el, biz);
+            });
+          };
+          drawMv();
+        });
 
         const vForm = document.getElementById('ap-voucher-form');
         if (vForm) vForm.addEventListener('submit', e => {
@@ -12418,6 +13308,19 @@ STRICT RULES:
                   <div class="p-3.5 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">CDNR (Credit Notes)</div><div class="text-base font-extrabold text-rose-700 mt-1">${salesRets.length} · ${fmtINR(salesRets.reduce((s,x)=>s+(Number(x.totalAmount)||0),0))}</div></div>
                   <div class="col-span-2 lg:col-span-1 p-3.5 bg-slate-900 text-white rounded-2xl"><div class="text-slate-300 font-bold">Table 13: Docs Issued</div><div class="text-xs font-mono mt-1">${escapeHtml(docFrom)} → ${escapeHtml(docTo)}</div><div class="text-[11px] text-emerald-400 font-bold">${sales.length} Invoices</div></div>
                 </div>
+                <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div class="font-extrabold text-emerald-900">🏛️ Government GST Offline Tool Export (GSTR-1 Utility)</div>
+                    <div class="text-[11px] text-emerald-800">Download Official GST Offline Tool JSON (<code>GST3.1.6</code>) or Section CSVs (<code>b2b.csv</code>, <code>b2cs.csv</code>, <code>cdnr.csv</code>, <code>hsn.csv</code>) ready to import into the GSTN Offline Utility.</div>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" id="gf-offline-json-btn" class="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shadow-sm">⬇ GST Offline Tool JSON</button>
+                    <button type="button" id="gf-offline-b2b-csv" class="px-2.5 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-bold hover:bg-emerald-100">b2b.csv</button>
+                    <button type="button" id="gf-offline-b2cs-csv" class="px-2.5 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-bold hover:bg-emerald-100">b2cs.csv</button>
+                    <button type="button" id="gf-offline-cdnr-csv" class="px-2.5 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-bold hover:bg-emerald-100">cdnr.csv</button>
+                    <button type="button" id="gf-offline-hsn-csv" class="px-2.5 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-bold hover:bg-emerald-100">hsn.csv</button>
+                  </div>
+                </div>
 
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                   <h3 class="text-sm font-extrabold text-slate-900 mb-3">GSTR-1 Table 4 — B2B Invoices (with GSTIN Luhn Mod-36 Validation)</h3>
@@ -12657,6 +13560,115 @@ STRICT RULES:
           if (out) out.innerHTML = r.valid
             ? `<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">✓ Valid GST HSN <strong>${escapeHtml(r.code)}</strong> — Chapter ${r.chapter}: ${escapeHtml(r.desc)}${r.isRsp ? ' <span class="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[10px] ml-1">40% RSP Tobacco</span>' : ''}</div>`
             : `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">⚠ Invalid HSN "${escapeHtml(val)}" — ${escapeHtml(r.reason)}</div>`;
+        });
+        const dlTextFile = (fname, content, mime) => {
+          const blob = new Blob([content], { type: mime });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; a.click();
+        };
+        const fmtGstnDate = (iso) => {
+          const p = (iso || todayISO(0)).split('-');
+          return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : iso;
+        };
+        const fpMonth = (gf.month || todayISO(0).slice(0, 7)).split('-');
+        const gstnFp = fpMonth.length === 2 ? `${fpMonth[1]}${fpMonth[0]}` : '042026';
+        const storePos = ((biz.settings.gstin || '32').slice(0, 2)) || '32';
+
+        const offJsonBtn = document.getElementById('gf-offline-json-btn');
+        if (offJsonBtn) offJsonBtn.addEventListener('click', () => {
+          const b2bMap = {};
+          b2bSales.forEach(s => {
+            const ctin = (s.customerGstin || '').trim().toUpperCase();
+            if (!b2bMap[ctin]) b2bMap[ctin] = { ctin, inv: [] };
+            const rateMap = {};
+            (s.items || []).forEach(it => {
+              const rt = Number(it.gst) || 0;
+              if (!rateMap[rt]) rateMap[rt] = { txval: 0, camt: 0, samt: 0, iamt: 0 };
+              rateMap[rt].txval += Number(it.taxable) || 0;
+              rateMap[rt].camt += Number(it.cgst) || 0;
+              rateMap[rt].samt += Number(it.sgst) || 0;
+              rateMap[rt].iamt += Number(it.igst) || 0;
+            });
+            const itms = Object.entries(rateMap).map(([rt, v], i) => ({
+              num: (i + 1) * 100 + Number(rt),
+              itm_det: { rt: Number(rt), txval: Number(v.txval.toFixed(2)), camt: Number(v.camt.toFixed(2)), samt: Number(v.samt.toFixed(2)), iamt: Number(v.iamt.toFixed(2)), csamt: 0 }
+            }));
+            b2bMap[ctin].inv.push({
+              inum: s.invoiceNo || s.id, idt: fmtGstnDate(s.date), val: Number((Number(s.grandTotal) || 0).toFixed(2)),
+              pos: ctin.slice(0, 2) || storePos, rchrg: 'N', inv_typ: 'R', itms
+            });
+          });
+          const b2csMap = {};
+          b2csSales.forEach(s => {
+            (s.items || []).forEach(it => {
+              const rt = Number(it.gst) || 0;
+              const splyTy = (Number(it.igst) || 0) > 0 ? 'INTER' : 'INTRA';
+              const key = `${splyTy}_${storePos}_${rt}`;
+              if (!b2csMap[key]) b2csMap[key] = { sply_ty: splyTy, pos: storePos, typ: 'OE', rt, txval: 0, camt: 0, samt: 0, iamt: 0, csamt: 0 };
+              b2csMap[key].txval += Number(it.taxable) || 0;
+              b2csMap[key].camt += Number(it.cgst) || 0;
+              b2csMap[key].samt += Number(it.sgst) || 0;
+              b2csMap[key].iamt += Number(it.igst) || 0;
+            });
+          });
+          const b2csArr = Object.values(b2csMap).map(x => ({ ...x, txval: Number(x.txval.toFixed(2)), camt: Number(x.camt.toFixed(2)), samt: Number(x.samt.toFixed(2)), iamt: Number(x.iamt.toFixed(2)) }));
+          const hsnData = (hsnAll || []).map((h, i) => ({
+            num: i + 1, hsn_sc: h.hsn || '0000', desc: (h.desc || 'Goods').slice(0, 30), uqc: h.uqc || 'NOS',
+            qty: Number((h.qty || 0).toFixed(2)), rt: Number(h.rate || 0),
+            txval: Number((h.taxable || 0).toFixed(2)), camt: Number((h.cgst || 0).toFixed(2)), samt: Number((h.sgst || 0).toFixed(2)), iamt: Number((h.igst || 0).toFixed(2)), csamt: 0
+          }));
+          const payload = {
+            gstin: (biz.settings.gstin || '').trim().toUpperCase(),
+            fp: gstnFp,
+            version: 'GST3.1.6',
+            hash: 'hash',
+            b2b: Object.values(b2bMap),
+            b2cs: b2csArr,
+            hsn: { data: hsnData }
+          };
+          dlTextFile(`GSTR1_OfflineTool_${gstnFp}.json`, JSON.stringify(payload, null, 2), 'application/json');
+          showToast('Exported Official GST Offline Tool JSON (GST3.1.6)!');
+        });
+        const offB2bBtn = document.getElementById('gf-offline-b2b-csv');
+        if (offB2bBtn) offB2bBtn.addEventListener('click', () => {
+          const rows = ['GSTIN/UIN of Recipient,Receiver Name,Invoice Number,Invoice date,Invoice Value,Place Of Supply,Reverse Charge,Invoice Type,Rate,Taxable Value,Cess Amount'];
+          b2bSales.forEach(s => {
+            const ctin = (s.customerGstin || '').toUpperCase();
+            (s.items || []).forEach(it => {
+              rows.push(`"${ctin}","${(s.customerName||'').replace(/"/g,'""')}","${s.invoiceNo}","${fmtGstnDate(s.date)}",${Number(s.grandTotal||0).toFixed(2)},"${ctin.slice(0,2)||storePos}","N","Regular B2B",${Number(it.gst||0)},${Number(it.taxable||0).toFixed(2)},0`);
+            });
+          });
+          dlTextFile(`b2b_${gstnFp}.csv`, rows.join('\n'), 'text/csv');
+          showToast('Downloaded GST Offline Tool b2b.csv!');
+        });
+        const offB2csBtn = document.getElementById('gf-offline-b2cs-csv');
+        if (offB2csBtn) offB2csBtn.addEventListener('click', () => {
+          const map = {};
+          b2csSales.forEach(s => (s.items || []).forEach(it => {
+            const rt = Number(it.gst || 0);
+            if (!map[rt]) map[rt] = 0;
+            map[rt] += Number(it.taxable || 0);
+          }));
+          const rows = ['Type,Place Of Supply,Rate,Taxable Value,Cess Amount,E-Commerce GSTIN', ...Object.entries(map).map(([rt, tv]) => `OE,"${storePos}",${rt},${tv.toFixed(2)},0,`)];
+          dlTextFile(`b2cs_${gstnFp}.csv`, rows.join('\n'), 'text/csv');
+          showToast('Downloaded GST Offline Tool b2cs.csv!');
+        });
+        const offCdnrBtn = document.getElementById('gf-offline-cdnr-csv');
+        if (offCdnrBtn) offCdnrBtn.addEventListener('click', () => {
+          const rows = ['GSTIN/UIN of Recipient,Receiver Name,Note Number,Note Date,Note Type,Place Of Supply,Reverse Charge,Note Supply Type,Note Value,Rate,Taxable Value,Cess Amount'];
+          salesRets.forEach(r => {
+            rows.push(`"${(r.customerGstin||'').toUpperCase()}","${(r.partyName||r.customerName||'').replace(/"/g,'""')}","${r.noteNo||r.id}","${fmtGstnDate(r.date)}","C","${storePos}","N","Regular B2B",${Number(r.total||r.totalAmount||0).toFixed(2)},0,${Number((Number(r.total||r.totalAmount||0)-Number(r.gstAmount||0))).toFixed(2)},0`);
+          });
+          dlTextFile(`cdnr_${gstnFp}.csv`, rows.join('\n'), 'text/csv');
+          showToast('Downloaded GST Offline Tool cdnr.csv!');
+        });
+        const offHsnBtn = document.getElementById('gf-offline-hsn-csv');
+        if (offHsnBtn) offHsnBtn.addEventListener('click', () => {
+          const rows = ['HSN,Description,UQC,Total Quantity,Total Value,Rate,Taxable Value,Integrated Tax Amount,Central Tax Amount,State/UT Tax Amount,Cess Amount'];
+          (hsnAll || []).forEach(h => {
+            rows.push(`"${h.hsn||'0000'}","${(h.desc||'Goods').replace(/"/g,'""')}","${h.uqc||'NOS'}",${Number(h.qty||0).toFixed(2)},${Number((h.taxable||0)+(h.cgst||0)+(h.sgst||0)+(h.igst||0)).toFixed(2)},${Number(h.rate||0)},${Number(h.taxable||0).toFixed(2)},${Number(h.igst||0).toFixed(2)},${Number(h.cgst||0).toFixed(2)},${Number(h.sgst||0).toFixed(2)},0`);
+          });
+          dlTextFile(`hsn_${gstnFp}.csv`, rows.join('\n'), 'text/csv');
+          showToast('Downloaded GST Offline Tool hsn.csv!');
         });
         const auditHsnBtn = document.getElementById('gf-audit-hsn-btn');
         if (auditHsnBtn) auditHsnBtn.addEventListener('click', () => {
@@ -13808,6 +14820,9 @@ STRICT RULES:
             if (Array.isArray(data.auditLogs)) biz.auditLogs = data.auditLogs;
             if (data.brsCleared) biz.brsCleared = data.brsCleared;
             if (Array.isArray(data.productionLogs)) biz.productionLogs = data.productionLogs;
+          if (Array.isArray(data.damageEntries)) biz.damageEntries = data.damageEntries;
+          if (Array.isArray(data.consumableEntries)) biz.consumableEntries = data.consumableEntries;
+          if (Array.isArray(data.reminders)) biz.reminders = data.reminders;
             savePlatform(biz.id); showToast('Backup restored!'); renderRoot();
           } catch (err) { showToast('Invalid JSON file', 'error'); }
         });
@@ -14087,7 +15102,7 @@ STRICT RULES:
       ];
 
       function runAppShortcut(actionId) {
-        const biz = getActiveBusiness();
+        const biz = getCurrentBusiness();
         if (!biz) return;
         const goView = (viewId, perm, beforeFn) => {
           if (perm && !hasPerm(perm)) { showToast('Permission required for this section', 'error'); return; }
@@ -14162,7 +15177,7 @@ STRICT RULES:
       }
 
       function openQuickSpotlight(initialMode = 'all') {
-        const biz = getActiveBusiness();
+        const biz = getCurrentBusiness();
         if (!biz) return;
         ensureAccountingProData(biz);
         const { suppliers, customers } = getPartyLedgers(biz);
@@ -14237,7 +15252,7 @@ STRICT RULES:
           }
         }));
 
-        const prodItems = (biz.products || []).map(p => ({
+        const prodItems = (biz.products || []).filter(p => !p.hideFromStock).map(p => ({
           kind: 'product',
           subLabel: `Code: ${p.barcode || p.sku || '-'} • HSN: ${p.hsn || '-'} • GST ${p.gstRate || 0}%`,
           name: p.name,
@@ -14369,6 +15384,194 @@ STRICT RULES:
         setTimeout(() => inp.focus(), 40);
       }
 
+      function playReminderChime() {
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          [523.25, 659.25, 783.99].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.16);
+            gain.gain.setValueAtTime(0.18, ctx.currentTime + idx * 0.16);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.16 + 0.35);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + idx * 0.16);
+            osc.stop(ctx.currentTime + idx * 0.16 + 0.36);
+          });
+        } catch (e) {}
+      }
+
+      function updateReminderBadge() {
+        const badge = document.getElementById('header-rem-badge');
+        const biz = getCurrentBusiness();
+        if (!badge || !biz) return;
+        const pending = (biz.reminders || []).filter(r => !r.done && r.dueDate).length;
+        if (pending > 0) { badge.textContent = String(pending); badge.classList.remove('hidden'); }
+        else { badge.classList.add('hidden'); }
+      }
+
+      function checkDueReminders() {
+        const biz = getCurrentBusiness();
+        if (!biz || !Array.isArray(biz.reminders)) return;
+        updateReminderBadge();
+        const now = new Date();
+        const nowMs = now.getTime();
+        const due = biz.reminders.find(r => {
+          if (r.done || !r.dueDate) return false;
+          if (r.snoozeUntil && nowMs < r.snoozeUntil) return false;
+          if (r.alarmedAt && (nowMs - r.alarmedAt) < 60000) return false;
+          const dtStr = `${r.dueDate}T${r.dueTime || '09:00'}:00`;
+          const dueMs = new Date(dtStr).getTime();
+          return !isNaN(dueMs) && nowMs >= dueMs;
+        });
+        if (!due) return;
+        due.alarmedAt = nowMs;
+        playReminderChime();
+        try {
+          if (window.Notification && Notification.permission === 'granted') {
+            new Notification(`⏰ FreshBooks Reminder: ${due.title}`, { body: `${due.category || 'Reminder'}${due.partyName ? ' — ' + due.partyName : ''}${due.notes ? ': ' + due.notes : ''}` });
+          }
+        } catch (e) {}
+        openModal(`⏰ Reminder Alarm — ${due.category || 'Alert'}`, `
+          <div class="space-y-4 text-sm">
+            <div class="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-1.5">
+              <div class="text-base font-extrabold text-amber-950">${escapeHtml(due.title)}</div>
+              ${due.partyName ? `<div class="text-xs font-bold text-amber-800">Party: ${escapeHtml(due.partyName)}</div>` : ''}
+              <div class="text-xs text-amber-900">Scheduled: <strong>${escapeHtml(due.dueDate)} at ${escapeHtml(due.dueTime || '09:00')}</strong></div>
+              ${due.notes ? `<div class="text-xs text-slate-700 pt-1">${escapeHtml(due.notes)}</div>` : ''}
+            </div>
+            <div class="flex flex-wrap justify-end gap-2">
+              <button type="button" id="rem-snooze-btn" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Snooze 15 min</button>
+              <button type="button" id="rem-done-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">✓ Mark Done</button>
+            </div>
+          </div>
+        `, 'max-w-md');
+        document.getElementById('rem-snooze-btn').addEventListener('click', () => {
+          due.snoozeUntil = Date.now() + 15 * 60 * 1000;
+          savePlatform(biz.id); closeModal(); showToast('Reminder snoozed for 15 minutes');
+        });
+        document.getElementById('rem-done-btn').addEventListener('click', () => {
+          due.done = true; savePlatform(biz.id); updateReminderBadge(); closeModal(); showToast('Reminder marked Done!');
+          if (currentView === 'reminders') renderRoot();
+        });
+      }
+      setInterval(checkDueReminders, 15000);
+      const hdrRemBtn = document.getElementById('header-reminders-btn');
+      if (hdrRemBtn) hdrRemBtn.addEventListener('click', () => { currentView = 'reminders'; renderRoot(); });
+
+      function renderRemindersView(el, biz) {
+        if (!Array.isArray(biz.reminders)) biz.reminders = [];
+        updateReminderBadge();
+        const activeRems = biz.reminders.filter(r => !r.done);
+        const doneRems = biz.reminders.filter(r => r.done);
+        const notifPerm = (window.Notification && Notification.permission) || 'unsupported';
+
+        el.innerHTML = `
+          <div class="space-y-5 max-w-5xl mx-auto">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-extrabold text-slate-900">🔔 Notes &amp; Reminders (with Alarm Notification)</h2>
+                  <p class="text-xs text-slate-500">Set Supplier Payment due alarms, Customer Call-backs, Purchase To-Do Lists &amp; Shop Notes.</p>
+                </div>
+                ${notifPerm !== 'granted' && notifPerm !== 'unsupported' ? `<button type="button" id="rem-enable-notif" class="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold border border-amber-300">Enable Browser Alarm Notifications</button>` : `<span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">✓ In-App Alarm Active</span>`}
+              </div>
+              <form id="rem-add-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end text-xs">
+                <div class="sm:col-span-2"><label class="block font-semibold text-slate-600 mb-1">Reminder / Note Title *</label><input name="title" required placeholder="e.g. Pay ABC Distributors ₹25,000 / Order Rice" class="w-full px-3 py-2 border rounded-xl font-semibold" /></div>
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">Category</label>
+                  <select name="category" class="w-full px-3 py-2 border rounded-xl bg-white font-semibold">
+                    <option value="Supplier Payment">Supplier Payment</option>
+                    <option value="Customer Follow-up">Customer Follow-up</option>
+                    <option value="Call Back">Call Back</option>
+                    <option value="Purchase List">Purchase List</option>
+                    <option value="General Note">General Note</option>
+                  </select>
+                </div>
+                <div><label class="block font-semibold text-slate-600 mb-1">Party / Person</label><input name="partyName" placeholder="Optional" class="w-full px-3 py-2 border rounded-xl" /></div>
+                <div><label class="block font-semibold text-slate-600 mb-1">Alarm Date (Optional)</label><input name="dueDate" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" /></div>
+                <div><label class="block font-semibold text-slate-600 mb-1">Alarm Time</label><input name="dueTime" type="time" value="10:00" class="w-full px-3 py-2 border rounded-xl" /></div>
+                <div class="sm:col-span-2 lg:col-span-4"><label class="block font-semibold text-slate-600 mb-1">Notes / Items to Buy / Details</label><input name="notes" placeholder="Write any extra details or checklist items..." class="w-full px-3 py-2 border rounded-xl" /></div>
+                <div class="sm:col-span-2"><button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm">+ Save Note / Set Reminder</button></div>
+              </form>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-4 py-3 bg-amber-50/70 border-b border-amber-200 font-extrabold text-sm text-amber-950">Active Reminders &amp; Notes (${activeRems.length})</div>
+                <div class="divide-y divide-slate-100">
+                  ${activeRems.length ? activeRems.slice().reverse().map(r => `
+                    <div class="p-4 flex items-start justify-between gap-3">
+                      <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${escapeHtml(r.category || 'Note')}</span>
+                          ${r.dueDate ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">⏰ ${escapeHtml(r.dueDate)} ${escapeHtml(r.dueTime || '')}</span>` : ''}
+                        </div>
+                        <div class="text-sm font-bold text-slate-900">${escapeHtml(r.title)}</div>
+                        ${r.partyName ? `<div class="text-xs font-semibold text-slate-600">Party: ${escapeHtml(r.partyName)}</div>` : ''}
+                        ${r.notes ? `<div class="text-xs text-slate-500">${escapeHtml(r.notes)}</div>` : ''}
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" data-rem-toggle="${r.id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold border border-emerald-200">✓ Done</button>
+                        <button type="button" data-rem-del="${r.id}" class="px-2 py-1.5 rounded-lg text-rose-500 hover:bg-rose-50 text-xs font-bold">✕</button>
+                      </div>
+                    </div>
+                  `).join('') : `<div class="p-8 text-center text-xs text-slate-400">No active reminders or notes. Add one above!</div>`}
+                </div>
+              </div>
+
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 font-extrabold text-sm text-slate-700">Completed (${doneRems.length})</div>
+                <div class="divide-y divide-slate-100">
+                  ${doneRems.length ? doneRems.slice().reverse().map(r => `
+                    <div class="p-3.5 flex items-center justify-between gap-3 opacity-70">
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold line-through text-slate-600 truncate">${escapeHtml(r.title)}</div>
+                        <div class="text-[11px] text-slate-400">${escapeHtml(r.category)} ${r.dueDate ? '• ' + r.dueDate : ''}</div>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" data-rem-toggle="${r.id}" class="text-xs text-blue-600 font-bold hover:underline">Reopen</button>
+                        <button type="button" data-rem-del="${r.id}" class="text-xs text-rose-500 font-bold">✕</button>
+                      </div>
+                    </div>
+                  `).join('') : `<div class="p-8 text-center text-xs text-slate-400">Completed reminders appear here.</div>`}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        const enBtn = document.getElementById('rem-enable-notif');
+        if (enBtn) enBtn.addEventListener('click', () => {
+          if (window.Notification) Notification.requestPermission().then(() => renderRemindersView(el, biz));
+        });
+        document.getElementById('rem-add-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          biz.reminders.push({
+            id: 'rem_' + Date.now(),
+            title: (fd.get('title') || '').trim(),
+            category: fd.get('category') || 'General Note',
+            partyName: (fd.get('partyName') || '').trim(),
+            dueDate: fd.get('dueDate') || '',
+            dueTime: fd.get('dueTime') || '10:00',
+            notes: (fd.get('notes') || '').trim(),
+            done: false,
+            createdAt: todayISO(0)
+          });
+          savePlatform(biz.id);
+          showToast('Saved Note / Reminder!');
+          renderRemindersView(el, biz);
+        });
+        el.querySelectorAll('[data-rem-toggle]').forEach(btn => btn.addEventListener('click', () => {
+          const r = biz.reminders.find(x => x.id === btn.dataset.remToggle);
+          if (r) { r.done = !r.done; savePlatform(biz.id); renderRemindersView(el, biz); }
+        }));
+        el.querySelectorAll('[data-rem-del]').forEach(btn => btn.addEventListener('click', () => {
+          biz.reminders = biz.reminders.filter(x => x.id !== btn.dataset.remDel);
+          savePlatform(biz.id); renderRemindersView(el, biz);
+        }));
+      }
+
       function renderShortcutsGuide(el, biz) {
         el.innerHTML = `
           <div class="space-y-5 max-w-5xl mx-auto">
@@ -14439,80 +15642,63 @@ STRICT RULES:
         refreshIcons();
       }
 
-      // Global Keyboard Shortcut Listener (Desktop Power-User Mode)
-      document.addEventListener('keydown', (e) => {
-        if (!platform.session || !getActiveBusiness()) return;
+      // Global Keyboard Shortcut Listener (Capture Phase — Bulletproof on Windows Chrome/Edge/PWA)
+      window.addEventListener('keydown', (e) => {
+        if (!platform.session || !getCurrentBusiness()) return;
         const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
         const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
         const key = (e.key || '').toLowerCase();
+        const code = e.code || '';
         const ctrl = e.ctrlKey || e.metaKey;
         const alt = e.altKey;
+        const stopAndRun = (id) => { e.preventDefault(); e.stopImmediatePropagation(); runAppShortcut(id); };
 
-        // 1. Escape: close modal or go back (works everywhere)
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          runAppShortcut('n_esc');
-          return;
-        }
-        // 2. Ctrl+K: Universal Quick Jump
-        if (ctrl && !alt && key === 'k') { e.preventDefault(); runAppShortcut('s_all'); return; }
-        // 3. Ctrl+S: Save / Confirm active form
-        if (ctrl && !alt && key === 's') { e.preventDefault(); runAppShortcut('a_save'); return; }
-        // 4. Ctrl+P: Print active bill / view
-        if (ctrl && !alt && key === 'p') { e.preventDefault(); runAppShortcut('a_print'); return; }
+        // 1. Escape: close modal or go back
+        if (e.key === 'Escape' || code === 'Escape') { stopAndRun('n_esc'); return; }
+        // 2. Ctrl+K / Ctrl+S / Ctrl+P
+        if (ctrl && !alt && (key === 'k' || code === 'KeyK')) { stopAndRun('s_all'); return; }
+        if (ctrl && !alt && (key === 's' || code === 'KeyS')) { stopAndRun('a_save'); return; }
+        if (ctrl && !alt && (key === 'p' || code === 'KeyP')) { stopAndRun('a_print'); return; }
 
-        // 5. Function Keys (F1, F2, F4–F9, Alt+F8, Alt+F9)
-        if (!ctrl && e.key === 'F1') { e.preventDefault(); runAppShortcut('a_guide'); return; }
-        if (!ctrl && !alt && e.key === 'F2') { e.preventDefault(); runAppShortcut('a_save'); return; }
-        if (!ctrl && !alt && e.key === 'F4') { e.preventDefault(); runAppShortcut('v_contra'); return; }
-        if (!ctrl && !alt && e.key === 'F5') { e.preventDefault(); runAppShortcut('v_payment'); return; }
-        if (!ctrl && !alt && e.key === 'F6') { e.preventDefault(); runAppShortcut('v_receipt'); return; }
-        if (!ctrl && !alt && e.key === 'F7') { e.preventDefault(); runAppShortcut('v_journal'); return; }
-        if (!ctrl && !alt && e.key === 'F8') { e.preventDefault(); runAppShortcut('v_sales'); return; }
-        if (!ctrl && !alt && e.key === 'F9') { e.preventDefault(); runAppShortcut('v_purchase'); return; }
-        if (!ctrl && alt && e.key === 'F8') { e.preventDefault(); runAppShortcut('v_sales_ret'); return; }
-        if (!ctrl && alt && e.key === 'F9') { e.preventDefault(); runAppShortcut('v_pur_ret'); return; }
+        // 3. Function Keys (F1, F2, F4–F9, Alt+F8, Alt+F9)
+        if (!ctrl && (e.key === 'F1' || code === 'F1')) { stopAndRun('a_guide'); return; }
+        if (!ctrl && !alt && (e.key === 'F2' || code === 'F2')) { stopAndRun('a_save'); return; }
+        if (!ctrl && !alt && (e.key === 'F4' || code === 'F4')) { stopAndRun('v_contra'); return; }
+        if (!ctrl && !alt && (e.key === 'F5' || code === 'F5')) { stopAndRun('v_payment'); return; }
+        if (!ctrl && !alt && (e.key === 'F6' || code === 'F6')) { stopAndRun('v_receipt'); return; }
+        if (!ctrl && !alt && (e.key === 'F7' || code === 'F7')) { stopAndRun('v_journal'); return; }
+        if (!ctrl && !alt && (e.key === 'F8' || code === 'F8')) { stopAndRun('v_sales'); return; }
+        if (!ctrl && !alt && (e.key === 'F9' || code === 'F9')) { stopAndRun('v_purchase'); return; }
+        if (!ctrl && alt && (e.key === 'F8' || code === 'F8')) { stopAndRun('v_sales_ret'); return; }
+        if (!ctrl && alt && (e.key === 'F9' || code === 'F9')) { stopAndRun('v_pur_ret'); return; }
 
-        // 6. Alt + Navigation / Search / Module Keys
+        // 4. Alt + Navigation / Search / Module Keys (match both e.key and e.code)
         if (alt && !ctrl) {
-          if (e.key === 'ArrowLeft')  { e.preventDefault(); runAppShortcut('n_back'); return; }
-          if (e.key === 'ArrowRight') { e.preventDefault(); runAppShortcut('n_fwd'); return; }
-          const altMap = {
-            'g': 's_all',
-            'c': 's_customer',
-            's': 's_supplier',
-            'l': 's_ledger',
-            'p': 's_product',
-            'h': 'n_home',
-            'm': 'n_menu',
-            'f': 'n_focus',
-            'q': 'v_quote',
-            'o': 'v_orders',
-            'i': 'm_pm',
-            'u': 'm_prod',
-            'k': 'm_stock',
-            'e': 'm_exp',
-            'd': 'm_counter',
-            'r': 'm_reports',
-            't': 'm_gst',
-            'a': 'm_acct',
-            'b': 'm_stmts',
-            'w': 'm_staff',
-            ',': 'm_settings'
+          if (e.key === 'ArrowLeft' || code === 'ArrowLeft')  { stopAndRun('n_back'); return; }
+          if (e.key === 'ArrowRight' || code === 'ArrowRight') { stopAndRun('n_fwd'); return; }
+          const altCodeMap = {
+            'KeyG': 's_all', 'KeyC': 's_customer', 'KeyS': 's_supplier', 'KeyL': 's_ledger', 'KeyP': 's_product',
+            'KeyH': 'n_home', 'KeyM': 'n_menu', 'KeyF': 'n_focus', 'KeyQ': 'v_quote', 'KeyO': 'v_orders',
+            'KeyI': 'm_pm', 'KeyU': 'm_prod', 'KeyK': 'm_stock', 'KeyE': 'm_exp', 'KeyD': 'm_counter',
+            'KeyR': 'm_reports', 'KeyT': 'm_gst', 'KeyA': 'm_acct', 'KeyB': 'm_stmts', 'KeyW': 'm_staff',
+            'Comma': 'm_settings', 'Slash': 'a_guide'
           };
-          if (altMap[key]) {
-            e.preventDefault();
-            runAppShortcut(altMap[key]);
-            return;
-          }
+          const altKeyMap = {
+            'g': 's_all', 'c': 's_customer', 's': 's_supplier', 'l': 's_ledger', 'p': 's_product',
+            'h': 'n_home', 'm': 'n_menu', 'f': 'n_focus', 'q': 'v_quote', 'o': 'v_orders',
+            'i': 'm_pm', 'u': 'm_prod', 'k': 'm_stock', 'e': 'm_exp', 'd': 'm_counter',
+            'r': 'm_reports', 't': 'm_gst', 'a': 'm_acct', 'b': 'm_stmts', 'w': 'm_staff',
+            ',': 'm_settings', '/': 'a_guide'
+          };
+          const hit = altCodeMap[code] || altKeyMap[key];
+          if (hit) { stopAndRun(hit); return; }
         }
 
-        // 7. Shift + ? when not typing: Open Shortcuts Guide
+        // 5. Shift + ? when not typing: Open Shortcuts Guide
         if (!isTyping && !ctrl && !alt && e.key === '?') {
-          e.preventDefault();
-          runAppShortcut('a_guide');
+          stopAndRun('a_guide');
         }
-      });
+      }, true);
       const headerLogoutEl = document.getElementById('header-logout-btn');
       if (headerLogoutEl) headerLogoutEl.addEventListener('click', () => {
         const lb = document.getElementById('logout-btn');
