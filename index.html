@@ -8341,6 +8341,7 @@ STRICT RULES:
               <button data-inv-tab="physical" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Physical Stock Entry</button>
               <button data-inv-tab="damage" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${isDmg ? 'bg-rose-600 text-white shadow-sm' : 'bg-white border border-rose-200 text-rose-700 hover:bg-rose-50'}">Damage Entry (${pendingDmgCount})</button>
               <button data-inv-tab="consumables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isDmg ? 'bg-purple-600 text-white shadow-sm' : 'bg-white border border-purple-200 text-purple-700 hover:bg-purple-50'}">Consumables / Self-Use</button>
+              <button data-inv-tab="expiry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-amber-300 text-amber-800 hover:bg-amber-50">⏰ Expiry Tracker (${getExpiryAlertCount(biz)})</button>
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
@@ -8472,8 +8473,228 @@ STRICT RULES:
         }));
       }
 
+      let expiryFilterMode = 'all';
+      function getExpiryAlertCount(biz) {
+        const nowMs = new Date(todayISO(0) + 'T00:00:00').getTime();
+        return (biz.products || []).filter(p => {
+          if (p.hideFromStock || !(Number(p.stock) > 0) || !p.expiryDate) return false;
+          const dMs = new Date(p.expiryDate + 'T00:00:00').getTime();
+          if (isNaN(dMs)) return false;
+          return Math.floor((dMs - nowMs) / 86400000) <= 30;
+        }).length;
+      }
+
+      function renderExpiryTracker(el, biz) {
+        if (!Array.isArray(biz.damageEntries)) biz.damageEntries = [];
+        const todayStr = todayISO(0);
+        const nowMs = new Date(todayStr + 'T00:00:00').getTime();
+        const pendingDmgCount = biz.damageEntries.filter(d => d.status !== 'Returned').length;
+
+        const tracked = (biz.products || []).filter(p => !p.hideFromStock && p.expiryDate).map(p => {
+          const dMs = new Date(p.expiryDate + 'T00:00:00').getTime();
+          const daysLeft = isNaN(dMs) ? 9999 : Math.floor((dMs - nowMs) / 86400000);
+          const stock = Number(p.stock) || 0;
+          const cost = Number(p.landingCost || p.purchaseRate || 0);
+          const val = Number((stock * cost).toFixed(2));
+          let status = 'safe';
+          if (daysLeft < 0) status = 'expired';
+          else if (daysLeft <= 30) status = 'soon30';
+          else if (daysLeft <= 90) status = 'soon90';
+          return { p, daysLeft, stock, cost, val, status };
+        }).sort((a, b) => a.daysLeft - b.daysLeft);
+
+        const expiredList = tracked.filter(x => x.status === 'expired' && x.stock > 0);
+        const soon30List = tracked.filter(x => x.status === 'soon30' && x.stock > 0);
+        const soon90List = tracked.filter(x => x.status === 'soon90' && x.stock > 0);
+        const safeList = tracked.filter(x => x.status === 'safe');
+
+        const filtered = tracked.filter(x => {
+          if (expiryFilterMode === 'expired') return x.status === 'expired';
+          if (expiryFilterMode === 'soon30') return x.status === 'soon30';
+          if (expiryFilterMode === 'soon90') return x.status === 'soon90';
+          if (expiryFilterMode === 'safe') return x.status === 'safe';
+          return true;
+        });
+
+        const untrackedProds = (biz.products || []).filter(p => !p.hideFromStock && !p.expiryDate);
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="flex flex-wrap gap-2">
+              <button data-inv-tab="quick" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Quick Stock Entry</button>
+              <button data-inv-tab="correction" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Stock Correction (+/- &amp; Set Qty)</button>
+              <button data-inv-tab="physical" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Physical Stock Entry</button>
+              <button data-inv-tab="damage" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-rose-200 text-rose-700 hover:bg-rose-50">Damage Entry (${pendingDmgCount})</button>
+              <button data-inv-tab="consumables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-purple-200 text-purple-700 hover:bg-purple-50">Consumables / Self-Use</button>
+              <button data-inv-tab="expiry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-600 text-white shadow-sm">⏰ Expiry Tracker (${expiredList.length + soon30List.length})</button>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4">
+                <div class="text-[11px] font-bold uppercase text-rose-700">Expired (In Stock)</div>
+                <div class="text-xl font-extrabold text-rose-900 mt-1">${expiredList.length} items</div>
+                <div class="text-xs font-semibold text-rose-700 mt-0.5">Value: ${fmtINR(expiredList.reduce((s, x) => s + x.val, 0))}</div>
+              </div>
+              <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                <div class="text-[11px] font-bold uppercase text-amber-800">Expiring ≤ 30 Days</div>
+                <div class="text-xl font-extrabold text-amber-950 mt-1">${soon30List.length} items</div>
+                <div class="text-xs font-semibold text-amber-800 mt-0.5">At Risk: ${fmtINR(soon30List.reduce((s, x) => s + x.val, 0))}</div>
+              </div>
+              <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4">
+                <div class="text-[11px] font-bold uppercase text-blue-800">Watchlist 31–90 Days</div>
+                <div class="text-xl font-extrabold text-blue-950 mt-1">${soon90List.length} items</div>
+                <div class="text-xs font-semibold text-blue-800 mt-0.5">Value: ${fmtINR(soon90List.reduce((s, x) => s + x.val, 0))}</div>
+              </div>
+              <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
+                <div class="text-[11px] font-bold uppercase text-emerald-800">Safe (&gt; 90 Days)</div>
+                <div class="text-xl font-extrabold text-emerald-950 mt-1">${safeList.length} items</div>
+                <div class="text-xs font-semibold text-emerald-800 mt-0.5">Tracked Total: ${tracked.length}</div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+              <div>
+                <h2 class="text-sm sm:text-base font-bold text-slate-900">Quick Assign Expiry Date to Product</h2>
+                <p class="text-xs text-slate-500">Set or update expiry dates for FMCG, dairy, medicine, and packaged items. Expired stock can be moved to Damage Entry in 1 click.</p>
+              </div>
+              <form id="exp-assign-form" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Select Product</label>
+                  <select name="prodId" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                    <option value="">-- Choose product (${untrackedProds.length} without expiry) --</option>
+                    ${(biz.products || []).filter(p => !p.hideFromStock).map(p => `<option value="${p.id}">${escapeHtml(p.name)} (Stk: ${p.stock || 0}${p.expiryDate ? ' · Exp: ' + p.expiryDate : ''})</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-rose-700 mb-1">Expiry Date *</label>
+                  <input name="expiryDate" type="date" required class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" />
+                </div>
+                <div>
+                  <button type="submit" class="w-full px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-bold shadow-sm">Save Expiry Date</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
+                  <button data-exp-f="all" class="px-3 py-1.5 rounded-lg text-xs font-bold ${expiryFilterMode === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">All (${tracked.length})</button>
+                  <button data-exp-f="expired" class="px-3 py-1.5 rounded-lg text-xs font-bold ${expiryFilterMode === 'expired' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700'}">Expired (${tracked.filter(x => x.status === 'expired').length})</button>
+                  <button data-exp-f="soon30" class="px-3 py-1.5 rounded-lg text-xs font-bold ${expiryFilterMode === 'soon30' ? 'bg-amber-600 text-white' : 'bg-amber-50 text-amber-800'}">≤ 30 Days (${tracked.filter(x => x.status === 'soon30').length})</button>
+                  <button data-exp-f="soon90" class="px-3 py-1.5 rounded-lg text-xs font-bold ${expiryFilterMode === 'soon90' ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700'}">31–90 Days (${tracked.filter(x => x.status === 'soon90').length})</button>
+                  <button data-exp-f="safe" class="px-3 py-1.5 rounded-lg text-xs font-bold ${expiryFilterMode === 'safe' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700'}">Safe (${safeList.length})</button>
+                </div>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs sm:text-sm">
+                  <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th class="px-4 py-2.5">Product</th>
+                      <th class="px-3 py-2.5">Supplier</th>
+                      <th class="px-3 py-2.5 text-center">Stock</th>
+                      <th class="px-3 py-2.5">Expiry Date</th>
+                      <th class="px-3 py-2.5">Status</th>
+                      <th class="px-3 py-2.5 text-right">Stock Cost</th>
+                      <th class="px-4 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${filtered.length ? filtered.map(({ p, daysLeft, stock, val, status }) => {
+                      const badge = status === 'expired'
+                        ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800">Expired ${Math.abs(daysLeft)}d ago</span>`
+                        : status === 'soon30'
+                          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900">${daysLeft === 0 ? 'Expires Today' : daysLeft + 'd left'}</span>`
+                          : status === 'soon90'
+                            ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800">${daysLeft}d left</span>`
+                            : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">${daysLeft}d left</span>`;
+                      return `
+                        <tr class="${status === 'expired' && stock > 0 ? 'bg-rose-50/40' : ''}">
+                          <td class="px-4 py-2.5"><div class="font-bold text-slate-900">${escapeHtml(p.name)}</div><div class="text-[11px] text-slate-500 font-mono">${escapeHtml(p.barcode || p.sku || '')}</div></td>
+                          <td class="px-3 py-2.5 text-xs text-slate-600">${escapeHtml(p.lastSupplier || '—')}</td>
+                          <td class="px-3 py-2.5 text-center font-bold">${stock}</td>
+                          <td class="px-3 py-2.5 font-mono font-semibold text-slate-800">${escapeHtml(p.expiryDate)}</td>
+                          <td class="px-3 py-2.5">${badge}</td>
+                          <td class="px-3 py-2.5 text-right font-semibold">${fmtINR(val)}</td>
+                          <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                            ${stock > 0 ? `<button data-exp-dmg="${p.id}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold">Move to Damage</button>` : ''}
+                            <button data-exp-clear="${p.id}" class="px-2 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-semibold">Clear Date</button>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('') : `<tr><td colspan="7" class="p-8 text-center text-xs text-slate-400">No products with expiry dates in this filter. Assign an expiry date above or inside Product Master.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+
+        el.querySelectorAll('[data-inv-tab]').forEach(b => b.addEventListener('click', () => {
+          inventoryTab = b.dataset.invTab;
+          renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        el.querySelectorAll('[data-exp-f]').forEach(b => b.addEventListener('click', () => {
+          expiryFilterMode = b.dataset.expF;
+          renderExpiryTracker(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        const assignForm = document.getElementById('exp-assign-form');
+        if (assignForm) assignForm.addEventListener('submit', e => {
+          e.preventDefault(); const fd = new FormData(e.target);
+          const p = (biz.products || []).find(x => x.id === fd.get('prodId'));
+          if (!p) return;
+          p.expiryDate = (fd.get('expiryDate') || '').trim();
+          savePlatform(biz.id);
+          showToast(`Expiry date saved for ${p.name}!`, 'success');
+          renderExpiryTracker(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        el.querySelectorAll('[data-exp-clear]').forEach(btn => btn.addEventListener('click', () => {
+          const p = (biz.products || []).find(x => x.id === btn.dataset.expClear);
+          if (!p) return;
+          p.expiryDate = '';
+          savePlatform(biz.id);
+          showToast(`Expiry date cleared for ${p.name}`);
+          renderExpiryTracker(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        el.querySelectorAll('[data-exp-dmg]').forEach(btn => btn.addEventListener('click', () => {
+          const p = (biz.products || []).find(x => x.id === btn.dataset.expDmg);
+          if (!p || !(Number(p.stock) > 0)) return;
+          const curQty = Number(p.stock) || 0;
+          openModal('Move Expired Stock to Damage Entry', `
+            <form id="exp-to-dmg-form" class="space-y-3 text-sm">
+              <p class="text-xs text-slate-600">Move <strong>${escapeHtml(p.name)}</strong> (Expiry: <span class="font-mono font-bold text-rose-700">${escapeHtml(p.expiryDate)}</span>) to Damage Entry. You can then load it in 1 click inside <strong>Purchase Returns (Debit Note)</strong> to claim supplier credit.</p>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="block text-xs font-semibold mb-1">Qty to Move *</label><input name="qty" type="number" step="any" min="0.01" max="${curQty}" value="${curQty}" required class="w-full px-3 py-2 border rounded-lg font-bold" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Supplier (for Return)</label><input name="supplier" value="${escapeHtml(p.lastSupplier || '')}" placeholder="Supplier Name" class="w-full px-3 py-2 border rounded-lg" /></div>
+              </div>
+              <div class="flex justify-end gap-2 pt-3 border-t">
+                <button type="button" id="cancel-exp-dmg" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button>
+                <button type="submit" class="px-4 py-2 bg-rose-600 text-white rounded-lg text-xs font-bold">Move to Damage Entry</button>
+              </div>
+            </form>
+          `, 'max-w-md');
+          document.getElementById('cancel-exp-dmg').addEventListener('click', closeModal);
+          document.getElementById('exp-to-dmg-form').addEventListener('submit', ev => {
+            ev.preventDefault(); const fd = new FormData(ev.target);
+            const qty = Math.min(curQty, Math.max(0.01, Number(fd.get('qty')) || 0));
+            const unitCost = Number(p.landingCost || p.purchaseRate || 0);
+            p.stock = Math.max(0, Number((curQty - qty).toFixed(3)));
+            if (Array.isArray(p.batches) && p.batches[0]) p.batches[0].stock = Math.max(0, Number(((Number(p.batches[0].stock) || 0) - qty).toFixed(3)));
+            biz.damageEntries.push({
+              id: 'dmg_' + Date.now(), date: todayISO(0), productId: p.id, productName: p.name,
+              hsn: p.hsn || '0000', gst: Number(p.gst) || 0, qty, unitCost, totalCost: Number((qty * unitCost).toFixed(2)),
+              supplierName: (fd.get('supplier') || '').trim(), reason: `Expired (${p.expiryDate})`,
+              status: 'Pending Return', createdBy: getActiveUser().name
+            });
+            savePlatform(biz.id); closeModal();
+            showToast(`Moved ${qty} × ${p.name} to Damage Entry!`, 'success');
+            renderExpiryTracker(el, biz); if (window.lucide) lucide.createIcons();
+          });
+        }));
+      }
+
       function renderInventory(el, biz) {
         if (inventoryTab === 'damage' || inventoryTab === 'consumables') { renderDamageConsumables(el, biz, inventoryTab); return; }
+        if (inventoryTab === 'expiry') { renderExpiryTracker(el, biz); return; }
         if (!Array.isArray(biz.stockAdjustments)) biz.stockAdjustments = [];
         const list = biz.products.filter(p => !p.hideFromStock && (!inventorySearch.trim() || p.name.toLowerCase().includes(inventorySearch.toLowerCase()) || String(p.sku || '').includes(inventorySearch) || String(p.barcode || '').toLowerCase().includes(inventorySearch.toLowerCase())));
 
@@ -8485,6 +8706,7 @@ STRICT RULES:
               <button data-inv-tab="physical" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${inventoryTab === 'physical' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}">Physical Stock Entry (Bulk Audit)</button>
               <button data-inv-tab="damage" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-rose-200 text-rose-700 hover:bg-rose-50">Damage Entry (${(biz.damageEntries || []).filter(d => d.status !== 'Returned').length})</button>
               <button data-inv-tab="consumables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-purple-200 text-purple-700 hover:bg-purple-50">Consumables / Self-Use</button>
+              <button data-inv-tab="expiry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-amber-300 text-amber-800 hover:bg-amber-50">⏰ Expiry Tracker (${getExpiryAlertCount(biz)})</button>
             </div>
 
             ${inventoryTab === 'quick' ? `
@@ -8499,7 +8721,8 @@ STRICT RULES:
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Opening Stock *</label><input name="stock" type="number" step="any" required value="0" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-rose-700 mb-1">Min Stock Alert</label><input name="minStock" type="number" step="any" value="0" placeholder="e.g. 5" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">MRP ₹</label><input name="mrp" type="number" step="0.01" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
-                  <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Barcode(s)</label><input name="barcode" placeholder="Comma for multiple" class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold text-rose-700 mb-1">Expiry Date</label><input name="expiryDate" type="date" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Barcode(s)</label><input name="barcode" placeholder="Comma for multiple" class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" /></div>
                   <div class="sm:col-span-2 lg:col-span-3"><button type="submit" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-bold shadow-sm">+ Add / Save Stock Item</button></div>
                 </form>
               </div>
@@ -8664,7 +8887,8 @@ STRICT RULES:
             id: 'p_' + Date.now(), sku: '890' + Math.floor(100 + Math.random() * 900),
             barcode: (fd.get('barcode') || '').trim(), name: fd.get('name').trim(),
             category: 'Supermarket', hsn: (fd.get('hsn') || '').trim() || '0000', gst: g,
-            purchaseRate: pr, landingCost: lc, saleRate: sr, mrp, stock: Number(fd.get('stock')) || 0, minStock
+            purchaseRate: pr, landingCost: lc, saleRate: sr, mrp, stock: Number(fd.get('stock')) || 0, minStock,
+            expiryDate: (fd.get('expiryDate') || '').trim()
           });
           savePlatform(biz.id);
           showToast('Stock item added!', 'success');
@@ -8686,6 +8910,7 @@ STRICT RULES:
                 <div><label class="block text-xs font-semibold mb-1">Sale Rate</label><input name="saleRate" type="number" step="0.01" value="${p.saleRate || 0}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold mb-1">Stock Qty</label><input name="stock" type="number" step="any" value="${p.stock || 0}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold text-rose-700 mb-1">Min Stock Alert</label><input name="minStock" type="number" step="any" min="0" value="${p.minStock || 0}" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
+                <div class="sm:col-span-2"><label class="block text-xs font-semibold text-rose-700 mb-1">Expiry Date (Optional)</label><input name="expiryDate" type="date" value="${escapeHtml(p.expiryDate || '')}" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
               </div>
               <div class="flex justify-end gap-2 pt-3 border-t"><button type="button" id="cancel-edit-stk" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold">Save Changes</button></div>
             </form>
@@ -8702,6 +8927,7 @@ STRICT RULES:
               : Number((p.purchaseRate * (1 + p.gst / 100)).toFixed(2));
             p.saleRate = Number(fd.get('saleRate')) || 0; p.stock = Number(fd.get('stock')) || 0;
             p.minStock = Math.max(0, Number(fd.get('minStock')) || 0);
+            p.expiryDate = (fd.get('expiryDate') || '').trim();
             savePlatform(biz.id); closeModal(); showToast('Stock item updated!', 'success');
             renderInventory(el, biz); if (window.lucide) lucide.createIcons();
           });
@@ -10441,6 +10667,10 @@ STRICT RULES:
                 <div><label class="block text-xs font-semibold text-rose-700 mb-1">Minimum Stock Alert Qty</label><input name="minStock" type="number" step="any" min="0" value="${p.minStock || 0}" placeholder="0 = Off" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" /></div>
                 <div><label class="block text-xs font-semibold text-blue-800 mb-1">Category</label><input name="category" list="pm-cat-datalist" value="${escapeHtml(p.category || 'Supermarket')}" class="w-full px-3 py-2 text-sm border border-blue-200 rounded-lg" /><datalist id="pm-cat-datalist">${allCategories.map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}</datalist></div>
                 <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Name (Optional)</label><input name="lastSupplier" list="pm-sup-datalist" value="${escapeHtml(p.lastSupplier || '')}" placeholder="Supplier name for filtering" class="w-full px-3 py-2 text-sm border rounded-lg" /><datalist id="pm-sup-datalist">${allSuppliers.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}</datalist></div>
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-semibold text-rose-700 mb-1">Expiry Date (Optional — for Expiry Tracker)</label>
+                  <input name="expiryDate" type="date" value="${escapeHtml(p.expiryDate || '')}" class="w-full px-3 py-2 text-sm border border-rose-200 rounded-lg" />
+                </div>
                 <div class="sm:col-span-2 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200">
                   <label class="flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer">
                     <input type="checkbox" name="noBatch" ${p.noBatch ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
@@ -10480,18 +10710,19 @@ STRICT RULES:
             const taxOnMrpFlag = fd.get('taxOnMrp') === 'on';
             const noBatchFlag = fd.get('noBatch') === 'on';
             const hideFromStockFlag = fd.get('hideFromStock') === 'on';
+            const expiryDateVal = (fd.get('expiryDate') || '').trim();
             const isRspP = (g === 40 || taxOnMrpFlag) && mrpV > 0;
             const lc = isRspP ? Number((pr + (mrpV * g) / (100 + g)).toFixed(2)) : Number((pr * (1 + g / 100)).toFixed(2));
             if (prod) {
               prod.name = fd.get('name').trim(); prod.barcode = (fd.get('barcode') || '').trim(); prod.hsn = hsnV;
-              prod.gst = g; prod.taxOnMrp = taxOnMrpFlag; prod.noBatch = noBatchFlag; prod.hideFromStock = hideFromStockFlag; prod.purchaseRate = pr; prod.landingCost = lc; prod.saleRate = sr; prod.mrp = mrpV; prod.stock = Number(fd.get('stock')) || 0; prod.minStock = Math.max(0, Number(fd.get('minStock')) || 0); prod.reorder = prod.minStock; prod.category = (fd.get('category') || '').trim() || 'Supermarket'; prod.lastSupplier = (fd.get('lastSupplier') || '').trim();
+              prod.gst = g; prod.taxOnMrp = taxOnMrpFlag; prod.noBatch = noBatchFlag; prod.hideFromStock = hideFromStockFlag; prod.expiryDate = expiryDateVal; prod.purchaseRate = pr; prod.landingCost = lc; prod.saleRate = sr; prod.mrp = mrpV; prod.stock = Number(fd.get('stock')) || 0; prod.minStock = Math.max(0, Number(fd.get('minStock')) || 0); prod.reorder = prod.minStock; prod.category = (fd.get('category') || '').trim() || 'Supermarket'; prod.lastSupplier = (fd.get('lastSupplier') || '').trim();
               if (noBatchFlag) {
                 clubProductBatches(prod, mrpV, sr, pr, lc, prod.priceTiers);
                 prod.stock = Number(fd.get('stock')) || prod.stock;
                 if (prod.batches && prod.batches[0]) prod.batches[0].stock = prod.stock;
               }
             } else {
-              biz.products.push({ id: 'p_' + Date.now(), sku: '890' + Math.floor(100 + Math.random() * 900), barcode: (fd.get('barcode') || '').trim(), name: fd.get('name').trim(), category: (fd.get('category') || '').trim() || 'Supermarket', lastSupplier: (fd.get('lastSupplier') || '').trim(), hsn: hsnV, gst: g, taxOnMrp: taxOnMrpFlag, noBatch: noBatchFlag, hideFromStock: hideFromStockFlag, purchaseRate: pr, landingCost: lc, saleRate: sr, mrp: mrpV, stock: Number(fd.get('stock')) || 0, reorder: 5, priceTiers: [], minStock: Math.max(0, Number(fd.get('minStock')) || 0) });
+              biz.products.push({ id: 'p_' + Date.now(), sku: '890' + Math.floor(100 + Math.random() * 900), barcode: (fd.get('barcode') || '').trim(), name: fd.get('name').trim(), category: (fd.get('category') || '').trim() || 'Supermarket', lastSupplier: (fd.get('lastSupplier') || '').trim(), hsn: hsnV, gst: g, taxOnMrp: taxOnMrpFlag, noBatch: noBatchFlag, hideFromStock: hideFromStockFlag, expiryDate: expiryDateVal, purchaseRate: pr, landingCost: lc, saleRate: sr, mrp: mrpV, stock: Number(fd.get('stock')) || 0, reorder: 5, priceTiers: [], minStock: Math.max(0, Number(fd.get('minStock')) || 0) });
             }
             savePlatform(biz.id); closeModal(); showToast('Product Master saved!'); renderRoot();
           });
@@ -13265,6 +13496,7 @@ STRICT RULES:
                   <button data-gf-tab="gstr2b" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr2b' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-2A / 2B &amp; Recon</button>
                   <button data-gf-tab="gstr3b" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr3b' ? 'bg-violet-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-3B Summary</button>
                   <button data-gf-tab="gstr9" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='gstr9' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">GSTR-9 / 9C (Annual)</button>
+                  <button data-gf-tab="einvoice" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${gf.tab==='einvoice' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white border border-amber-300 text-amber-900 hover:bg-amber-50'}">🏛️ E-Invoice (IRN JSON)</button>
                 </div>
                 <div class="flex flex-wrap gap-1.5">
                   <button id="gf-json-btn" type="button" class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-100">Portal JSON</button>
@@ -13350,6 +13582,40 @@ STRICT RULES:
                     </table>
                   </div>
                 </div>
+
+                <!-- Table 8 — Nil-Rated, Exempted & Non-GST Outward Supplies -->
+                ${(() => {
+                  const nilSum = (arr) => arr.reduce((sum, s) => sum + (s.items || []).filter(it => Number(it.gst) === 0).reduce((a, b) => a + (Number(b.taxable) || Number(b.total) || 0), 0), 0);
+                  const regInter = nilSum(b2bSales.filter(s => s.taxType === 'INTER'));
+                  const regIntra = nilSum(b2bSales.filter(s => s.taxType !== 'INTER'));
+                  const unregInter = nilSum(sales.filter(s => !b2bSales.includes(s) && s.taxType === 'INTER'));
+                  const unregIntra = nilSum(sales.filter(s => !b2bSales.includes(s) && s.taxType !== 'INTER'));
+                  const totNil = regInter + regIntra + unregInter + unregIntra;
+                  return `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                          <h3 class="text-sm font-extrabold text-slate-900">Table 8 — Nil-Rated / Exempted Outward Supplies (0% GST)</h3>
+                          <p class="text-xs text-slate-500">Auto-computed from all 0% GST items sold in ${escapeHtml(rng.label)} (Fresh produce, Rice, Milk, Salt, etc.).</p>
+                        </div>
+                        <span class="px-3 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-emerald-800">Total Nil/Exempt: ${fmtINR(totNil)}</span>
+                      </div>
+                      <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs sm:text-sm">
+                          <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                            <tr><th class="px-3 py-2">Supply Category (GSTR-1 Table 8)</th><th class="px-3 py-2 text-right">Nil-Rated / Exempted Value</th></tr>
+                          </thead>
+                          <tbody class="divide-y divide-slate-100">
+                            <tr><td class="px-3 py-2">8A. Inter-State supplies to registered persons (B2B)</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(regInter)}</td></tr>
+                            <tr><td class="px-3 py-2">8B. Intra-State supplies to registered persons (B2B)</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(regIntra)}</td></tr>
+                            <tr><td class="px-3 py-2">8C. Inter-State supplies to unregistered persons (B2C)</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(unregInter)}</td></tr>
+                            <tr><td class="px-3 py-2">8D. Intra-State supplies to unregistered persons (B2C)</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(unregIntra)}</td></tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  `;
+                })()}
               </div>
             ` : gf.tab === 'hsn' ? `
               <!-- Dedicated HSN-Wise Summary Tab (Portal Upload Ready — Outward Table 12 & Inward!) -->
@@ -13490,7 +13756,7 @@ STRICT RULES:
                   </table>
                 </div>
               </div>
-            ` : `
+            ` : gf.tab === 'gstr9' ? `
               <!-- GSTR-9 / 9C Annual Return & Audit Reconciliation -->
               <div class="space-y-4">
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
@@ -13507,11 +13773,158 @@ STRICT RULES:
                   </div>
                 </div>
               </div>
+            ` : `
+              <!-- NIC E-Invoice (IRP Schema v1.1) Bulk & Single JSON Generator -->
+              <div class="space-y-4">
+                <div class="bg-white rounded-2xl border border-amber-200 p-4 sm:p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 class="text-sm sm:text-base font-extrabold text-slate-900">NIC E-Invoice JSON Generator (IRP Schema v1.1)</h3>
+                      <p class="text-xs text-slate-500 mt-0.5">Generates official NIC IRP v1.1 JSON files for B2B Tax Invoices in <strong>${escapeHtml(rng.label)}</strong>. Upload directly to <strong>einvoice1.gst.gov.in</strong> to generate IRN &amp; Signed QR Code.</p>
+                    </div>
+                    <button id="gf-einv-bulk-btn" type="button" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm" ${b2bSales.length ? '' : 'disabled'}>Download Bulk IRP v1.1 JSON (${b2bSales.length} B2B Bills)</button>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs">
+                    <div>
+                      <label class="block font-bold text-amber-950 mb-1">Seller GSTIN</label>
+                      <div class="font-mono font-bold text-slate-800 py-1">${escapeHtml(biz.gstin || 'Not Set (Add in Settings)')}</div>
+                    </div>
+                    <div>
+                      <label class="block font-bold text-amber-950 mb-1">Seller City / Location (IRP Required)</label>
+                      <input id="einv-seller-loc" value="${escapeHtml(biz.city || 'Kerala')}" placeholder="e.g., Kochi" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white text-xs font-semibold" />
+                    </div>
+                    <div>
+                      <label class="block font-bold text-amber-950 mb-1">Seller 6-Digit PIN Code (IRP Required)</label>
+                      <div class="flex gap-1.5">
+                        <input id="einv-seller-pin" value="${escapeHtml(biz.pincode || '682001')}" maxlength="6" placeholder="682001" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white text-xs font-mono font-semibold" />
+                        <button id="einv-save-seller" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold shrink-0">Save</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                        <tr>
+                          <th class="px-3 py-2">Invoice #</th>
+                          <th class="px-3 py-2">Date</th>
+                          <th class="px-3 py-2">Buyer Name &amp; GSTIN</th>
+                          <th class="px-3 py-2 text-right">Taxable</th>
+                          <th class="px-3 py-2 text-right">GST</th>
+                          <th class="px-3 py-2 text-right">Total</th>
+                          <th class="px-3 py-2 text-right">IRP v1.1 JSON</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${b2bSales.length ? b2bSales.map(s => {
+                          const bGstin = (s.customerGstin || s.customerPhone || '').trim().toUpperCase();
+                          const gstVal = (Number(s.cgstTotal) || 0) + (Number(s.sgstTotal) || 0) + (Number(s.igstTotal) || 0);
+                          return `
+                            <tr>
+                              <td class="px-3 py-2 font-mono font-bold text-slate-900">${escapeHtml(s.invoiceNo)}</td>
+                              <td class="px-3 py-2 text-xs">${escapeHtml(s.date)}</td>
+                              <td class="px-3 py-2"><div class="font-bold text-slate-800">${escapeHtml(s.customerName || 'B2B Buyer')}</div><div class="text-[11px] font-mono text-emerald-700">${escapeHtml(bGstin)}</div></td>
+                              <td class="px-3 py-2 text-right">${fmtINR(s.taxableTotal || 0)}</td>
+                              <td class="px-3 py-2 text-right">${fmtINR(gstVal)}</td>
+                              <td class="px-3 py-2 text-right font-bold">${fmtINR(s.grandTotal || 0)}</td>
+                              <td class="px-3 py-2 text-right"><button type="button" data-einv-dl="${s.id}" class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">Download JSON</button></td>
+                            </tr>
+                          `;
+                        }).join('') : `<tr><td colspan="7" class="p-8 text-center text-xs text-slate-400">No B2B invoices (with 15-digit Buyer GSTIN) found in ${escapeHtml(rng.label)}. Enter a customer's GSTIN during Sales Billing to generate NIC E-Invoice JSON.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
             `}
           </div>
         `;
 
         el.querySelectorAll('[data-gf-tab]').forEach(b => b.addEventListener('click', () => { gstFilingState.tab = b.dataset.gfTab; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); }));
+
+        // NIC E-Invoice IRP v1.1 JSON Builder
+        const buildIrpInvoice = (s) => {
+          const sellerGstin = (biz.gstin || '32AAAAA0000A1Z5').trim().toUpperCase();
+          const sellerStcd = /^\d{2}/.test(sellerGstin) ? sellerGstin.slice(0, 2) : '32';
+          const sellerPin = Number(String(biz.pincode || '682001').replace(/\D/g, '').slice(0, 6)) || 682001;
+          const sellerLoc = (biz.city || 'Kerala').trim() || 'Kerala';
+          const buyerGstin = (s.customerGstin || s.customerPhone || '').trim().toUpperCase();
+          const buyerStcd = /^\d{2}/.test(buyerGstin) ? buyerGstin.slice(0, 2) : sellerStcd;
+          const buyerParty = (biz.parties || []).find(p => (p.gstin || '').toUpperCase() === buyerGstin || (p.name || '').toLowerCase() === (s.customerName || '').toLowerCase());
+          const buyerPin = Number(String((buyerParty && buyerParty.pincode) || sellerPin).replace(/\D/g, '').slice(0, 6)) || sellerPin;
+          const buyerAddr = (buyerParty && buyerParty.address) || s.customerAddress || sellerLoc;
+          const dtParts = String(s.date || todayISO(0)).split('-');
+          const dtFmt = dtParts.length === 3 ? `${dtParts[2]}/${dtParts[1]}/${dtParts[0]}` : '01/01/2026';
+          const isInter = s.taxType === 'INTER' || buyerStcd !== sellerStcd;
+          let assVal = 0, cgstVal = 0, sgstVal = 0, igstVal = 0;
+          const itemList = (s.items || []).map((it, idx) => {
+            const qty = Number(it.qty) || 1;
+            const rate = Number(it.gst) || 0;
+            const assAmt = Number((Number(it.taxable) || (qty * (Number(it.rate) || 0))).toFixed(2));
+            const unitPrice = qty > 0 ? Number((assAmt / qty).toFixed(2)) : assAmt;
+            const gstAmt = Number(((assAmt * rate) / 100).toFixed(2));
+            const igst = isInter ? gstAmt : 0;
+            const cgst = isInter ? 0 : Number((gstAmt / 2).toFixed(2));
+            const sgst = isInter ? 0 : Number((gstAmt / 2).toFixed(2));
+            assVal += assAmt; cgstVal += cgst; sgstVal += sgst; igstVal += igst;
+            return {
+              SlNo: String(idx + 1),
+              PrdDesc: (it.name || 'Item').slice(0, 300),
+              IsServc: 'N',
+              HsnCd: String(it.hsn || '0000').replace(/\D/g, '').slice(0, 8) || '0000',
+              Qty: qty,
+              Unit: 'PCS',
+              UnitPrice: unitPrice,
+              TotAmt: assAmt,
+              Discount: 0,
+              AssAmt: assAmt,
+              GstRt: rate,
+              IgstAmt: igst,
+              CgstAmt: cgst,
+              SgstAmt: sgst,
+              TotItemVal: Number((assAmt + igst + cgst + sgst).toFixed(2))
+            };
+          });
+          const calcTot = Number((assVal + cgstVal + sgstVal + igstVal).toFixed(2));
+          const grandTot = Number((Number(s.grandTotal) || calcTot).toFixed(2));
+          const rndOff = Number((grandTot - calcTot).toFixed(2));
+          return {
+            Version: '1.1',
+            TranDtls: { TaxSch: 'GST', SupTyp: 'B2B', RegRev: 'N', IgstOnIntra: 'N' },
+            DocDtls: { Typ: 'INV', No: String(s.invoiceNo || 'INV-1').slice(0, 16), Dt: dtFmt },
+            SellerDtls: { Gstin: sellerGstin, LglNm: (biz.name || 'Supermarket').slice(0, 100), Addr1: (biz.address || sellerLoc).slice(0, 100), Loc: sellerLoc.slice(0, 50), Pin: sellerPin, Stcd: sellerStcd },
+            BuyerDtls: { Gstin: buyerGstin, LglNm: (s.customerName || 'B2B Customer').slice(0, 100), Pos: buyerStcd, Addr1: String(buyerAddr).slice(0, 100), Loc: sellerLoc.slice(0, 50), Pin: buyerPin, Stcd: buyerStcd },
+            ItemList: itemList,
+            ValDtls: { AssVal: Number(assVal.toFixed(2)), CgstVal: Number(cgstVal.toFixed(2)), SgstVal: Number(sgstVal.toFixed(2)), IgstVal: Number(igstVal.toFixed(2)), RndOffAmt: rndOff, TotInvVal: grandTot }
+          };
+        };
+
+        const saveSellerBtn = document.getElementById('einv-save-seller');
+        if (saveSellerBtn) saveSellerBtn.addEventListener('click', () => {
+          biz.city = (document.getElementById('einv-seller-loc')?.value || '').trim() || 'Kerala';
+          biz.pincode = (document.getElementById('einv-seller-pin')?.value || '').replace(/\D/g, '').slice(0, 6) || '682001';
+          savePlatform(biz.id);
+          showToast('Seller Location & PIN saved for NIC E-Invoice!', 'success');
+        });
+        const dlJsonBlob = (obj, fname) => {
+          const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        };
+        const bulkEinvBtn = document.getElementById('gf-einv-bulk-btn');
+        if (bulkEinvBtn) bulkEinvBtn.addEventListener('click', () => {
+          if (!b2bSales.length) return;
+          const payload = b2bSales.map(buildIrpInvoice);
+          dlJsonBlob(payload, `NIC_EInvoice_IRP_v1.1_${rng.label.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`);
+          showToast(`Downloaded NIC IRP v1.1 Bulk JSON (${payload.length} B2B invoices)!`, 'success');
+        });
+        el.querySelectorAll('[data-einv-dl]').forEach(btn => btn.addEventListener('click', () => {
+          const s = b2bSales.find(x => x.id === btn.dataset.einvDl);
+          if (!s) return;
+          dlJsonBlob([buildIrpInvoice(s)], `EInvoice_${(s.invoiceNo || 'INV').replace(/[^a-zA-Z0-9_-]/g, '_')}_IRP_v1.1.json`);
+          showToast(`Downloaded NIC IRP v1.1 JSON for ${s.invoiceNo}!`, 'success');
+        }));
         document.getElementById('gf-period-type').addEventListener('change', e => { gstFilingState.periodType = e.target.value; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); });
         const mInp = document.getElementById('gf-month'); if (mInp) mInp.addEventListener('change', e => { gstFilingState.month = e.target.value; renderGstFilings(el, biz); });
         const fyInp = document.getElementById('gf-fy'); if (fyInp) fyInp.addEventListener('change', e => { gstFilingState.fy = e.target.value; renderGstFilings(el, biz); });
@@ -14037,6 +14450,7 @@ STRICT RULES:
                 <button data-rep-tab="vouchers" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'vouchers' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Voucher Report</button>
                 <button data-rep-tab="user_wise" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'user_wise' ? 'bg-cyan-700 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">User &amp; Time Report</button>
                 <button data-rep-tab="edit_history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'edit_history' ? 'bg-rose-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Bill Edit History</button>
+                <button data-rep-tab="ageing" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'ageing' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white border border-amber-300 text-amber-900 hover:bg-amber-50'}">📊 Bill-wise Ageing (30/60/90d)</button>
               </div>
               <button id="export-report-csv" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="download" class="w-3.5 h-3.5"></i> Export / Save As</button>
             </div>
@@ -14348,7 +14762,7 @@ STRICT RULES:
                   </div>
                 </div>
               `;
-            })() : (() => {
+            })() : reportTab === 'edit_history' ? (() => {
               const hist = biz.salesEditHistory || [];
               return `
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
@@ -14367,11 +14781,176 @@ STRICT RULES:
                   ` : `<p class="text-xs text-slate-500">No sales bills have been edited or deleted yet. Any future edit will be automatically tracked here with before/after details.</p>`}
                 </div>
               `;
+            })() : (() => {
+              if (!window._ageingState) window._ageingState = { mode: 'receivables', search: '' };
+              const ag = window._ageingState;
+              const isRec = ag.mode === 'receivables';
+              const todayMs = new Date(todayISO(0) + 'T00:00:00').getTime();
+
+              // Build party-grouped bills & FIFO settlements
+              const billsByParty = {};
+              const settlementsByParty = {};
+              const norm = (n) => (n || '').trim().toLowerCase();
+
+              if (isRec) {
+                (biz.sales || []).forEach(s => {
+                  const total = Number(s.grandTotal) || 0;
+                  const paid = s.paymentMode === 'Credit' ? (Number(s.paidAmount) || 0) : (s.paymentMode === 'Partial' ? (Number(s.paidAmount) || 0) : total);
+                  const initialDue = Math.max(0, Number((total - paid).toFixed(2)));
+                  if (initialDue <= 0.01) return;
+                  const pName = (s.customerName || 'Walk-in Customer').trim();
+                  const k = norm(pName);
+                  if (!billsByParty[k]) billsByParty[k] = { name: pName, bills: [] };
+                  billsByParty[k].bills.push({ date: s.date || todayISO(0), billNo: s.invoiceNo || s.id, total, initialDue, paidAtBill: paid });
+                });
+                (biz.vouchers || []).filter(v => v.type === 'Receipt').forEach(v => {
+                  const k = norm(v.creditAccount);
+                  settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(v.amount) || 0);
+                });
+                (biz.salesReturns || []).forEach(r => {
+                  const k = norm(r.customerName);
+                  settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(r.total) || 0);
+                });
+              } else {
+                (biz.purchases || []).forEach(p => {
+                  const total = Number(p.grandTotal) || 0;
+                  const paid = p.paymentMode === 'Credit' ? (Number(p.paidAmount) || 0) : (p.paymentMode === 'Partial' ? (Number(p.paidAmount) || 0) : total);
+                  const initialDue = Math.max(0, Number((total - paid).toFixed(2)));
+                  if (initialDue <= 0.01) return;
+                  const pName = (p.supplierName || 'General Supplier').trim();
+                  const k = norm(pName);
+                  if (!billsByParty[k]) billsByParty[k] = { name: pName, bills: [] };
+                  billsByParty[k].bills.push({ date: p.date || todayISO(0), billNo: p.invoiceNo || p.id, total, initialDue, paidAtBill: paid });
+                });
+                (biz.vouchers || []).filter(v => v.type === 'Payment').forEach(v => {
+                  const k = norm(v.debitAccount);
+                  settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(v.amount) || 0);
+                });
+                (biz.purchaseReturns || []).forEach(r => {
+                  const k = norm(r.supplierName);
+                  settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(r.total) || 0);
+                });
+              }
+
+              const partySummary = [];
+              const pendingBills = [];
+              const qStr = (ag.search || '').trim().toLowerCase();
+
+              Object.entries(billsByParty).forEach(([k, grp]) => {
+                if (qStr && !grp.name.toLowerCase().includes(qStr)) return;
+                grp.bills.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+                let remSettle = settlementsByParty[k] || 0;
+                const ps = { name: grp.name, count: 0, b0_30: 0, b31_60: 0, b61_90: 0, b90p: 0, total: 0 };
+                grp.bills.forEach(b => {
+                  const applied = Math.min(b.initialDue, remSettle);
+                  remSettle = Math.max(0, Number((remSettle - applied).toFixed(2)));
+                  const pending = Number((b.initialDue - applied).toFixed(2));
+                  if (pending <= 0.01) return;
+                  const bMs = new Date(b.date + 'T00:00:00').getTime();
+                  const age = isNaN(bMs) ? 0 : Math.max(0, Math.floor((todayMs - bMs) / 86400000));
+                  let bucket = '0-30d';
+                  if (age <= 30) { ps.b0_30 += pending; bucket = '0-30d'; }
+                  else if (age <= 60) { ps.b31_60 += pending; bucket = '31-60d'; }
+                  else if (age <= 90) { ps.b61_90 += pending; bucket = '61-90d'; }
+                  else { ps.b90p += pending; bucket = '90+d'; }
+                  ps.count += 1; ps.total += pending;
+                  pendingBills.push({ party: grp.name, date: b.date, billNo: b.billNo, total: b.total, settled: Number((b.paidAtBill + applied).toFixed(2)), pending, age, bucket });
+                });
+                if (ps.total > 0.01) partySummary.push(ps);
+              });
+
+              partySummary.sort((a, b) => b.total - a.total);
+              pendingBills.sort((a, b) => b.age - a.age);
+              window._lastAgeingExport = { isRec, partySummary, pendingBills };
+
+              const totAll = partySummary.reduce((s, x) => s + x.total, 0);
+              const tot0 = partySummary.reduce((s, x) => s + x.b0_30, 0);
+              const tot31 = partySummary.reduce((s, x) => s + x.b31_60, 0);
+              const tot61 = partySummary.reduce((s, x) => s + x.b61_90, 0);
+              const tot90 = partySummary.reduce((s, x) => s + x.b90p, 0);
+
+              return `
+                <div class="space-y-4">
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap gap-2">
+                      <button type="button" data-ag-mode="receivables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${isRec ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Receivables (Customers)</button>
+                      <button type="button" data-ag-mode="payables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isRec ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Payables (Suppliers)</button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input id="ag-search-inp" value="${escapeHtml(ag.search)}" placeholder="Filter party name..." class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg w-44" />
+                      <button type="button" id="ag-csv-btn" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Export CA CSV</button>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div class="bg-slate-900 text-white rounded-2xl p-4"><div class="text-[11px] uppercase text-slate-300 font-bold">Total ${isRec ? 'Receivable' : 'Payable'}</div><div class="text-lg font-extrabold text-emerald-400 mt-1">${fmtINR(totAll)}</div><div class="text-[11px] text-slate-300">${pendingBills.length} pending bills</div></div>
+                    <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-emerald-800 font-bold">0 – 30 Days</div><div class="text-lg font-extrabold text-emerald-950 mt-1">${fmtINR(tot0)}</div></div>
+                    <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-blue-800 font-bold">31 – 60 Days</div><div class="text-lg font-extrabold text-blue-950 mt-1">${fmtINR(tot31)}</div></div>
+                    <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-amber-800 font-bold">61 – 90 Days</div><div class="text-lg font-extrabold text-amber-950 mt-1">${fmtINR(tot61)}</div></div>
+                    <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-rose-800 font-bold">90+ Days Overdue</div><div class="text-lg font-extrabold text-rose-900 mt-1">${fmtINR(tot90)}</div></div>
+                  </div>
+
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                    <h3 class="text-sm font-extrabold text-slate-900 mb-3">Party-wise Ageing Summary — ${isRec ? 'Sundry Debtors (Customers)' : 'Sundry Creditors (Suppliers)'}</h3>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th class="px-3 py-2">Party Name</th><th class="px-3 py-2 text-center">Pending Bills</th><th class="px-3 py-2 text-right">0–30d</th><th class="px-3 py-2 text-right">31–60d</th><th class="px-3 py-2 text-right">61–90d</th><th class="px-3 py-2 text-right text-rose-700">90+d</th><th class="px-3 py-2 text-right">Total Due</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${partySummary.length ? partySummary.map(ps => `<tr><td class="px-3 py-2 font-bold text-slate-900">${escapeHtml(ps.name)}</td><td class="px-3 py-2 text-center font-semibold">${ps.count}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b0_30)}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b31_60)}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b61_90)}</td><td class="px-3 py-2 text-right font-bold ${ps.b90p > 0 ? 'text-rose-700' : ''}">${fmtINR(ps.b90p)}</td><td class="px-3 py-2 text-right font-extrabold">${fmtINR(ps.total)}</td></tr>`).join('') : `<tr><td colspan="7" class="p-6 text-center text-xs text-slate-400">No pending credit ${isRec ? 'customer' : 'supplier'} bills found. Credit &amp; Partial bills appear here automatically with FIFO payment matching.</td></tr>`}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                    <h3 class="text-sm font-extrabold text-slate-900 mb-3">Bill-by-Bill Pending Register (FIFO Matched · ${pendingBills.length} Bills)</h3>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th class="px-3 py-2">Bill Date</th><th class="px-3 py-2">Bill #</th><th class="px-3 py-2">Party</th><th class="px-3 py-2 text-right">Bill Total</th><th class="px-3 py-2 text-right">Settled</th><th class="px-3 py-2 text-right">Pending</th><th class="px-3 py-2 text-center">Age</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${pendingBills.length ? pendingBills.map(b => {
+                            const bCls = b.bucket === '90+d' ? 'bg-rose-100 text-rose-800' : b.bucket === '61-90d' ? 'bg-amber-100 text-amber-900' : b.bucket === '31-60d' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800';
+                            return `<tr><td class="px-3 py-2 text-xs">${escapeHtml(b.date)}</td><td class="px-3 py-2 font-mono font-bold">${escapeHtml(b.billNo)}</td><td class="px-3 py-2 font-semibold">${escapeHtml(b.party)}</td><td class="px-3 py-2 text-right">${fmtINR(b.total)}</td><td class="px-3 py-2 text-right text-emerald-700">${fmtINR(b.settled)}</td><td class="px-3 py-2 text-right font-extrabold">${fmtINR(b.pending)}</td><td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${bCls}">${b.age}d (${b.bucket})</span></td></tr>`;
+                          }).join('') : `<tr><td colspan="7" class="p-6 text-center text-xs text-slate-400">All bills are settled!</td></tr>`}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              `;
             })()}
           </div>
         `;
 
         el.querySelectorAll('[data-rep-tab]').forEach(btn => btn.addEventListener('click', () => { reportTab = btn.dataset.repTab; renderRoot(); }));
+        el.querySelectorAll('[data-ag-mode]').forEach(btn => btn.addEventListener('click', () => {
+          if (!window._ageingState) window._ageingState = { mode: 'receivables', search: '' };
+          window._ageingState.mode = btn.dataset.agMode;
+          renderReports(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        const agSearch = document.getElementById('ag-search-inp');
+        if (agSearch) agSearch.addEventListener('input', e => {
+          if (!window._ageingState) window._ageingState = { mode: 'receivables', search: '' };
+          window._ageingState.search = e.target.value;
+          renderReports(el, biz);
+          const inp = document.getElementById('ag-search-inp'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        });
+        const agCsvBtn = document.getElementById('ag-csv-btn');
+        if (agCsvBtn) agCsvBtn.addEventListener('click', () => {
+          const ex = window._lastAgeingExport || { isRec: true, pendingBills: [] };
+          const rows = [['Type', 'Bill Date', 'Bill No', 'Party Name', 'Bill Total', 'Settled Amount', 'Pending Balance', 'Age (Days)', 'Ageing Bucket']];
+          ex.pendingBills.forEach(b => rows.push([ex.isRec ? 'Receivable' : 'Payable', b.date, b.billNo, b.party, b.total.toFixed(2), b.settled.toFixed(2), b.pending.toFixed(2), b.age, b.bucket]));
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+          a.download = `Ageing_${ex.isRec ? 'Receivables' : 'Payables'}_${todayISO(0)}.csv`; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          showToast('Bill-wise Ageing CSV exported for CA!', 'success');
+        });
         const rvType = document.getElementById('rep-v-type');
         if (rvType) rvType.addEventListener('change', e => { f.voucherType = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
         const rvMode = document.getElementById('rep-v-mode');
