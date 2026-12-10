@@ -1292,6 +1292,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         base.purchaseOrders = mergeArr('purchaseOrders', idKey);
         base.productionLogs = mergeArr('productionLogs', idKey);
           base.damageEntries = mergeArr('damageEntries', idKey);
+          base.dailyClosings = mergeArr('dailyClosings', idKey);
           base.consumableEntries = mergeArr('consumableEntries', idKey);
           base.reminders = mergeArr('reminders', idKey);
         base.products = mergeArr('products', x => x.id || (x.name || '').toLowerCase());
@@ -5993,6 +5994,7 @@ STRICT RULES:
               <div class="flex items-center gap-2">
                 <button data-sales-tab="pos" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${posForm.subTab === 'pos' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}">New Sales Bill</button>
                 <button data-sales-tab="history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${posForm.subTab === 'history' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}">Saved Bills (${biz.sales.length})</button>
+                <button type="button" id="pos-zreport-btn" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-sm">🧾 Day-End Z-Report</button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button type="button" id="pos-rules-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold" title="Configure Landing Cost & Negative Stock Rules">
@@ -6220,6 +6222,36 @@ STRICT RULES:
                     ${posForm.taxType === 'INTRA' ? `
                       <div class="flex justify-between text-slate-600"><span>CGST + SGST</span><span class="font-semibold">${fmtINR(cgstTotal)} + ${fmtINR(sgstTotal)}</span></div>
                     ` : `<div class="flex justify-between text-slate-600"><span>IGST</span><span class="font-semibold">${fmtINR(igstTotal)}</span></div>`}
+                    ${(() => {
+                      if (!biz.settings || !biz.settings.loyaltyEnabled) return '';
+                      const cNm = (posForm.customerName || '').trim();
+                      const cPh = String(posForm.customerPhone || '').replace(/\D/g, '');
+                      const matchedP = (biz.parties || []).find(p =>
+                        (cPh.length >= 8 && String(p.phone || '').replace(/\D/g, '').endsWith(cPh.slice(-10))) ||
+                        (cNm && cNm.toLowerCase() !== 'walk-in customer' && (p.name || '').trim().toLowerCase() === cNm.toLowerCase())
+                      );
+                      const availPts = matchedP ? Math.max(0, Number(matchedP.loyaltyPoints) || 0) : 0;
+                      const ptVal = Number(biz.settings.loyaltyPointValue ?? 1) || 1;
+                      const earnRate = Number(biz.settings.loyaltyEarnPer100 ?? 1) || 1;
+                      const estEarn = (cNm && cNm.toLowerCase() !== 'walk-in customer') || cPh.length >= 8 ? Number((Math.floor(netGrandTotal / 100) * earnRate).toFixed(2)) : 0;
+                      return `
+                        <div class="p-2 rounded-lg bg-amber-50 border border-amber-200 space-y-1.5 text-[11px]">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="font-bold text-amber-950">⭐ Loyalty Points: <strong>${availPts} pts</strong> (${fmtINR(availPts * ptVal)})</span>
+                            ${estEarn > 0 ? `<span class="text-emerald-700 font-bold">+${estEarn} pts on this bill</span>` : `<span class="text-slate-500">Enter customer to earn</span>`}
+                          </div>
+                          ${availPts > 0 ? `
+                            <div class="flex items-center justify-between gap-2">
+                              <span class="text-amber-900 font-semibold">Redeem Pts (₹${ptVal}/pt)</span>
+                              <div class="flex items-center gap-1">
+                                <input id="pos-loyalty-pts" type="number" min="0" max="${availPts}" step="1" value="${posForm.loyaltyRedeemPts || 0}" class="w-16 px-1.5 py-0.5 text-right border border-amber-300 rounded bg-white font-bold" />
+                                <button type="button" id="pos-loyalty-max" class="px-2 py-0.5 rounded bg-amber-600 text-white font-bold">Max</button>
+                              </div>
+                            </div>
+                          ` : ''}
+                        </div>
+                      `;
+                    })()}
                     <div class="flex items-center justify-between gap-2">
                       <span class="text-slate-600">Extra Bill Discount (₹)</span>
                       <input id="pos-bill-disc" type="number" step="0.5" min="0" value="${posForm.billDiscount || 0}" class="w-24 px-2 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" />
@@ -6254,6 +6286,155 @@ STRICT RULES:
         `;
 
         el.querySelectorAll('[data-sales-tab]').forEach(btn => btn.addEventListener('click', () => { posForm.subTab = btn.dataset.salesTab; renderRoot(); }));
+
+        // Loyalty Points Redeem Controls
+        const lPtsInp = document.getElementById('pos-loyalty-pts');
+        const lMaxBtn = document.getElementById('pos-loyalty-max');
+        const applyLoyaltyPts = (pts) => {
+          const maxP = Number(lPtsInp?.max) || 0;
+          const cleanPts = Math.max(0, Math.min(maxP, Math.floor(Number(pts) || 0)));
+          const ptVal = Number((biz.settings && biz.settings.loyaltyPointValue) ?? 1) || 1;
+          posForm.loyaltyRedeemPts = cleanPts;
+          posForm.billDiscount = Number((cleanPts * ptVal).toFixed(2));
+          renderSales(el, biz); if (window.lucide) lucide.createIcons();
+        };
+        if (lPtsInp) lPtsInp.addEventListener('change', e => applyLoyaltyPts(e.target.value));
+        if (lMaxBtn) lMaxBtn.addEventListener('click', () => applyLoyaltyPts(Number(lPtsInp?.max) || 0));
+
+        // Day-End Cash Register Closing (Z-Report) Modal
+        const zBtn = document.getElementById('pos-zreport-btn');
+        if (zBtn) zBtn.addEventListener('click', () => {
+          const openZModal = (targetDate) => {
+            if (!Array.isArray(biz.dailyClosings)) biz.dailyClosings = [];
+            const dSales = (biz.sales || []).filter(s => s.date === targetDate);
+            const dRets = (biz.salesReturns || []).filter(r => r.date === targetDate);
+            const dExps = (biz.expenses || []).filter(ex => ex.date === targetDate);
+            const dVouch = (biz.vouchers || []).filter(v => v.date === targetDate);
+
+            let cashSales = 0, upiSales = 0, cardSales = 0, bankSales = 0, creditSales = 0, gstCollected = 0;
+            dSales.forEach(s => {
+              gstCollected += (Number(s.cgstTotal) || 0) + (Number(s.sgstTotal) || 0) + (Number(s.igstTotal) || 0);
+              const gt = Number(s.grandTotal) || 0;
+              if (s.paymentMode === 'Cash') cashSales += gt;
+              else if (s.paymentMode === 'UPI') upiSales += gt;
+              else if (s.paymentMode === 'Card') cardSales += gt;
+              else if (s.paymentMode === 'Cheque') bankSales += gt;
+              else if (s.paymentMode === 'Credit') creditSales += gt;
+              else if (s.paymentMode === 'Partial') {
+                cashSales += Number(s.splitCash) || 0;
+                upiSales += Number(s.splitUpi) || 0;
+                bankSales += Number(s.splitBank) || 0;
+                creditSales += Math.max(0, gt - (Number(s.splitCash)||0) - (Number(s.splitUpi)||0) - (Number(s.splitBank)||0));
+              }
+            });
+            const totalSales = dSales.reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
+            const cashReceipts = dVouch.filter(v => v.type === 'Receipt' && (v.debitAccount || '').toLowerCase().includes('cash')).reduce((s, v) => s + (Number(v.amount) || 0), 0);
+            const cashPayments = dVouch.filter(v => v.type === 'Payment' && (v.creditAccount || '').toLowerCase().includes('cash')).reduce((s, v) => s + (Number(v.amount) || 0), 0);
+            const cashExpenses = dExps.filter(ex => (ex.book || 'Cash') === 'Cash').reduce((s, x) => s + (Number(x.netAmount) || 0), 0);
+            const cashRefunds = dRets.reduce((s, r) => s + (Number(r.total) || 0), 0);
+            const netCashFlow = cashSales + cashReceipts - cashPayments - cashExpenses - cashRefunds;
+
+            openModal(`🧾 Day-End Cash Register Closing (Z-Report) — ${targetDate}`, `
+              <div id="zreport-print-box" class="space-y-4 text-xs sm:text-sm">
+                <div class="no-print flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                  <div class="flex items-center gap-2">
+                    <label class="font-bold text-slate-700">Closing Date:</label>
+                    <input id="zr-date-inp" type="date" value="${targetDate}" class="px-2.5 py-1 border border-slate-300 rounded-lg font-semibold" />
+                  </div>
+                  <span class="text-xs text-slate-500 font-semibold">Counter: ${escapeHtml(getCounterLabel())} · User: ${escapeHtml(getActiveUser().name)}</span>
+                </div>
+
+                <div class="text-center border-b border-dashed border-slate-300 pb-2">
+                  <div class="text-sm font-extrabold text-slate-900">${escapeHtml(biz.settings.storeName || 'Supermarket')}</div>
+                  <div class="text-[11px] font-bold text-slate-500 uppercase">Day-End Z-Report · ${targetDate} (${dSales.length} Bills)</div>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700 font-bold">Total Sales</div><div class="text-base font-extrabold text-emerald-950">${fmtINR(totalSales)}</div></div>
+                  <div class="p-3 rounded-xl bg-blue-50 border border-blue-200"><div class="text-blue-700 font-bold">Cash Sales</div><div class="text-base font-extrabold text-blue-950">${fmtINR(cashSales)}</div></div>
+                  <div class="p-3 rounded-xl bg-violet-50 border border-violet-200"><div class="text-violet-700 font-bold">UPI / Card / Bank</div><div class="text-base font-extrabold text-violet-950">${fmtINR(upiSales + cardSales + bankSales)}</div></div>
+                  <div class="p-3 rounded-xl bg-amber-50 border border-amber-200"><div class="text-amber-800 font-bold">Credit Bills</div><div class="text-base font-extrabold text-amber-950">${fmtINR(creditSales)}</div></div>
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+                  <div class="flex justify-between"><span>Cash Sales Collected</span><strong class="text-emerald-700">+ ${fmtINR(cashSales)}</strong></div>
+                  <div class="flex justify-between"><span>Cash Receipts (Old Dues)</span><strong class="text-emerald-700">+ ${fmtINR(cashReceipts)}</strong></div>
+                  <div class="flex justify-between"><span>Cash Payments &amp; Expenses</span><strong class="text-rose-700">- ${fmtINR(cashPayments + cashExpenses)}</strong></div>
+                  <div class="flex justify-between"><span>Sales Returns / Refunds</span><strong class="text-rose-700">- ${fmtINR(cashRefunds)}</strong></div>
+                  <div class="flex justify-between text-slate-500"><span>Total GST Collected (Info)</span><strong>${fmtINR(gstCollected)}</strong></div>
+                  <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-700 mb-1">Opening Cash Float (₹)</label>
+                      <input id="zr-opening-cash" type="number" step="1" min="0" value="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-bold" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-emerald-800 mb-1">Actual Cash Counted in Drawer (₹)</label>
+                      <input id="zr-counted-cash" type="number" step="1" min="0" value="${Math.max(0, Math.round(netCashFlow))}" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white font-extrabold text-emerald-900" />
+                    </div>
+                  </div>
+                  <div class="pt-2 border-t border-slate-300 flex justify-between items-center text-sm font-extrabold">
+                    <span>Expected Cash in Drawer: <span id="zr-expected-val">${fmtINR(netCashFlow)}</span></span>
+                    <span id="zr-diff-badge" class="px-2.5 py-0.5 rounded-full text-xs bg-emerald-100 text-emerald-800">Exact Match (₹0.00)</span>
+                  </div>
+                </div>
+
+                ${biz.dailyClosings.length ? `
+                  <div class="no-print border-t border-slate-200 pt-3">
+                    <div class="text-xs font-bold text-slate-700 mb-1.5">Recent Shift Closings (${biz.dailyClosings.length})</div>
+                    <div class="max-h-28 overflow-y-auto divide-y divide-slate-100 text-[11px]">
+                      ${biz.dailyClosings.slice(-5).reverse().map(c => `<div class="py-1 flex justify-between"><span><strong>${c.date}</strong> (${escapeHtml(c.closedBy || '')}) · Sales ${fmtINR(c.totalSales)}</span><span class="font-bold ${(c.diff || 0) < 0 ? 'text-rose-700' : 'text-emerald-700'}">Counted: ${fmtINR(c.countedCash)} (${(c.diff || 0) >= 0 ? '+' : ''}${fmtINR(c.diff || 0)})</span></div>`).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
+                <div class="no-print flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
+                  <button type="button" id="zr-save-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Save Shift Closing</button>
+                  <button type="button" id="zr-print-btn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Print Z-Report</button>
+                </div>
+              </div>
+            `, 'max-w-lg');
+
+            const recalcZ = () => {
+              const op = Number(document.getElementById('zr-opening-cash')?.value) || 0;
+              const cnt = Number(document.getElementById('zr-counted-cash')?.value) || 0;
+              const exp = Number((op + netCashFlow).toFixed(2));
+              const diff = Number((cnt - exp).toFixed(2));
+              const expEl = document.getElementById('zr-expected-val');
+              const diffEl = document.getElementById('zr-diff-badge');
+              if (expEl) expEl.textContent = fmtINR(exp);
+              if (diffEl) {
+                if (Math.abs(diff) < 0.01) { diffEl.className = 'px-2.5 py-0.5 rounded-full text-xs bg-emerald-100 text-emerald-800'; diffEl.textContent = 'Exact Match ✓'; }
+                else if (diff > 0) { diffEl.className = 'px-2.5 py-0.5 rounded-full text-xs bg-blue-100 text-blue-800'; diffEl.textContent = `Excess: +${fmtINR(diff)}`; }
+                else { diffEl.className = 'px-2.5 py-0.5 rounded-full text-xs bg-rose-100 text-rose-800'; diffEl.textContent = `Shortage: ${fmtINR(diff)}`; }
+              }
+              return { op, cnt, exp, diff };
+            };
+            recalcZ();
+            document.getElementById('zr-opening-cash')?.addEventListener('input', recalcZ);
+            document.getElementById('zr-counted-cash')?.addEventListener('input', recalcZ);
+            document.getElementById('zr-date-inp')?.addEventListener('change', e => openZModal(e.target.value || todayISO(0)));
+            document.getElementById('zr-save-btn')?.addEventListener('click', () => {
+              const { op, cnt, exp, diff } = recalcZ();
+              biz.dailyClosings.push({
+                id: 'zr_' + Date.now(), date: targetDate, time: nowTimeIST(), closedBy: getActiveUser().name,
+                counter: getCounterLabel(), billCount: dSales.length, totalSales, cashSales, upiCardSales: upiSales + cardSales + bankSales,
+                creditSales, openingFloat: op, expectedCash: exp, countedCash: cnt, diff
+              });
+              savePlatform(biz.id);
+              showToast(`Day-End Z-Report saved for ${targetDate}!`, 'success');
+              openZModal(targetDate);
+            });
+            document.getElementById('zr-print-btn')?.addEventListener('click', () => {
+              const box = document.getElementById('zreport-print-box');
+              if (!box) return;
+              const w = window.open('', '_blank', 'width=420,height=650');
+              if (!w) { window.print(); return; }
+              w.document.write(`<html><head><title>Z-Report ${targetDate}</title><style>body{font-family:monospace;font-size:12px;padding:12px;color:#0f172a}.no-print{display:none!important}input{border:none;font-weight:bold;width:90px}</style></head><body>${box.innerHTML}</body></html>`);
+              w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+            });
+          };
+          openZModal(todayISO(0));
+        });
 
         const impSel = document.getElementById('pos-import-order-sel');
         if (impSel) impSel.addEventListener('change', e => {
@@ -6720,8 +6901,32 @@ STRICT RULES:
             } else if (saleRecord.paymentMode !== 'Credit') {
               biz.ledger.push({ id: 'l_' + Date.now(), date: saleRecord.date, book: 'Supermarket', type: 'Receipt', category: 'Sales', account: saleRecord.paymentMode === 'Cash' ? 'Cash Counter' : 'Bank / UPI', amount: saleRecord.grandTotal, ref: saleRecord.invoiceNo, narration: `Sales Bill ${saleRecord.invoiceNo} (${saleRecord.customerName})` });
             }
+            // Customer Loyalty Points Earn & Redeem
+            if (!isEdit && biz.settings && biz.settings.loyaltyEnabled) {
+              const cNm = (saleRecord.customerName || '').trim();
+              const cPh = String(saleRecord.customerPhone || '').replace(/\D/g, '');
+              const hasRealCust = (cNm && cNm.toLowerCase() !== 'walk-in customer') || cPh.length >= 8;
+              if (hasRealCust) {
+                if (!Array.isArray(biz.parties)) biz.parties = [];
+                let lp = biz.parties.find(p =>
+                  (cPh.length >= 8 && String(p.phone || '').replace(/\D/g, '').endsWith(cPh.slice(-10))) ||
+                  (cNm && cNm.toLowerCase() !== 'walk-in customer' && (p.name || '').trim().toLowerCase() === cNm.toLowerCase())
+                );
+                if (!lp) {
+                  lp = { id: 'pty_' + Date.now(), name: cNm || ('Customer ' + cPh.slice(-4)), group: 'Sundry Debtors', phone: saleRecord.customerPhone || '', gstin: '', openingBalance: 0, loyaltyPoints: 0 };
+                  biz.parties.push(lp);
+                }
+                const redeemedPts = Math.max(0, Math.min(Number(lp.loyaltyPoints) || 0, Number(posForm.loyaltyRedeemPts) || 0));
+                const earnRate = Number(biz.settings.loyaltyEarnPer100 ?? 1) || 1;
+                const earnedPts = Number((Math.floor((Number(saleRecord.grandTotal) || 0) / 100) * earnRate).toFixed(2));
+                lp.loyaltyPoints = Math.max(0, Number(((Number(lp.loyaltyPoints) || 0) - redeemedPts + earnedPts).toFixed(2)));
+                saleRecord.loyaltyRedeemedPts = redeemedPts;
+                saleRecord.loyaltyEarnedPts = earnedPts;
+                saleRecord.loyaltyBalanceAfter = lp.loyaltyPoints;
+              }
+            }
             savePlatform(biz.id);
-            posCart = [createBlankPosRow()]; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
+            posCart = [createBlankPosRow()]; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0; posForm.loyaltyRedeemPts = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
             showToast(isEdit ? `Bill ${invoiceNo} updated!` : `GST Bill ${invoiceNo} saved!`);
             renderRoot();
             openInvoiceModal(saleRecord, biz);
@@ -7388,6 +7593,18 @@ STRICT RULES:
             <div class="flex justify-between"><div><strong>${escapeHtml(inv.invoiceNo)}</strong><br/>Date: ${inv.date}</div><div class="text-right"><strong>${escapeHtml(inv.customerName)}</strong><br/>Mode: ${escapeHtml(inv.paymentMode)}</div></div>
             <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item (HSN)</th><th class="inv-mrp-col py-1.5 px-1 text-right">MRP</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => { const mVal = resolveItemMrp(it); return `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)} <span class="text-slate-400">(${escapeHtml(it.hsn || '0000')})</span></td><td class="inv-mrp-col py-1.5 px-1 text-right text-slate-600">${mVal > 0 ? fmtINR(mVal) : '-'}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`; }).join('')}</tbody></table>
             <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable Value</span><span>${fmtINR(inv.taxableTotal)}</span></div>${inv.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(inv.cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(inv.sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(inv.igstTotal)}</span></div>`}${inv.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount</span><span>-${fmtINR(inv.billDiscount)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Grand Total</span><span>${fmtINR(inv.grandTotal)}</span></div></div>
+            ${(inv.loyaltyEarnedPts || inv.loyaltyRedeemedPts) ? `
+              <div class="text-center text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg py-1.5 px-2">
+                ⭐ Loyalty Points: ${inv.loyaltyRedeemedPts ? `Redeemed ${inv.loyaltyRedeemedPts} pts · ` : ''}Earned +${inv.loyaltyEarnedPts || 0} pts · Balance: ${inv.loyaltyBalanceAfter || 0} pts
+              </div>
+            ` : ''}
+            ${(biz.settings && biz.settings.upiId && Number(inv.grandTotal) > 0) ? `
+              <div class="pt-3 border-t border-dashed border-slate-300 flex flex-col items-center justify-center text-center gap-1">
+                <div class="text-[11px] font-extrabold text-slate-900 uppercase tracking-wide">Scan &amp; Pay ${fmtINR(inv.grandTotal)} via UPI</div>
+                <div id="inv-upi-qr-box" class="p-1.5 bg-white border border-slate-200 rounded-lg inline-block"></div>
+                <div class="text-[10px] font-mono text-slate-500">${escapeHtml(biz.settings.upiId)}</div>
+              </div>
+            ` : ''}
           </div>
           ${DOC_EXPORT_BAR_HTML}
         `;
@@ -7435,13 +7652,29 @@ STRICT RULES:
             }
           });
         }
+        // Render Dynamic UPI QR Code (auto-fills exact invoice amount)
+        const upiQrBox = document.getElementById('inv-upi-qr-box');
+        if (upiQrBox && biz.settings && biz.settings.upiId && Number(inv.grandTotal) > 0 && typeof window.qrcode === 'function') {
+          try {
+            const upiUri = `upi://pay?pa=${encodeURIComponent(biz.settings.upiId)}&pn=${encodeURIComponent(biz.settings.storeName || 'Supermarket')}&am=${Number(inv.grandTotal).toFixed(2)}&cu=INR&tn=${encodeURIComponent('Bill ' + (inv.invoiceNo || ''))}`;
+            const qr = window.qrcode(0, 'M');
+            qr.addData(upiUri);
+            qr.make();
+            upiQrBox.innerHTML = qr.createSvgTag({ cellSize: 3, margin: 1 });
+          } catch (e) {}
+        }
         const waBtn = document.getElementById('inv-wa-share-btn');
         if (waBtn) {
           waBtn.addEventListener('click', () => {
             const rawPh = String(inv.customerPhone || '').replace(/\D/g, '');
             const waPhone = rawPh.length === 10 ? ('91' + rawPh) : (rawPh.length >= 11 ? rawPh : '');
             const linesTxt = (inv.items || []).map((it, i) => `${i + 1}. ${it.name} (${it.qty} × ₹${it.rate}) = ₹${Number(it.total || 0).toFixed(2)}`).join('\n');
-            const msg = `*${biz.settings.storeName || 'Supermarket'}*\nInvoice: *${inv.invoiceNo}* | Date: ${inv.date}\nCustomer: ${inv.customerName || 'Walk-in'}\n----------------\n${linesTxt}\n----------------\n*Grand Total: ₹${Number(inv.grandTotal || 0).toFixed(2)}* (${inv.paymentMode})\nThank you for shopping with us!`;
+            const totMrp = (inv.items || []).reduce((s, it) => s + ((resolveItemMrp(it) || Number(it.rate) || 0) * (Number(it.qty) || 0)), 0);
+            const savedAmt = Math.max(0, totMrp - (Number(inv.grandTotal) || 0));
+            const savingsLine = savedAmt >= 1 ? `\n🎉 You Saved: ₹${savedAmt.toFixed(2)}` : '';
+            const loyaltyLine = (inv.loyaltyEarnedPts || inv.loyaltyBalanceAfter) ? `\n⭐ Loyalty Pts: +${inv.loyaltyEarnedPts || 0} (Bal: ${inv.loyaltyBalanceAfter || 0} pts)` : '';
+            const upiLine = (biz.settings && biz.settings.upiId) ? `\n💳 Pay via UPI: ${biz.settings.upiId}` : '';
+            const msg = `*${biz.settings.storeName || 'Supermarket'}*\nInvoice: *${inv.invoiceNo}* | Date: ${inv.date}\nCustomer: ${inv.customerName || 'Walk-in'}\n----------------\n${linesTxt}\n----------------\n*Grand Total: ₹${Number(inv.grandTotal || 0).toFixed(2)}* (${inv.paymentMode})${savingsLine}${loyaltyLine}${upiLine}\nThank you for shopping with us!`;
             const url = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
             window.open(url, '_blank');
           });
@@ -15350,6 +15583,26 @@ STRICT RULES:
                       <option value="58mm" ${s.defaultReceiptPaper==='58mm'?'selected':''}>58mm Mini Thermal Receipt</option>
                     </select>
                   </div>
+                  <div class="sm:col-span-2 pt-2 border-t border-slate-100">
+                    <label class="block text-xs font-bold text-emerald-800 mb-1">Shop UPI ID (Auto-Prints Dynamic Amount QR Code on Every Bill)</label>
+                    <input name="upiId" value="${escapeHtml(s.upiId || '')}" placeholder="e.g., freshmart@okaxis or 9876543210@ybl" class="w-full px-3 py-2 text-sm font-mono border border-emerald-200 rounded-lg" />
+                  </div>
+                  <div class="sm:col-span-2 p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                    <label class="flex items-center gap-2 text-xs font-bold text-amber-950 cursor-pointer">
+                      <input type="checkbox" name="loyaltyEnabled" ${s.loyaltyEnabled ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
+                      <span>⭐ Enable Customer Loyalty Points / Membership Program</span>
+                    </label>
+                    <div class="grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <label class="block font-semibold text-amber-900 mb-1">Points Earned per ₹100 Spent</label>
+                        <input name="loyaltyEarnPer100" type="number" step="0.5" min="0" value="${s.loyaltyEarnPer100 ?? 1}" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white font-bold" />
+                      </div>
+                      <div>
+                        <label class="block font-semibold text-amber-900 mb-1">Redeem Value per 1 Point (₹)</label>
+                        <input name="loyaltyPointValue" type="number" step="0.1" min="0" value="${s.loyaltyPointValue ?? 1}" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white font-bold" />
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div class="flex justify-end"><button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Save</button></div>
               </form>
@@ -15365,7 +15618,7 @@ STRICT RULES:
         `;
         document.getElementById('settings-form').addEventListener('submit', e => {
           e.preventDefault(); const fd = new FormData(e.target);
-          s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.address = fd.get('address').trim(); s.defaultCodeType = fd.get('defaultCodeType') || 'barcode'; s.defaultLabelPaper = fd.get('defaultLabelPaper') || 'a4'; s.defaultReceiptPaper = fd.get('defaultReceiptPaper') || 'a4'; prodState.codeType = s.defaultCodeType;
+          s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.address = fd.get('address').trim(); s.defaultCodeType = fd.get('defaultCodeType') || 'barcode'; s.defaultLabelPaper = fd.get('defaultLabelPaper') || 'a4'; s.defaultReceiptPaper = fd.get('defaultReceiptPaper') || 'a4'; s.upiId = (fd.get('upiId') || '').trim(); s.loyaltyEnabled = fd.get('loyaltyEnabled') === 'on'; s.loyaltyEarnPer100 = Math.max(0, Number(fd.get('loyaltyEarnPer100')) || 1); s.loyaltyPointValue = Math.max(0, Number(fd.get('loyaltyPointValue')) || 1); prodState.codeType = s.defaultCodeType;
           savePlatform(biz.id); showToast('Settings saved'); renderRoot();
         });
         document.getElementById('backup-json-btn').addEventListener('click', () => {
@@ -15402,6 +15655,7 @@ STRICT RULES:
           if (Array.isArray(data.damageEntries)) biz.damageEntries = data.damageEntries;
           if (Array.isArray(data.consumableEntries)) biz.consumableEntries = data.consumableEntries;
           if (Array.isArray(data.reminders)) biz.reminders = data.reminders;
+          if (Array.isArray(data.dailyClosings)) biz.dailyClosings = data.dailyClosings;
             savePlatform(biz.id); showToast('Backup restored!'); renderRoot();
           } catch (err) { showToast('Invalid JSON file', 'error'); }
         });
