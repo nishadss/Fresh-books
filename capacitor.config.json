@@ -1,0 +1,9 @@
+{
+  "appId": "com.freshbooks.erp.app",
+  "appName": "FreshBooks ERP",
+  "webDir": "www",
+  "server": {
+    "url": "https://fresh-books.5c55zp9dwh.workers.dev/",
+    "cleartext": true
+  }
+}
