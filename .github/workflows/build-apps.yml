@@ -22,13 +22,13 @@ jobs:
             "name": "freshbooks-erp-desktop",
             "version": "1.0.0",
             "main": "main.js",
-            "scripts": { "build:win": "electron-builder --win portable" },
+            "scripts": { "build:win": "electron-builder --win nsis" },
             "devDependencies": { "electron": "^31.0.0", "electron-builder": "^24.13.3" },
             "build": {
               "appId": "com.freshbooks.erp.desktop",
               "productName": "FreshBooks ERP",
-              "win": { "target": [{ "target": "portable", "arch": ["x64"] }] },
-              "portable": { "artifactName": "FreshBooks-ERP-Windows.exe" }
+              "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+              "nsis": { "artifactName": "FreshBooks-ERP-Windows.exe" }
             }
           }
           '@ | Out-File -Encoding utf8 electron-app/package.json
