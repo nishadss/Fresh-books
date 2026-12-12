@@ -1,0 +1,124 @@
+name: Build Android APK & Windows EXE
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Create & Build Windows EXE
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path electron-app | Out-Null
+          @'
+          {
+            "name": "freshbooks-erp-desktop",
+            "version": "1.0.0",
+            "main": "main.js",
+            "scripts": { "build:win": "electron-builder --win portable" },
+            "devDependencies": { "electron": "^31.0.0", "electron-builder": "^24.13.3" },
+            "build": {
+              "appId": "com.freshbooks.erp.desktop",
+              "productName": "FreshBooks ERP",
+              "win": { "target": [{ "target": "portable", "arch": ["x64"] }] },
+              "portable": { "artifactName": "FreshBooks-ERP-Windows.exe" }
+            }
+          }
+          '@ | Out-File -Encoding utf8 electron-app/package.json
+          @'
+          const { app, BrowserWindow, shell } = require('electron');
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1366, height: 820, title: 'FreshBooks ERP',
+              autoHideMenuBar: true,
+              webPreferences: { nodeIntegration: false, contextIsolation: true }
+            });
+            win.setMenuBarVisibility(false);
+            win.loadURL('https://fresh-books.5c55zp9dwh.workers.dev/');
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              if (url.startsWith('https://wa.me') || url.startsWith('https://calendar.google.com') || url.startsWith('https://services.gst.gov.in')) {
+                shell.openExternal(url);
+                return { action: 'deny' };
+              }
+              return { action: 'allow' };
+            });
+          }
+          app.whenReady().then(createWindow);
+          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+          '@ | Out-File -Encoding utf8 electron-app/main.js
+          cd electron-app
+          npm install
+          npm run build:win
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: electron-app/dist/FreshBooks-ERP-Windows.exe
+
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Create & Build Android APK
+        run: |
+          mkdir -p android-app/www
+          cat << 'EOF' > android-app/package.json
+          {
+            "name": "freshbooks-erp-android",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": { "@capacitor/android": "^6.1.0", "@capacitor/core": "^6.1.0" },
+            "devDependencies": { "@capacitor/cli": "^6.1.0" }
+          }
+          EOF
+          cat << 'EOF' > android-app/capacitor.config.json
+          {
+            "appId": "com.freshbooks.erp.app",
+            "appName": "FreshBooks ERP",
+            "webDir": "www",
+            "server": { "url": "https://fresh-books.5c55zp9dwh.workers.dev/", "cleartext": true }
+          }
+          EOF
+          echo '<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=https://fresh-books.5c55zp9dwh.workers.dev/"></head><body>Loading...</body></html>' > android-app/www/index.html
+          cd android-app
+          npm install
+          npx cap add android
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../FreshBooks-ERP-Android.apk
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: android-app/FreshBooks-ERP-Android.apk
+
+  publish-release:
+    needs: [build-windows-exe, build-android-apk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+      - name: Publish to GitHub Releases (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: FreshBooks ERP Latest Downloads (APK & EXE)
+          files: |
+            release-files/windows-exe/FreshBooks-ERP-Windows.exe
+            release-files/android-apk/FreshBooks-ERP-Android.apk
