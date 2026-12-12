@@ -4439,8 +4439,8 @@ STRICT RULES:
                           <div class="text-slate-600">Owner: <strong>${escapeHtml(r.ownerName)}</strong> · Ph: <strong class="font-mono">${escapeHtml(r.phone)}</strong> · ${escapeHtml(r.date || '')}</div>
                         </div>
                         <div class="flex flex-wrap items-center gap-1.5">
-                          <button type="button" data-req-approve="${r.id}" data-req-plan="Yearly" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">✓ Approve Yearly</button>
-                          <button type="button" data-req-approve="${r.id}" data-req-plan="Monthly" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold">✓ Monthly</button>
+                          <a href="https://wa.me/${String(r.phone || '').replace(/\D/g, '').length === 10 ? '91' + String(r.phone || '').replace(/\D/g, '') : String(r.phone || '').replace(/\D/g, '')}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold">💬 WhatsApp</a>
+                          <button type="button" data-req-approve="${r.id}" data-req-plan="${escapeHtml(r.plan || 'Standard')}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">✓ Approve (${escapeHtml(r.plan || 'Standard')})</button>
                           <button type="button" data-req-approve="${r.id}" data-req-plan="Free" class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold">🎁 Approve Free</button>
                           <button type="button" data-req-dismiss="${r.id}" class="px-2 py-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 font-bold">✕</button>
                         </div>
@@ -4608,8 +4608,11 @@ STRICT RULES:
               <div class="pt-1">
                 <label class="block text-xs font-bold text-purple-900 mb-1">License Plan Type</label>
                 <select name="planType" class="w-full px-3 py-2 border border-purple-200 rounded-xl bg-white text-xs font-bold">
-                  <option value="Yearly" ${(biz.planType || 'Yearly') === 'Yearly' ? 'selected' : ''}>🏆 Yearly Plan (Paid)</option>
-                  <option value="Monthly" ${biz.planType === 'Monthly' ? 'selected' : ''}>📅 Monthly Plan (Paid)</option>
+                  <option value="Mobile Only" ${biz.planType === 'Mobile Only' ? 'selected' : ''}>📱 Mobile Only</option>
+                  <option value="Basic" ${biz.planType === 'Basic' ? 'selected' : ''}>🏪 Basic</option>
+                  <option value="Standard" ${(biz.planType || 'Standard') === 'Standard' ? 'selected' : ''}>⭐ Standard</option>
+                  <option value="Advance" ${biz.planType === 'Advance' ? 'selected' : ''}>🚀 Advance</option>
+                  <option value="Elite" ${biz.planType === 'Elite' ? 'selected' : ''}>👑 Elite</option>
                   <option value="Free" ${biz.planType === 'Free' ? 'selected' : ''}>🎁 Free / Complimentary (Super Admin Approved)</option>
                 </select>
               </div>
@@ -15748,46 +15751,62 @@ STRICT RULES:
       let isDemoModeActive = false;
 
       function openRequestAccessModal(isExpired = false) {
-        const defaultShop = (bizRef => bizRef ? '' : '')(null);
-        openModal(isExpired ? '⏳ 5-Minute Free Demo Ended — Unlock Full Access' : '🚀 Request FreshBooks ERP Full Access', `
+        const plans = [
+          { id: 'Mobile Only', price: '₹249/mo', sub: '₹2,499/yr', tag: 'Phone Only', desc: 'Android Phone Billing, Quick Stock, Dynamic UPI QR & WhatsApp Bills' },
+          { id: 'Basic', price: '₹399/mo', sub: '₹3,999/yr', tag: 'Small Shops', desc: 'Mobile + PC Billing, Essential Stock, Customer/Supplier Ledgers' },
+          { id: 'Standard', price: '₹599/mo', sub: '₹5,999/yr', tag: 'Popular', desc: 'Full Billing, Purchase OCR, Expiry Tracker, Barcode Labels & Reports', highlight: true },
+          { id: 'Advance', price: '₹899/mo', sub: '₹8,999/yr', tag: 'Supermarkets', desc: 'Full GST (GSTR-1/2B/3B/9, E-Invoice JSON), Accounting & Multi-Counter' },
+          { id: 'Elite', price: '₹1,499/mo', sub: '₹14,999/yr', tag: 'All Features', desc: 'Multi-Branch, Staff Payroll & Attendance, Loyalty & Priority Setup' }
+        ];
+        openModal(isExpired ? '⏳ 5-Minute Free Demo Ended — Choose Your Plan' : '🚀 Plans &amp; Request Full Access', `
           <div class="space-y-4 text-xs sm:text-sm">
-            ${isExpired ? `<div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-semibold text-xs">Your 5-minute live demo session has ended. Choose a plan below or request Super Admin approval to get your permanent Login ID &amp; Cloud Sync!</div>` : `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">Choose a Monthly or Yearly plan to get your dedicated Supermarket Login ID, Cloud Sync, Mobile + PC Billing &amp; GST Suite.</div>`}
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <div class="p-3.5 rounded-xl border-2 border-slate-200 bg-slate-50">
-                <div class="font-bold text-slate-600 uppercase text-[10px]">Monthly Plan</div>
-                <div class="text-xl font-extrabold text-slate-900 mt-0.5">₹499 <span class="text-xs font-normal text-slate-500">/ month</span></div>
-                <div class="text-[11px] text-slate-600 mt-1">All ERP, GST, Billing, Cloud Sync &amp; Staff Logins</div>
-              </div>
-              <div class="p-3.5 rounded-xl border-2 border-emerald-500 bg-emerald-50/70 relative">
-                <span class="absolute -top-2 right-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold uppercase">Best Value</span>
-                <div class="font-bold text-emerald-800 uppercase text-[10px]">Yearly Plan</div>
-                <div class="text-xl font-extrabold text-emerald-950 mt-0.5">₹4,999 <span class="text-xs font-normal text-emerald-700">/ year</span></div>
-                <div class="text-[11px] text-emerald-800 mt-1">Save ₹989 + Priority WhatsApp Setup &amp; CA Support</div>
-              </div>
+            ${isExpired ? `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-semibold text-xs">Your 5-minute live demo session has ended. Select a plan below and send your WhatsApp contact details so Super Admin can activate your Login ID!</div>` : `<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">Tap any plan below to select it, then enter your contact details so our Super Admin team can reach you and activate your Login ID.</div>`}
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+              ${plans.map(pl => `
+                <button type="button" data-pick-plan="${pl.id}" class="text-left p-3 rounded-xl border-2 transition ${pl.highlight ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200 bg-slate-50 hover:border-emerald-300'}">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="font-extrabold text-slate-900 text-sm">${pl.id}</span>
+                    <span class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase ${pl.highlight ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}">${pl.tag}</span>
+                  </div>
+                  <div class="text-base font-extrabold text-emerald-700 mt-1">${pl.price} <span class="text-[10px] font-semibold text-slate-500">(${pl.sub})</span></div>
+                  <div class="text-[11px] text-slate-600 mt-1 leading-snug">${pl.desc}</div>
+                </button>
+              `).join('')}
             </div>
-            <form id="req-access-form" class="space-y-3 pt-1">
+
+            <form id="req-access-form" class="space-y-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+              <div class="text-xs font-extrabold text-slate-800 uppercase tracking-wide">📞 Contact Details (For Super Admin Activation)</div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div><label class="block text-xs font-semibold text-slate-700 mb-1">Your Name *</label><input name="ownerName" required placeholder="e.g., Rahul Nair" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm" /></div>
-                <div><label class="block text-xs font-semibold text-slate-700 mb-1">Supermarket / Shop Name *</label><input name="shopName" required placeholder="e.g., Green Valley Mart" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm" /></div>
+                <div><label class="block text-xs font-semibold text-slate-700 mb-1">Your Name *</label><input name="ownerName" required placeholder="e.g., Rahul Nair" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm" /></div>
+                <div><label class="block text-xs font-semibold text-slate-700 mb-1">Supermarket / Shop Name *</label><input name="shopName" required placeholder="e.g., Green Valley Mart" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm" /></div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div><label class="block text-xs font-semibold text-slate-700 mb-1">WhatsApp / Phone Number *</label><input name="phone" required placeholder="10-digit mobile" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono" /></div>
+                <div><label class="block text-xs font-semibold text-slate-700 mb-1">WhatsApp / Contact Number *</label><input name="phone" required placeholder="10-digit WhatsApp number" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono" /></div>
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Select Plan</label>
-                  <select name="plan" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white font-bold">
-                    <option value="Yearly (₹4,999/yr)">Yearly Plan — ₹4,999/yr</option>
-                    <option value="Monthly (₹499/mo)">Monthly Plan — ₹499/mo</option>
-                    <option value="Free Trial / Super Admin Approval">Request Free / Super Admin Approval</option>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Selected Plan</label>
+                  <select id="req-plan-sel" name="plan" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white font-bold">
+                    <option value="Mobile Only">Mobile Only (₹249/mo)</option>
+                    <option value="Basic">Basic (₹399/mo)</option>
+                    <option value="Standard" selected>Standard (₹599/mo)</option>
+                    <option value="Advance">Advance (₹899/mo)</option>
+                    <option value="Elite">Elite (₹1,499/mo)</option>
+                    <option value="Free">Request Free / Super Admin Approval</option>
                   </select>
                 </div>
               </div>
-              <div class="flex flex-wrap justify-end gap-2 pt-2 border-t">
-                ${!isExpired ? `<button type="button" id="cancel-req-acc" class="px-4 py-2 border rounded-xl text-xs font-semibold">Close</button>` : `<button type="button" id="req-back-login" class="px-4 py-2 border rounded-xl text-xs font-semibold">Back to Login</button>`}
-                <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">Submit Access Request</button>
+              <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
+                ${!isExpired ? `<button type="button" id="cancel-req-acc" class="px-4 py-2 bg-white border rounded-xl text-xs font-semibold">Close</button>` : `<button type="button" id="req-back-login" class="px-4 py-2 bg-white border rounded-xl text-xs font-semibold">Back to Login</button>`}
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">Send Contact &amp; Request Access</button>
               </div>
             </form>
           </div>
-        `, 'max-w-lg');
+        `, 'max-w-2xl');
+        document.querySelectorAll('[data-pick-plan]').forEach(b => b.addEventListener('click', () => {
+          const sel = document.getElementById('req-plan-sel');
+          if (sel) sel.value = b.dataset.pickPlan;
+          document.querySelectorAll('[data-pick-plan]').forEach(x => x.classList.remove('ring-2', 'ring-emerald-600'));
+          b.classList.add('ring-2', 'ring-emerald-600');
+        }));
         document.getElementById('cancel-req-acc')?.addEventListener('click', closeModal);
         document.getElementById('req-back-login')?.addEventListener('click', () => { closeModal(); exitDemoToLogin(); });
         document.getElementById('req-access-form').addEventListener('submit', e => {
