@@ -28,7 +28,14 @@ jobs:
               "appId": "com.freshbooks.erp.desktop",
               "productName": "FreshBooks ERP",
               "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
-              "nsis": { "artifactName": "FreshBooks-ERP-Windows.exe" }
+              "nsis": {
+                "oneClick": false,
+                "allowToChangeInstallationDirectory": true,
+                "createDesktopShortcut": true,
+                "createStartMenuShortcut": true,
+                "shortcutName": "FreshBooks ERP",
+                "artifactName": "FreshBooks-ERP-Windows.exe"
+              }
             }
           }
           '@ | Out-File -Encoding utf8 electron-app/package.json
