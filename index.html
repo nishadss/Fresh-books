@@ -16250,7 +16250,7 @@ STRICT RULES:
         const now = new Date();
         const nowMs = now.getTime();
         const due = biz.reminders.find(r => {
-          if (r.done || !r.dueDate) return false;
+          if (r.done || !r.dueDate || r.alertType === 'none') return false;
           if (r.snoozeUntil && nowMs < r.snoozeUntil) return false;
           if (r.alarmedAt && (nowMs - r.alarmedAt) < 60000) return false;
           const dtStr = `${r.dueDate}T${r.dueTime || '09:00'}:00`;
@@ -16259,13 +16259,14 @@ STRICT RULES:
         });
         if (!due) return;
         due.alarmedAt = nowMs;
-        playReminderChime();
+        const isSilentNotif = due.alertType === 'notification';
+        if (!isSilentNotif) playReminderChime();
         try {
           if (window.Notification && Notification.permission === 'granted') {
-            new Notification(`⏰ FreshBooks Reminder: ${due.title}`, { body: `${due.category || 'Reminder'}${due.partyName ? ' — ' + due.partyName : ''}${due.notes ? ': ' + due.notes : ''}` });
+            new Notification(`${isSilentNotif ? '💬' : '⏰'} FreshBooks ${isSilentNotif ? 'Notification' : 'Alarm'}: ${due.title}`, { body: `${due.category || 'Note'}${due.partyName ? ' — ' + due.partyName : ''}${due.notes ? ': ' + due.notes : ''}` });
           }
         } catch (e) {}
-        openModal(`⏰ Reminder Alarm — ${due.category || 'Alert'}`, `
+        openModal(`${isSilentNotif ? '💬 Note / Reminder Notification' : '⏰ Reminder Alarm'} — ${due.category || 'Alert'}`, `
           <div class="space-y-4 text-sm">
             <div class="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-1.5">
               <div class="text-base font-extrabold text-amber-950">${escapeHtml(due.title)}</div>
@@ -16322,10 +16323,24 @@ STRICT RULES:
                   </select>
                 </div>
                 <div><label class="block font-semibold text-slate-600 mb-1">Party / Person</label><input name="partyName" placeholder="Optional" class="w-full px-3 py-2 border rounded-xl" /></div>
-                <div><label class="block font-semibold text-slate-600 mb-1">Alarm Date (Optional)</label><input name="dueDate" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" /></div>
-                <div><label class="block font-semibold text-slate-600 mb-1">Alarm Time</label><input name="dueTime" type="time" value="10:00" class="w-full px-3 py-2 border rounded-xl" /></div>
-                <div class="sm:col-span-2 lg:col-span-4"><label class="block font-semibold text-slate-600 mb-1">Notes / Items to Buy / Details</label><input name="notes" placeholder="Write any extra details or checklist items..." class="w-full px-3 py-2 border rounded-xl" /></div>
-                <div class="sm:col-span-2"><button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm">+ Save Note / Set Reminder</button></div>
+                <div><label class="block font-semibold text-slate-600 mb-1">Alert Date</label><input id="rem-due-date" name="dueDate" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" /></div>
+                <div><label class="block font-semibold text-slate-600 mb-1">Alert Time</label><input id="rem-due-time" name="dueTime" type="time" value="10:00" class="w-full px-3 py-2 border rounded-xl" /></div>
+                <div class="sm:col-span-2 lg:col-span-2">
+                  <label class="block font-semibold text-amber-800 mb-1">Alert Mode (For Notes &amp; Reminders)</label>
+                  <select id="rem-alert-type" name="alertType" class="w-full px-3 py-2 border border-amber-300 rounded-xl bg-amber-50/50 font-bold text-slate-800">
+                    <option value="alarm">🔔 Alarm Sound + Notification</option>
+                    <option value="notification">💬 Notification Only (Silent)</option>
+                    <option value="none">📝 Plain Note (No Alarm)</option>
+                  </select>
+                </div>
+                <div class="sm:col-span-2 lg:col-span-2"><label class="block font-semibold text-slate-600 mb-1">Notes / Items to Buy / Details</label><input name="notes" placeholder="Write any extra details or checklist items..." class="w-full px-3 py-2 border rounded-xl" /></div>
+                <div class="sm:col-span-2 space-y-1.5">
+                  <label class="flex items-center gap-1.5 text-[11px] font-bold text-blue-800 cursor-pointer">
+                    <input type="checkbox" name="syncPhoneCal" class="w-3.5 h-3.5 accent-blue-600" />
+                    <span>📅 Also open Phone / Google Calendar Alert</span>
+                  </label>
+                  <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm">+ Save Note / Set Reminder</button>
+                </div>
               </form>
             </div>
 
@@ -16338,13 +16353,20 @@ STRICT RULES:
                       <div class="min-w-0 space-y-1">
                         <div class="flex flex-wrap items-center gap-1.5">
                           <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${escapeHtml(r.category || 'Note')}</span>
-                          ${r.dueDate ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">⏰ ${escapeHtml(r.dueDate)} ${escapeHtml(r.dueTime || '')}</span>` : ''}
+                          ${r.dueDate && r.alertType !== 'none'
+                            ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.alertType === 'notification' ? 'bg-violet-100 text-violet-900' : 'bg-amber-100 text-amber-900'}">${r.alertType === 'notification' ? '💬 Notify' : '🔔 Alarm'}: ${escapeHtml(r.dueDate)} ${escapeHtml(r.dueTime || '')}</span>`
+                            : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">📝 Plain Note</span>`}
                         </div>
                         <div class="text-sm font-bold text-slate-900">${escapeHtml(r.title)}</div>
                         ${r.partyName ? `<div class="text-xs font-semibold text-slate-600">Party: ${escapeHtml(r.partyName)}</div>` : ''}
                         ${r.notes ? `<div class="text-xs text-slate-500">${escapeHtml(r.notes)}</div>` : ''}
                       </div>
-                      <div class="flex items-center gap-1.5 shrink-0">
+                      <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                        <button type="button" data-rem-set-alarm="${r.id}" title="Set or Edit Alarm / Notification Date & Time for this Note" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold border border-amber-300">${r.dueDate && r.alertType !== 'none' ? '⏰ Edit Alert' : '⏰ Set Alarm'}</button>
+                        ${r.dueDate && r.alertType !== 'none' ? `
+                          <button type="button" data-rem-gcal="${r.id}" title="Add to Google Calendar for 100% reliable Android/Phone notification" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 text-[11px] font-bold border border-blue-200">📅 Phone Alert</button>
+                          <button type="button" data-rem-ics="${r.id}" title="Download .ics Calendar Alarm for iPhone / Apple / Samsung Calendar" class="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold border border-slate-200">📲 .ics</button>
+                        ` : ''}
                         <button type="button" data-rem-toggle="${r.id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold border border-emerald-200">✓ Done</button>
                         <button type="button" data-rem-del="${r.id}" class="px-2 py-1.5 rounded-lg text-rose-500 hover:bg-rose-50 text-xs font-bold">✕</button>
                       </div>
@@ -16377,24 +16399,127 @@ STRICT RULES:
         if (enBtn) enBtn.addEventListener('click', () => {
           if (window.Notification) Notification.requestPermission().then(() => renderRemindersView(el, biz));
         });
+        const openGoogleCalAlert = (r) => {
+          const dStr = (r.dueDate || todayISO(0)).replace(/-/g, '');
+          const tParts = (r.dueTime || '10:00').split(':');
+          const hh = String(tParts[0] || '10').padStart(2, '0');
+          const mm = String(tParts[1] || '00').padStart(2, '0');
+          const endH = String((Number(hh) + 1) % 24).padStart(2, '0');
+          const startDt = `${dStr}T${hh}${mm}00`;
+          const endDt = `${dStr}T${endH}${mm}00`;
+          const title = `[${biz.settings.storeName || 'Shop'}] ${r.title}`;
+          const details = `Category: ${r.category || 'Note'}${r.partyName ? '\nParty: ' + r.partyName : ''}${r.notes ? '\nNotes: ' + r.notes : ''}`;
+          const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${startDt}/${endDt}&details=${encodeURIComponent(details)}&ctz=Asia/Kolkata`;
+          window.open(url, '_blank');
+        };
+        const downloadIcsAlert = (r) => {
+          const dStr = (r.dueDate || todayISO(0)).replace(/-/g, '');
+          const tParts = (r.dueTime || '10:00').split(':');
+          const hh = String(tParts[0] || '10').padStart(2, '0');
+          const mm = String(tParts[1] || '00').padStart(2, '0');
+          const endH = String((Number(hh) + 1) % 24).padStart(2, '0');
+          const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ').replace(/[,;]/g, ' ');
+          const ics = [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'PRODID:-//FreshBooks Supermarket ERP//EN',
+            'BEGIN:VEVENT',
+            `UID:${r.id}@freshbooks-erp`,
+            `DTSTART;TZID=Asia/Kolkata:${dStr}T${hh}${mm}00`,
+            `DTEND;TZID=Asia/Kolkata:${dStr}T${endH}${mm}00`,
+            `SUMMARY:${clean('[' + (biz.settings.storeName || 'Shop') + '] ' + r.title)}`,
+            `DESCRIPTION:${clean((r.category || 'Note') + (r.partyName ? ' | Party: ' + r.partyName : '') + (r.notes ? ' | ' + r.notes : ''))}`,
+            'BEGIN:VALARM',
+            'TRIGGER:-PT0M',
+            'ACTION:DISPLAY',
+            `DESCRIPTION:${clean(r.title)}`,
+            'END:VALARM',
+            'END:VEVENT',
+            'END:VCALENDAR'
+          ].join('\r\n');
+          const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+          a.download = `Reminder_${(r.title || 'Alert').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 30)}.ics`; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          showToast('Calendar Alert (.ics) downloaded — open to add to Phone Calendar!', 'success');
+        };
+
         document.getElementById('rem-add-form').addEventListener('submit', e => {
           e.preventDefault();
           const fd = new FormData(e.target);
-          biz.reminders.push({
+          const alertType = fd.get('alertType') || 'alarm';
+          const newRem = {
             id: 'rem_' + Date.now(),
             title: (fd.get('title') || '').trim(),
             category: fd.get('category') || 'General Note',
             partyName: (fd.get('partyName') || '').trim(),
-            dueDate: fd.get('dueDate') || '',
-            dueTime: fd.get('dueTime') || '10:00',
+            alertType,
+            dueDate: alertType === 'none' ? '' : (fd.get('dueDate') || ''),
+            dueTime: alertType === 'none' ? '' : (fd.get('dueTime') || '10:00'),
             notes: (fd.get('notes') || '').trim(),
             done: false,
             createdAt: todayISO(0)
-          });
+          };
+          biz.reminders.push(newRem);
           savePlatform(biz.id);
-          showToast('Saved Note / Reminder!');
+          showToast(alertType === 'none' ? 'Note saved!' : 'Reminder / Alert saved!');
+          if (fd.get('syncPhoneCal') === 'on' && newRem.dueDate && alertType !== 'none') openGoogleCalAlert(newRem);
           renderRemindersView(el, biz);
         });
+        el.querySelectorAll('[data-rem-set-alarm]').forEach(btn => btn.addEventListener('click', () => {
+          const r = biz.reminders.find(x => x.id === btn.dataset.remSetAlarm);
+          if (!r) return;
+          openModal(`⏰ Set / Edit Alert — ${r.title}`, `
+            <form id="rem-edit-alarm-form" class="space-y-3 text-xs sm:text-sm">
+              <p class="text-xs text-slate-600">Convert any Note or Reminder into an <strong>Alarm</strong>, <strong>Silent Notification</strong>, or <strong>Plain Note</strong>.</p>
+              <div>
+                <label class="block text-xs font-bold text-amber-900 mb-1">Alert Mode</label>
+                <select name="alertType" class="w-full px-3 py-2 border border-amber-300 rounded-xl bg-white font-bold">
+                  <option value="alarm" ${(r.alertType || 'alarm') === 'alarm' ? 'selected' : ''}>🔔 Alarm Sound + Notification</option>
+                  <option value="notification" ${r.alertType === 'notification' ? 'selected' : ''}>💬 Notification Only (Silent)</option>
+                  <option value="none" ${r.alertType === 'none' || !r.dueDate ? 'selected' : ''}>📝 Plain Note (Remove Alarm)</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="block text-xs font-semibold text-slate-700 mb-1">Reminder Date</label><input name="dueDate" type="date" value="${escapeHtml(r.dueDate || todayISO(0))}" class="w-full px-3 py-2 border rounded-xl font-semibold" /></div>
+                <div><label class="block text-xs font-semibold text-slate-700 mb-1">Reminder Time</label><input name="dueTime" type="time" value="${escapeHtml(r.dueTime || '10:00')}" class="w-full px-3 py-2 border rounded-xl font-semibold" /></div>
+              </div>
+              <label class="flex items-center gap-2 text-xs font-bold text-blue-800 cursor-pointer pt-1">
+                <input type="checkbox" name="syncPhone" class="w-4 h-4 accent-blue-600" />
+                <span>📅 Also open Phone / Google Calendar Alert after saving</span>
+              </label>
+              <div class="flex justify-end gap-2 pt-3 border-t">
+                <button type="button" id="cancel-rem-alarm" class="px-4 py-2 border rounded-xl text-xs font-semibold">Cancel</button>
+                <button type="submit" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold">Save Alert Settings</button>
+              </div>
+            </form>
+          `, 'max-w-md');
+          document.getElementById('cancel-rem-alarm').addEventListener('click', closeModal);
+          document.getElementById('rem-edit-alarm-form').addEventListener('submit', ev => {
+            ev.preventDefault(); const fd = new FormData(ev.target);
+            const at = fd.get('alertType') || 'alarm';
+            r.alertType = at;
+            if (at === 'none') {
+              r.dueDate = ''; r.dueTime = ''; r.alarmedAt = null; r.snoozeUntil = null;
+            } else {
+              r.dueDate = fd.get('dueDate') || todayISO(0);
+              r.dueTime = fd.get('dueTime') || '10:00';
+              r.alarmedAt = null; r.snoozeUntil = null;
+            }
+            savePlatform(biz.id); closeModal();
+            showToast(at === 'none' ? 'Alarm removed — kept as Plain Note' : `Alert set for ${r.dueDate} at ${r.dueTime}!`, 'success');
+            if (fd.get('syncPhone') === 'on' && r.dueDate && at !== 'none') openGoogleCalAlert(r);
+            renderRemindersView(el, biz);
+          });
+        }));
+        el.querySelectorAll('[data-rem-gcal]').forEach(btn => btn.addEventListener('click', () => {
+          const r = biz.reminders.find(x => x.id === btn.dataset.remGcal);
+          if (r) openGoogleCalAlert(r);
+        }));
+        el.querySelectorAll('[data-rem-ics]').forEach(btn => btn.addEventListener('click', () => {
+          const r = biz.reminders.find(x => x.id === btn.dataset.remIcs);
+          if (r) downloadIcsAlert(r);
+        }));
         el.querySelectorAll('[data-rem-toggle]').forEach(btn => btn.addEventListener('click', () => {
           const r = biz.reminders.find(x => x.id === btn.dataset.remToggle);
           if (r) { r.done = !r.done; savePlatform(biz.id); renderRemindersView(el, biz); }
