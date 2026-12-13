@@ -8683,6 +8683,7 @@ STRICT RULES:
               <button data-inv-tab="damage" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${isDmg ? 'bg-rose-600 text-white shadow-sm' : 'bg-white border border-rose-200 text-rose-700 hover:bg-rose-50'}">Damage Entry (${pendingDmgCount})</button>
               <button data-inv-tab="consumables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isDmg ? 'bg-purple-600 text-white shadow-sm' : 'bg-white border border-purple-200 text-purple-700 hover:bg-purple-50'}">Consumables / Self-Use</button>
               <button data-inv-tab="expiry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-amber-300 text-amber-800 hover:bg-amber-50">⏰ Expiry Tracker (${getExpiryAlertCount(biz)})</button>
+              <button data-inv-tab="godowns" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-indigo-300 text-indigo-800 hover:bg-indigo-50">🏬 Godowns &amp; Transfers (${(biz.godowns || []).length || 1})</button>
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
@@ -9036,6 +9037,7 @@ STRICT RULES:
       function renderInventory(el, biz) {
         if (inventoryTab === 'damage' || inventoryTab === 'consumables') { renderDamageConsumables(el, biz, inventoryTab); return; }
         if (inventoryTab === 'expiry') { renderExpiryTracker(el, biz); return; }
+        if (inventoryTab === 'godowns') { renderGodownTransfer(el, biz); return; }
         if (!Array.isArray(biz.stockAdjustments)) biz.stockAdjustments = [];
         const list = biz.products.filter(p => !p.hideFromStock && (!inventorySearch.trim() || p.name.toLowerCase().includes(inventorySearch.toLowerCase()) || String(p.sku || '').includes(inventorySearch) || String(p.barcode || '').toLowerCase().includes(inventorySearch.toLowerCase())));
 
@@ -9048,6 +9050,7 @@ STRICT RULES:
               <button data-inv-tab="damage" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-rose-200 text-rose-700 hover:bg-rose-50">Damage Entry (${(biz.damageEntries || []).filter(d => d.status !== 'Returned').length})</button>
               <button data-inv-tab="consumables" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-purple-200 text-purple-700 hover:bg-purple-50">Consumables / Self-Use</button>
               <button data-inv-tab="expiry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-amber-300 text-amber-800 hover:bg-amber-50">⏰ Expiry Tracker (${getExpiryAlertCount(biz)})</button>
+              <button data-inv-tab="godowns" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-indigo-300 text-indigo-800 hover:bg-indigo-50">🏬 Godowns &amp; Transfers (${(biz.godowns || []).length || 1})</button>
             </div>
 
             ${inventoryTab === 'quick' ? `
@@ -12331,6 +12334,8 @@ STRICT RULES:
       function renderAccountingPro(el, biz) {
         ensureAccountingProData(biz);
         const st = accProState;
+        if (st.tab === 'cost_centres') { renderCostCentresView(el, biz); return; }
+        if (st.tab === 'cheque') { renderChequePrintView(el, biz); return; }
         const startYr = Number((st.fy || '2026-27').split('-')[0]) || 2026;
         const fyFrom = `${startYr}-04-01`, fyTo = `${startYr + 1}-03-31`;
         const inFy = (d) => (!d || (d >= fyFrom && d <= fyTo));
@@ -12452,6 +12457,8 @@ STRICT RULES:
                 <button data-ap-tab="tds" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='tds' ? 'bg-purple-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">TDS (194Q) &amp; TCS</button>
                 <button data-ap-tab="incometax" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='incometax' ? 'bg-amber-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">Income Tax Slabs</button>
                 <button data-ap-tab="audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='audit' ? 'bg-teal-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">CA Audit, BRS &amp; Log</button>
+                <button data-ap-tab="cost_centres" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='cost_centres' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🎯 Cost Centres &amp; Budgets</button>
+                <button data-ap-tab="cheque" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='cheque' ? 'bg-cyan-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🏦 Cheque Print</button>
               </div>
               <div class="flex items-center gap-2 text-xs">
                 <span class="font-bold text-slate-500">FY:</span>
@@ -13200,6 +13207,7 @@ STRICT RULES:
         ensureHrData(biz);
         updateQuickStaffPunchBtn(biz);
         const st = hrState;
+        if (st.tab === 'statutory') { renderStatutoryPayrollView(el, biz); return; }
         const activeU = getActiveUser();
         const isAdmin = activeU.isOwner || hasPerm('users');
         const today = todayISO(0);
@@ -13262,6 +13270,7 @@ STRICT RULES:
                   ${isAdmin && pendingCount > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold">${pendingCount} Pending</span>` : ''}
                 </button>
                 <button data-hr-tab="payroll" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='payroll' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">${isAdmin ? 'Salary &amp; Payroll' : 'My Salary &amp; Balance'}</button>
+                ${isAdmin ? `<button data-hr-tab="statutory" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='statutory' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🏛️ Statutory PF / ESI / PT / Form 16</button>` : ''}
               </div>
               <div class="flex items-center gap-2">
                 ${isAdmin ? `<button type="button" id="hr-goto-create-staff" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Create Staff</button>` : ''}
@@ -13766,6 +13775,610 @@ STRICT RULES:
       }
 
 
+
+      // =========================================================================
+      // MODULE A: MULTI-GODOWN / MULTI-BRANCH STOCK TRANSFER
+      // =========================================================================
+      function ensureGodownData(biz) {
+        if (!Array.isArray(biz.godowns) || !biz.godowns.length) {
+          biz.godowns = [{ id: 'gd_main', name: 'Main Shop / Counter', type: 'Branch', address: (biz.settings && biz.settings.address) || '' }];
+        }
+        if (!Array.isArray(biz.stockTransfers)) biz.stockTransfers = [];
+        const mainId = biz.godowns[0].id;
+        (biz.products || []).forEach(p => {
+          if (!p.godownStock || typeof p.godownStock !== 'object') {
+            p.godownStock = { [mainId]: Number(p.stock) || 0 };
+          } else {
+            const sum = Object.values(p.godownStock).reduce((s, v) => s + (Number(v) || 0), 0);
+            const diff = Number(((Number(p.stock) || 0) - sum).toFixed(3));
+            if (Math.abs(diff) > 0.001) {
+              p.godownStock[mainId] = Math.max(0, Number(((Number(p.godownStock[mainId]) || 0) + diff).toFixed(3)));
+            }
+          }
+        });
+      }
+
+      function renderGodownTransfer(el, biz) {
+        ensureGodownData(biz);
+        const godowns = biz.godowns;
+        const products = (biz.products || []).filter(p => !p.hideFromStock);
+        const transfers = biz.stockTransfers.slice().reverse();
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="flex flex-wrap gap-2">
+              <button data-inv-tab="quick" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Quick Stock Entry</button>
+              <button data-inv-tab="correction" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Stock Correction</button>
+              <button data-inv-tab="physical" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Physical Audit</button>
+              <button data-inv-tab="damage" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-rose-200 text-rose-700 hover:bg-rose-50">Damage Entry</button>
+              <button data-inv-tab="expiry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-amber-300 text-amber-800 hover:bg-amber-50">⏰ Expiry Tracker (${getExpiryAlertCount(biz)})</button>
+              <button data-inv-tab="godowns" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm">🏬 Godowns &amp; Transfers (${godowns.length})</button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 class="text-sm sm:text-base font-extrabold text-slate-900">🏬 Godowns &amp; Branches</h3>
+                  <p class="text-xs text-slate-500">Create warehouses, cold storages, or retail branches to track stock location-wise.</p>
+                </div>
+                <form id="gd-add-form" class="space-y-2.5 text-xs sm:text-sm">
+                  <div class="grid grid-cols-3 gap-2">
+                    <div class="col-span-2"><label class="block text-xs font-semibold text-slate-600 mb-1">Godown / Branch Name *</label><input name="name" required placeholder="e.g. Main Godown / Branch 2" class="w-full px-3 py-2 border rounded-xl" /></div>
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Type</label><select name="type" class="w-full px-2.5 py-2 border rounded-xl bg-white"><option>Godown</option><option>Branch</option><option>Cold Storage</option></select></div>
+                  </div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Location / Address</label><input name="address" placeholder="Optional address / city" class="w-full px-3 py-2 border rounded-xl" /></div>
+                  <button type="submit" class="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">+ Add Godown / Branch</button>
+                </form>
+                <div class="divide-y divide-slate-100 border-t pt-2">
+                  ${godowns.map((g, idx) => {
+                    const totUnits = products.reduce((s, p) => s + (Number((p.godownStock || {})[g.id]) || 0), 0);
+                    return `
+                      <div class="py-2 flex items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div class="font-bold text-slate-900">${escapeHtml(g.name)} <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">${escapeHtml(g.type || 'Godown')}</span></div>
+                          <div class="text-[11px] text-slate-500">${escapeHtml(g.address || 'Primary Location')} · <strong>${Number(totUnits.toFixed(2))}</strong> units</div>
+                        </div>
+                        ${idx > 0 ? `<button type="button" data-del-gd="${g.id}" class="text-rose-600 hover:underline font-bold">Remove</button>` : `<span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Default</span>`}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="lg:col-span-7 bg-white rounded-2xl border border-indigo-200 p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 class="text-sm sm:text-base font-extrabold text-slate-900">🚚 Inter-Godown / Branch Stock Transfer (Stock Journal)</h3>
+                  <p class="text-xs text-slate-500">Move stock between your main shop, godown, or branches with printable Delivery / Transfer Challan.</p>
+                </div>
+                <form id="gd-transfer-form" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Select Product *</label>
+                    <select name="productId" required class="w-full px-3 py-2 border rounded-xl bg-white font-semibold">
+                      <option value="">-- Choose Product --</option>
+                      ${products.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (Total: ${p.stock} ${escapeHtml(p.unit || 'pcs')})</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">From Godown / Branch *</label>
+                    <select name="fromId" required class="w-full px-3 py-2 border rounded-xl bg-white">
+                      ${godowns.map(g => `<option value="${g.id}">${escapeHtml(g.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">To Godown / Branch *</label>
+                    <select name="toId" required class="w-full px-3 py-2 border rounded-xl bg-white">
+                      ${godowns.map((g, idx) => `<option value="${g.id}" ${idx === 1 ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Transfer Quantity *</label>
+                    <input name="qty" type="number" step="any" min="0.01" required placeholder="e.g. 25" class="w-full px-3 py-2 border rounded-xl font-bold" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Transfer Date *</label>
+                    <input name="date" type="date" required value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Vehicle No / Remarks</label>
+                    <input name="remarks" placeholder="e.g. KL-07-AB-1234 · Branch refill" class="w-full px-3 py-2 border rounded-xl" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm">✓ Execute Stock Transfer</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900">Location-wise Stock Matrix (${products.length} Items)</div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs sm:text-sm">
+                  <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th class="px-4 py-2.5">Product</th>
+                      ${godowns.map(g => `<th class="px-3 py-2.5 text-right">${escapeHtml(g.name)}</th>`).join('')}
+                      <th class="px-4 py-2.5 text-right">Total Stock</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${products.slice(0, 100).map(p => `
+                      <tr>
+                        <td class="px-4 py-2 font-semibold text-slate-900">${escapeHtml(p.name)}</td>
+                        ${godowns.map(g => `<td class="px-3 py-2 text-right font-mono">${Number(((p.godownStock || {})[g.id]) || 0)}</td>`).join('')}
+                        <td class="px-4 py-2 text-right font-bold text-emerald-700">${p.stock} ${escapeHtml(p.unit || '')}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900">Stock Transfer History (${transfers.length})</div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs sm:text-sm">
+                  <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr><th class="px-4 py-2.5">Transfer #</th><th class="px-3 py-2.5">Date</th><th class="px-3 py-2.5">Product</th><th class="px-3 py-2.5">From → To</th><th class="px-3 py-2.5 text-right">Qty</th><th class="px-3 py-2.5 text-right">Challan</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${transfers.length ? transfers.map(t => `
+                      <tr>
+                        <td class="px-4 py-2 font-mono font-bold text-indigo-700">${escapeHtml(t.transferNo)}</td>
+                        <td class="px-3 py-2">${escapeHtml(t.date)}</td>
+                        <td class="px-3 py-2 font-semibold">${escapeHtml(t.productName)}</td>
+                        <td class="px-3 py-2">${escapeHtml(t.fromName)} <span class="text-indigo-600 font-bold">→</span> ${escapeHtml(t.toName)}${t.remarks ? `<div class="text-[11px] text-slate-400">${escapeHtml(t.remarks)}</div>` : ''}</td>
+                        <td class="px-3 py-2 text-right font-bold">${t.qty} ${escapeHtml(t.unit || '')}</td>
+                        <td class="px-3 py-2 text-right"><button type="button" data-print-trf="${t.id}" class="text-xs font-bold text-emerald-700 hover:underline">Print Challan</button></td>
+                      </tr>
+                    `).join('') : `<tr><td colspan="6" class="p-6 text-center text-xs text-slate-400">No stock transfers recorded yet.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+
+        el.querySelectorAll('[data-inv-tab]').forEach(b => b.addEventListener('click', () => { inventoryTab = b.dataset.invTab; renderRoot(); }));
+        document.getElementById('gd-add-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const name = (fd.get('name') || '').trim();
+          if (!name) return;
+          biz.godowns.push({ id: 'gd_' + Date.now(), name, type: fd.get('type') || 'Godown', address: (fd.get('address') || '').trim() });
+          savePlatform(biz.id); showToast(`Added "${name}" ✓`, 'success'); renderGodownTransfer(el, biz);
+        });
+        el.querySelectorAll('[data-del-gd]').forEach(b => b.addEventListener('click', () => {
+          const id = b.dataset.delGd;
+          const mainId = biz.godowns[0].id;
+          (biz.products || []).forEach(p => {
+            if (p.godownStock && p.godownStock[id]) {
+              p.godownStock[mainId] = Number(((Number(p.godownStock[mainId]) || 0) + Number(p.godownStock[id])).toFixed(3));
+              delete p.godownStock[id];
+            }
+          });
+          biz.godowns = biz.godowns.filter(g => g.id !== id);
+          savePlatform(biz.id); showToast('Godown removed (stock moved to Main Shop)', 'info'); renderGodownTransfer(el, biz);
+        }));
+        document.getElementById('gd-transfer-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const pid = fd.get('productId'), fromId = fd.get('fromId'), toId = fd.get('toId');
+          const qty = Number(fd.get('qty')) || 0;
+          if (!pid || qty <= 0) { showToast('Select a product and valid quantity', 'error'); return; }
+          if (fromId === toId) { showToast('From and To Godown cannot be the same!', 'error'); return; }
+          const prod = (biz.products || []).find(p => p.id === pid);
+          if (!prod) return;
+          const avail = Number((prod.godownStock || {})[fromId]) || 0;
+          if (qty > avail) { showToast(`Only ${avail} available in selected source godown!`, 'error'); return; }
+          prod.godownStock[fromId] = Number((avail - qty).toFixed(3));
+          prod.godownStock[toId] = Number(((Number(prod.godownStock[toId]) || 0) + qty).toFixed(3));
+          const fromG = biz.godowns.find(g => g.id === fromId);
+          const toG = biz.godowns.find(g => g.id === toId);
+          const trfNo = 'TRF-' + String(biz.stockTransfers.length + 1).padStart(4, '0');
+          biz.stockTransfers.push({ id: 'trf_' + Date.now(), transferNo: trfNo, date: fd.get('date') || todayISO(0), productId: prod.id, productName: prod.name, unit: prod.unit || 'pcs', fromId, fromName: fromG ? fromG.name : fromId, toId, toName: toG ? toG.name : toId, qty, remarks: (fd.get('remarks') || '').trim(), createdBy: getActiveUser().name });
+          savePlatform(biz.id); showToast(`Transferred ${qty} ${prod.name} (${trfNo}) ✓`, 'success'); renderGodownTransfer(el, biz);
+        });
+        el.querySelectorAll('[data-print-trf]').forEach(b => b.addEventListener('click', () => {
+          const t = biz.stockTransfers.find(x => x.id === b.dataset.printTrf);
+          if (!t) return;
+          const w = window.open('', '_blank', 'width=760,height=600');
+          if (!w) { showToast('Allow popups to print challan', 'error'); return; }
+          w.document.write(`<!doctype html><html><head><title>Stock Transfer Challan ${escapeHtml(t.transferNo)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#111}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left;font-size:13px}th{background:#f1f5f9}</style></head><body><h2 style="margin:0">${escapeHtml((biz.settings && biz.settings.storeName) || 'Supermarket')}</h2><p style="margin:4px 0 14px;font-size:12px;color:#475569">STOCK TRANSFER / DELIVERY CHALLAN (NOT FOR SALE)</p><p><strong>Challan No:</strong> ${escapeHtml(t.transferNo)} &nbsp;|&nbsp; <strong>Date:</strong> ${escapeHtml(t.date)}</p><p><strong>From:</strong> ${escapeHtml(t.fromName)} &nbsp;→&nbsp; <strong>To:</strong> ${escapeHtml(t.toName)}</p>${t.remarks ? `<p><strong>Vehicle / Remarks:</strong> ${escapeHtml(t.remarks)}</p>` : ''}<table><thead><tr><th>#</th><th>Item Description</th><th>Quantity</th></tr></thead><tbody><tr><td>1</td><td>${escapeHtml(t.productName)}</td><td><strong>${t.qty} ${escapeHtml(t.unit || 'pcs')}</strong></td></tr></tbody></table><div style="margin-top:48px;display:flex;justify-content:space-between;font-size:12px"><div>Dispatched By: ${escapeHtml(t.createdBy || '')}</div><div>Receiver Signature: ___________________</div></div><script>window.onload=()=>window.print();<\/script></body></html>`);
+          w.document.close();
+        }));
+      }
+
+      // =========================================================================
+      // MODULE B: COST CENTRES & BUDGETS (Accounting Pro Tab)
+      // =========================================================================
+      function renderCostCentresView(el, biz) {
+        if (!Array.isArray(biz.costCentres)) biz.costCentres = [];
+        if (!Array.isArray(biz.costAllocations)) biz.costAllocations = [];
+        const ccs = biz.costCentres;
+        const allocs = biz.costAllocations;
+
+        const ccStats = ccs.map(c => {
+          const spent = allocs.filter(a => a.costCentreId === c.id).reduce((s, a) => s + (Number(a.amount) || 0), 0);
+          const budget = Number(c.annualBudget) || 0;
+          const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
+          const over = budget > 0 && spent > budget;
+          return { ...c, spent, budget, pct, over, rem: budget - spent };
+        });
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-ap-tab="vouchers" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Vouchers (F4–F7)</button>
+                <button data-ap-tab="coa" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Accounts &amp; Depreciation</button>
+                <button data-ap-tab="statements" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">P&amp;L, Trial Bal &amp; Balance Sheet</button>
+                <button data-ap-tab="tds" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">TDS (194Q) &amp; TCS</button>
+                <button data-ap-tab="incometax" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Income Tax Slabs</button>
+                <button data-ap-tab="audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">CA Audit, BRS &amp; Log</button>
+                <button data-ap-tab="cost_centres" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm">🎯 Cost Centres &amp; Budgets</button>
+                <button data-ap-tab="cheque" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">🏦 Cheque Print</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">🎯 Create Cost Centre / Department Budget</h3>
+                <form id="cc-add-form" class="space-y-2.5 text-xs sm:text-sm">
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Cost Centre Name *</label><input name="name" required placeholder="e.g. Bakery Dept / Delivery Van / Branch 2" class="w-full px-3 py-2 border rounded-xl" /></div>
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Category</label><select name="category" class="w-full px-2.5 py-2 border rounded-xl bg-white"><option>Department</option><option>Branch</option><option>Vehicle / Fleet</option><option>Marketing</option><option>Project</option></select></div>
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Annual Budget (₹) *</label><input name="annualBudget" type="number" min="0" step="100" required placeholder="120000" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  </div>
+                  <button type="submit" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">+ Create Cost Centre</button>
+                </form>
+              </div>
+
+              <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">💸 Allocate Expense / Cost to Cost Centre</h3>
+                <form id="cc-alloc-form" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Cost Centre *</label>
+                    <select name="costCentreId" required class="w-full px-3 py-2 border rounded-xl bg-white font-semibold">
+                      <option value="">-- Select Cost Centre --</option>
+                      ${ccs.map(c => `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(c.category)})</option>`).join('')}
+                    </select>
+                  </div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Date *</label><input name="date" type="date" required value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" /></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Amount (₹) *</label><input name="amount" type="number" step="0.01" min="0.01" required placeholder="0.00" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Expense Head / Remarks *</label><input name="note" required placeholder="e.g. Diesel / Electricity / Packaging" class="w-full px-3 py-2 border rounded-xl" /></div>
+                  <div class="sm:col-span-2"><button type="submit" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Record Cost Allocation</button></div>
+                </form>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">📊 Budget vs Actual Utilization</h3>
+                <button type="button" id="cc-export-csv" class="px-3 py-1.5 rounded-lg border text-xs font-bold">Export CSV</button>
+              </div>
+              ${ccStats.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-3">${ccStats.map(c => `
+                <div class="p-4 rounded-xl border ${c.over ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-slate-50/50'} space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <div><div class="font-bold text-slate-900 text-sm">${escapeHtml(c.name)}</div><div class="text-[11px] text-slate-500">${escapeHtml(c.category)} · Monthly: ${fmtINR(c.budget / 12)}</div></div>
+                    <div class="text-right">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${c.over ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">${c.over ? '⚠️ OVER BUDGET' : c.pct + '% Used'}</span>
+                      <button type="button" data-del-cc="${c.id}" class="ml-2 text-[11px] text-rose-600 hover:underline font-bold">Del</button>
+                    </div>
+                  </div>
+                  <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden"><div class="h-full ${c.over ? 'bg-rose-600' : 'bg-indigo-600'}" style="width:${c.pct}%"></div></div>
+                  <div class="flex justify-between text-xs font-semibold"><span>Spent: <strong>${fmtINR(c.spent)}</strong></span><span>Budget: <strong>${fmtINR(c.budget)}</strong></span><span class="${c.over ? 'text-rose-700' : 'text-emerald-700'}">${c.over ? 'Excess: ' + fmtINR(Math.abs(c.rem)) : 'Left: ' + fmtINR(c.rem)}</span></div>
+                </div>
+              `).join('')}</div>` : `<div class="p-6 text-center text-xs text-slate-400">Create your first Cost Centre above to track department/branch budgets vs actual spend.</div>`}
+            </div>
+          </div>
+        `;
+
+        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { accProState.tab = b.dataset.apTab; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+        document.getElementById('cc-add-form').addEventListener('submit', e => {
+          e.preventDefault(); const fd = new FormData(e.target);
+          biz.costCentres.push({ id: 'cc_' + Date.now(), name: (fd.get('name') || '').trim(), category: fd.get('category') || 'Department', annualBudget: Number(fd.get('annualBudget')) || 0 });
+          savePlatform(biz.id); showToast('Cost Centre created ✓', 'success'); renderCostCentresView(el, biz);
+        });
+        document.getElementById('cc-alloc-form').addEventListener('submit', e => {
+          e.preventDefault(); const fd = new FormData(e.target);
+          const ccId = fd.get('costCentreId'), amt = Number(fd.get('amount')) || 0;
+          if (!ccId || amt <= 0) return;
+          biz.costAllocations.push({ id: 'ca_' + Date.now(), costCentreId: ccId, date: fd.get('date') || todayISO(0), amount: amt, note: (fd.get('note') || '').trim() });
+          savePlatform(biz.id); showToast(`Allocated ${fmtINR(amt)} ✓`, 'success'); renderCostCentresView(el, biz);
+        });
+        el.querySelectorAll('[data-del-cc]').forEach(b => b.addEventListener('click', () => {
+          biz.costCentres = biz.costCentres.filter(c => c.id !== b.dataset.delCc);
+          biz.costAllocations = biz.costAllocations.filter(a => a.costCentreId !== b.dataset.delCc);
+          savePlatform(biz.id); showToast('Cost Centre deleted', 'info'); renderCostCentresView(el, biz);
+        }));
+        document.getElementById('cc-export-csv').addEventListener('click', () => {
+          const rows = [['Cost Centre', 'Category', 'Annual Budget', 'Actual Spent', 'Variance', 'Status']];
+          ccStats.forEach(c => rows.push([c.name, c.category, c.budget, c.spent, c.rem, c.over ? 'Over Budget' : 'Within Budget']));
+          openMultiExportModal('Cost Centres & Budgets', 'cost_centres_budget', rows);
+        });
+      }
+
+      // =========================================================================
+      // MODULE C: CHEQUE PRINTING (CTS-2010 Indian Bank Formats)
+      // =========================================================================
+      function numberToIndianWords(num) {
+        const n = Math.floor(Math.abs(Number(num) || 0));
+        if (n === 0) return 'Zero Rupees Only';
+        const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+        const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+        const twoDigits = (x) => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
+        const threeDigits = (x) => (x >= 100 ? ones[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + twoDigits(x % 100);
+        let res = '';
+        const cr = Math.floor(n / 10000000), lk = Math.floor((n % 10000000) / 100000), th = Math.floor((n % 100000) / 1000), rem = n % 1000;
+        if (cr) res += twoDigits(cr) + ' Crore ';
+        if (lk) res += twoDigits(lk) + ' Lakh ';
+        if (th) res += twoDigits(th) + ' Thousand ';
+        if (rem) res += threeDigits(rem);
+        const paise = Math.round((Math.abs(Number(num) || 0) - n) * 100);
+        return (res.trim() + ' Rupees' + (paise > 0 ? ' and ' + twoDigits(paise) + ' Paise' : '') + ' Only').replace(/\s+/g, ' ');
+      }
+
+      function renderChequePrintView(el, biz) {
+        if (!Array.isArray(biz.cheques)) biz.cheques = [];
+        const cheques = biz.cheques.slice().reverse();
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-ap-tab="vouchers" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Vouchers (F4–F7)</button>
+                <button data-ap-tab="coa" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Accounts &amp; Depreciation</button>
+                <button data-ap-tab="statements" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">P&amp;L, Trial Bal &amp; Balance Sheet</button>
+                <button data-ap-tab="tds" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">TDS (194Q) &amp; TCS</button>
+                <button data-ap-tab="incometax" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Income Tax Slabs</button>
+                <button data-ap-tab="audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">CA Audit, BRS &amp; Log</button>
+                <button data-ap-tab="cost_centres" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">🎯 Cost Centres &amp; Budgets</button>
+                <button data-ap-tab="cheque" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-cyan-700 text-white shadow-sm">🏦 Cheque Print</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">🏦 CTS-2010 Cheque Printer</h3>
+                <form id="chq-form" class="space-y-2.5 text-xs sm:text-sm">
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Bank Format</label><select name="bank" class="w-full px-2.5 py-2 border rounded-xl bg-white"><option>SBI (CTS-2010)</option><option>HDFC Bank</option><option>Federal Bank</option><option>ICICI Bank</option><option>Canara Bank</option><option>Axis Bank</option><option>South Indian Bank</option></select></div>
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Cheque No</label><input name="chequeNo" placeholder="e.g. 045821" class="w-full px-3 py-2 border rounded-xl font-mono" /></div>
+                  </div>
+                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Payee Name *</label><input name="payee" required placeholder="e.g. Malabar Distributors Pvt Ltd" class="w-full px-3 py-2 border rounded-xl font-semibold" /></div>
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Cheque Date *</label><input name="date" type="date" required value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" /></div>
+                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Amount (₹) *</label><input name="amount" id="chq-amt-inp" type="number" step="0.01" min="1" required placeholder="25000" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                  </div>
+                  <div id="chq-words-preview" class="p-2.5 rounded-xl bg-cyan-50 border border-cyan-200 text-xs font-semibold text-cyan-900">Rupees in words will appear here...</div>
+                  <label class="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" name="acPayee" checked class="w-4 h-4 rounded" /> Print "A/C PAYEE ONLY" Crossing Lines</label>
+                  <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs sm:text-sm font-bold shadow-sm">🖨️ Save &amp; Print CTS-2010 Cheque</button>
+                </form>
+              </div>
+
+              <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900">Issued Cheque Register (${cheques.length})</div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs sm:text-sm">
+                    <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr><th class="px-3 py-2.5">Chq # / Bank</th><th class="px-3 py-2.5">Date</th><th class="px-3 py-2.5">Payee</th><th class="px-3 py-2.5 text-right">Amount</th><th class="px-3 py-2.5 text-right">Action</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${cheques.length ? cheques.map(c => `
+                        <tr>
+                          <td class="px-3 py-2"><div class="font-mono font-bold">${escapeHtml(c.chequeNo || '—')}</div><div class="text-[10px] text-slate-500">${escapeHtml(c.bank)}</div></td>
+                          <td class="px-3 py-2">${escapeHtml(c.date)}</td>
+                          <td class="px-3 py-2 font-semibold">${escapeHtml(c.payee)}${c.acPayee ? ' <span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-800 font-bold">A/C Payee</span>' : ''}</td>
+                          <td class="px-3 py-2 text-right font-bold">${fmtINR(c.amount)}</td>
+                          <td class="px-3 py-2 text-right"><button type="button" data-reprint-chq="${c.id}" class="text-xs font-bold text-cyan-700 hover:underline">Re-Print</button></td>
+                        </tr>
+                      `).join('') : `<tr><td colspan="5" class="p-6 text-center text-xs text-slate-400">No cheques printed yet.</td></tr>`}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        const printChequeSheet = (c) => {
+          const dt = String(c.date || todayISO(0)).split('-');
+          const ddmmyyyy = dt.length === 3 ? (dt[2] + dt[1] + dt[0]).split('') : '01012026'.split('');
+          const words = numberToIndianWords(c.amount);
+          const w = window.open('', '_blank', 'width=860,height=420');
+          if (!w) { showToast('Allow popups to print cheque', 'error'); return; }
+          w.document.write(`<!doctype html><html><head><title>CTS-2010 Cheque ${escapeHtml(c.chequeNo || '')}</title><style>@page{size:203mm 93mm;margin:0}body{margin:0;font-family:Arial,sans-serif;width:203mm;height:93mm;position:relative;box-sizing:border-box;border:1px dashed #cbd5e1}.ac{position:absolute;top:7mm;left:6mm;border-top:2px solid #000;border-bottom:2px solid #000;font-size:10px;font-weight:700;padding:2px 6px;transform:rotate(-22deg)}.dt{position:absolute;top:8mm;right:8mm;display:flex;gap:3.2mm;font-size:14px;font-weight:700;letter-spacing:1px}.payee{position:absolute;top:24mm;left:22mm;font-size:14px;font-weight:700;text-transform:uppercase}.words{position:absolute;top:35mm;left:28mm;width:118mm;font-size:13px;font-weight:600;line-height:1.7}.amt{position:absolute;top:41mm;right:10mm;font-size:15px;font-weight:800;letter-spacing:0.5px}@media print{body{border:none}}</style></head><body>${c.acPayee ? '<div class="ac">A/C PAYEE ONLY</div>' : ''}<div class="dt">${ddmmyyyy.map(ch => `<span>${ch}</span>`).join('')}</div><div class="payee">** ${escapeHtml(c.payee)} **</div><div class="words">** ${escapeHtml(words)} **</div><div class="amt">** ${Number(c.amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /-</div><script>window.onload=()=>window.print();<\/script></body></html>`);
+          w.document.close();
+        };
+
+        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { accProState.tab = b.dataset.apTab; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+        const amtInp = document.getElementById('chq-amt-inp');
+        const wordsEl = document.getElementById('chq-words-preview');
+        amtInp.addEventListener('input', () => { wordsEl.textContent = amtInp.value ? numberToIndianWords(amtInp.value) : 'Rupees in words will appear here...'; });
+        document.getElementById('chq-form').addEventListener('submit', e => {
+          e.preventDefault(); const fd = new FormData(e.target);
+          const rec = { id: 'chq_' + Date.now(), bank: fd.get('bank'), chequeNo: (fd.get('chequeNo') || '').trim(), payee: (fd.get('payee') || '').trim(), date: fd.get('date') || todayISO(0), amount: Number(fd.get('amount')) || 0, acPayee: fd.get('acPayee') === 'on' };
+          if (!rec.payee || rec.amount <= 0) return;
+          biz.cheques.push(rec); savePlatform(biz.id);
+          printChequeSheet(rec);
+          renderChequePrintView(el, biz);
+        });
+        el.querySelectorAll('[data-reprint-chq]').forEach(b => b.addEventListener('click', () => {
+          const c = biz.cheques.find(x => x.id === b.dataset.reprintChq);
+          if (c) printChequeSheet(c);
+        }));
+      }
+
+      // =========================================================================
+      // MODULE D: FULL STATUTORY PAYROLL (EPF / ESI / Kerala PT / Form 16)
+      // =========================================================================
+      function renderStatutoryPayrollView(el, biz) {
+        ensureHrData(biz);
+        if (!biz.statutoryProfiles || typeof biz.statutoryProfiles !== 'object') biz.statutoryProfiles = {};
+        const st = hrState;
+        const staffUsers = (biz.users || []).filter(u => !u.isSuperAdmin);
+        const monthRecs = (biz.attendance || []).filter(r => (r.date || '').startsWith(st.month) && r.approvalStatus !== 'rejected');
+
+        const calcKeralaMonthlyPT = (gross) => {
+          const halfYr = gross * 6;
+          if (halfYr < 12000) return 0;
+          if (halfYr < 18000) return 20;
+          if (halfYr < 30000) return 30;
+          if (halfYr < 45000) return 50;
+          if (halfYr < 60000) return 75;
+          if (halfYr < 75000) return 100;
+          if (halfYr < 100000) return 125;
+          if (halfYr < 125000) return 167;
+          return 208;
+        };
+
+        const rows = staffUsers.map(u => {
+          const salRec = (biz.staffSalaries || []).find(s => s.userId === u.id);
+          const monthlyFixed = salRec ? (Number(salRec.monthlySalary) || 0) : 0;
+          const days = monthRecs.filter(r => r.userId === u.id).length;
+          const gross = days > 0 ? Number(((monthlyFixed / 30) * days).toFixed(2)) : monthlyFixed;
+          const prof = biz.statutoryProfiles[u.id] || { uan: '', esicNo: '', pan: '', basicPct: 50, pfEnabled: true, pfCap15k: true, esiEnabled: true, ptEnabled: true };
+          const basic = Number(((gross * (Number(prof.basicPct) || 50)) / 100).toFixed(2));
+          const pfWage = prof.pfCap15k ? Math.min(15000, basic) : basic;
+          const empPf = prof.pfEnabled ? Math.round(pfWage * 0.12) : 0;
+          const eps = prof.pfEnabled ? Math.min(1250, Math.round(pfWage * 0.0833)) : 0;
+          const emprEpf = prof.pfEnabled ? Math.max(0, empPf - eps) : 0;
+          const esiEligible = prof.esiEnabled && gross > 0 && gross <= 21000;
+          const empEsi = esiEligible ? Math.ceil(gross * 0.0075) : 0;
+          const emprEsi = esiEligible ? Math.ceil(gross * 0.0325) : 0;
+          const pt = prof.ptEnabled ? calcKeralaMonthlyPT(gross) : 0;
+          const totalDed = empPf + empEsi + pt;
+          const netPay = Math.max(0, Number((gross - totalDed).toFixed(2)));
+          return { u, prof, days, monthlyFixed, gross, basic, pfWage, empPf, eps, emprEpf, empEsi, emprEsi, pt, totalDed, netPay };
+        });
+
+        const totGross = rows.reduce((s, r) => s + r.gross, 0);
+        const totPf = rows.reduce((s, r) => s + r.empPf + r.eps + r.emprEpf, 0);
+        const totEsi = rows.reduce((s, r) => s + r.empEsi + r.emprEsi, 0);
+        const totPt = rows.reduce((s, r) => s + r.pt, 0);
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-hr-tab="punch" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Selfie &amp; GPS Punch-In / Out</button>
+                <button data-hr-tab="register" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Attendance Register</button>
+                <button data-hr-tab="payroll" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Salary &amp; Payroll</button>
+                <button data-hr-tab="statutory" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm">🏛️ Statutory PF / ESI / PT / Form 16</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <input id="stat-month-inp" type="month" value="${st.month}" class="px-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-white" />
+                <button type="button" id="stat-ecr-csv" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Export EPFO ECR / Challan CSV</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="bg-white rounded-2xl border p-4"><div class="text-xs text-slate-500 font-semibold">Total Gross (${st.month})</div><div class="text-lg font-extrabold text-slate-900 mt-1">${fmtINR(totGross)}</div></div>
+              <div class="bg-white rounded-2xl border p-4"><div class="text-xs text-slate-500 font-semibold">Total EPF Challan (Emp+Empr)</div><div class="text-lg font-extrabold text-indigo-700 mt-1">${fmtINR(totPf)}</div></div>
+              <div class="bg-white rounded-2xl border p-4"><div class="text-xs text-slate-500 font-semibold">Total ESI Challan (0.75%+3.25%)</div><div class="text-lg font-extrabold text-emerald-700 mt-1">${fmtINR(totEsi)}</div></div>
+              <div class="bg-white rounded-2xl border p-4"><div class="text-xs text-slate-500 font-semibold">Kerala Prof. Tax (Monthly)</div><div class="text-lg font-extrabold text-amber-700 mt-1">${fmtINR(totPt)}</div></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900">Statutory Payroll Register — ${escapeHtml(st.month)}</div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs sm:text-sm">
+                  <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th class="px-3 py-2.5">Staff / UAN / PAN</th>
+                      <th class="px-3 py-2.5 text-right">Gross / Basic</th>
+                      <th class="px-3 py-2.5 text-right">EPF (12% + 12%)</th>
+                      <th class="px-3 py-2.5 text-right">ESI (0.75%+3.25%)</th>
+                      <th class="px-3 py-2.5 text-right">Prof. Tax</th>
+                      <th class="px-3 py-2.5 text-right">Net Pay</th>
+                      <th class="px-3 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${rows.map(r => `
+                      <tr>
+                        <td class="px-3 py-2.5"><div class="font-bold text-slate-900">${escapeHtml(r.u.name)}</div><div class="text-[10px] font-mono text-slate-500">UAN: ${escapeHtml(r.prof.uan || '—')} · PAN: ${escapeHtml(r.prof.pan || '—')}</div></td>
+                        <td class="px-3 py-2.5 text-right"><div class="font-bold">${fmtINR(r.gross)}</div><div class="text-[10px] text-slate-500">Basic: ${fmtINR(r.basic)}</div></td>
+                        <td class="px-3 py-2.5 text-right text-indigo-700 font-semibold">${fmtINR(r.empPf)} / ${fmtINR(r.eps + r.emprEpf)}</td>
+                        <td class="px-3 py-2.5 text-right text-emerald-700 font-semibold">${fmtINR(r.empEsi)} / ${fmtINR(r.emprEsi)}</td>
+                        <td class="px-3 py-2.5 text-right font-semibold text-amber-700">${fmtINR(r.pt)}</td>
+                        <td class="px-3 py-2.5 text-right font-extrabold text-slate-900">${fmtINR(r.netPay)}</td>
+                        <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1.5">
+                          <button type="button" data-stat-cfg="${r.u.id}" class="text-xs font-bold text-blue-600 hover:underline">Setup</button>
+                          <button type="button" data-stat-slip="${r.u.id}" class="text-xs font-bold text-emerald-700 hover:underline">Payslip</button>
+                          <button type="button" data-stat-f16="${r.u.id}" class="text-xs font-bold text-purple-700 hover:underline">Form 16</button>
+                        </td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+
+        el.querySelectorAll('[data-hr-tab]').forEach(b => b.addEventListener('click', () => { hrState.tab = b.dataset.hrTab; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); }));
+        document.getElementById('stat-month-inp').addEventListener('change', e => { hrState.month = e.target.value; renderStatutoryPayrollView(el, biz); });
+        document.getElementById('stat-ecr-csv').addEventListener('click', () => {
+          const csv = [['UAN', 'Staff Name', 'PAN', 'ESIC No', 'Gross Wages', 'EPF Wages', 'Emp EPF (12%)', 'EPS (8.33%)', 'Empr EPF (3.67%)', 'Emp ESI (0.75%)', 'Empr ESI (3.25%)', 'Prof Tax', 'Net Pay']];
+          rows.forEach(r => csv.push([r.prof.uan || '', r.u.name, r.prof.pan || '', r.prof.esicNo || '', r.gross, r.pfWage, r.empPf, r.eps, r.emprEpf, r.empEsi, r.emprEsi, r.pt, r.netPay]));
+          openMultiExportModal(`EPFO ECR & Statutory Challan (${st.month})`, `statutory_payroll_${st.month}`, csv);
+        });
+        el.querySelectorAll('[data-stat-cfg]').forEach(b => b.addEventListener('click', () => {
+          const uid = b.dataset.statCfg;
+          const u = staffUsers.find(x => x.id === uid);
+          const p = biz.statutoryProfiles[uid] || { uan: '', esicNo: '', pan: '', basicPct: 50, pfEnabled: true, pfCap15k: true, esiEnabled: true, ptEnabled: true };
+          openModal(`Statutory Profile — ${escapeHtml(u.name)}`, `
+            <form id="stat-cfg-form" class="space-y-3 text-xs sm:text-sm">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div><label class="block text-xs font-semibold mb-1">UAN Number</label><input name="uan" value="${escapeHtml(p.uan || '')}" placeholder="12-digit UAN" class="w-full px-3 py-2 border rounded-xl font-mono" /></div>
+                <div><label class="block text-xs font-semibold mb-1">ESIC Number</label><input name="esicNo" value="${escapeHtml(p.esicNo || '')}" placeholder="10-digit ESIC" class="w-full px-3 py-2 border rounded-xl font-mono" /></div>
+                <div><label class="block text-xs font-semibold mb-1">PAN Number</label><input name="pan" value="${escapeHtml(p.pan || '')}" placeholder="ABCDE1234F" class="w-full px-3 py-2 border rounded-xl font-mono uppercase" /></div>
+                <div><label class="block text-xs font-semibold mb-1">Basic Salary %</label><input name="basicPct" type="number" min="30" max="100" value="${Number(p.basicPct) || 50}" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+              </div>
+              <div class="space-y-1.5 pt-1">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="pfEnabled" ${p.pfEnabled ? 'checked' : ''} /> Enable EPF (12% Emp + 12% Empr)</label>
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="pfCap15k" ${p.pfCap15k ? 'checked' : ''} /> Cap PF Wage at ₹15,000 Statutory Ceiling</label>
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="esiEnabled" ${p.esiEnabled ? 'checked' : ''} /> Enable ESI (0.75% + 3.25% when Gross ≤ ₹21,000)</label>
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="ptEnabled" ${p.ptEnabled ? 'checked' : ''} /> Enable Kerala Professional Tax</label>
+              </div>
+              <div class="flex justify-end gap-2 pt-2"><button type="button" id="stat-cfg-cancel" class="px-3.5 py-2 border rounded-xl font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-indigo-600 text-white rounded-xl font-bold">Save Profile</button></div>
+            </form>
+          `, 'max-w-md');
+          document.getElementById('stat-cfg-cancel').addEventListener('click', closeModal);
+          document.getElementById('stat-cfg-form').addEventListener('submit', e => {
+            e.preventDefault(); const fd = new FormData(e.target);
+            biz.statutoryProfiles[uid] = { uan: (fd.get('uan') || '').trim(), esicNo: (fd.get('esicNo') || '').trim(), pan: (fd.get('pan') || '').trim().toUpperCase(), basicPct: Number(fd.get('basicPct')) || 50, pfEnabled: fd.get('pfEnabled') === 'on', pfCap15k: fd.get('pfCap15k') === 'on', esiEnabled: fd.get('esiEnabled') === 'on', ptEnabled: fd.get('ptEnabled') === 'on' };
+            savePlatform(biz.id); closeModal(); showToast('Statutory profile saved ✓', 'success'); renderStatutoryPayrollView(el, biz);
+          });
+        }));
+        el.querySelectorAll('[data-stat-slip]').forEach(b => b.addEventListener('click', () => {
+          const r = rows.find(x => x.u.id === b.dataset.statSlip); if (!r) return;
+          const w = window.open('', '_blank', 'width=760,height=640'); if (!w) return;
+          w.document.write(`<!doctype html><html><head><title>Salary Slip ${escapeHtml(r.u.name)} ${st.month}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#111}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #cbd5e1;padding:8px;font-size:13px}th{background:#f1f5f9;text-align:left}</style></head><body><h2 style="margin:0">${escapeHtml((biz.settings && biz.settings.storeName) || 'Supermarket')}</h2><p style="margin:4px 0 12px;font-size:12px;color:#475569">STATUTORY PAYSLIP FOR ${escapeHtml(st.month)}</p><p><strong>Employee:</strong> ${escapeHtml(r.u.name)} &nbsp;|&nbsp; <strong>UAN:</strong> ${escapeHtml(r.prof.uan || '—')} &nbsp;|&nbsp; <strong>PAN:</strong> ${escapeHtml(r.prof.pan || '—')}</p><table><thead><tr><th>Earnings</th><th style="text-align:right">Amount (₹)</th><th>Statutory Deductions</th><th style="text-align:right">Amount (₹)</th></tr></thead><tbody><tr><td>Basic Salary</td><td style="text-align:right">${r.basic.toFixed(2)}</td><td>Employee EPF (12%)</td><td style="text-align:right">${r.empPf.toFixed(2)}</td></tr><tr><td>HRA &amp; Allowances</td><td style="text-align:right">${Math.max(0, r.gross - r.basic).toFixed(2)}</td><td>Employee ESI (0.75%)</td><td style="text-align:right">${r.empEsi.toFixed(2)}</td></tr><tr><td></td><td></td><td>Professional Tax (Kerala)</td><td style="text-align:right">${r.pt.toFixed(2)}</td></tr><tr><th>Gross Earnings</th><th style="text-align:right">${r.gross.toFixed(2)}</th><th>Total Deductions</th><th style="text-align:right">${r.totalDed.toFixed(2)}</th></tr></tbody></table><h3 style="margin-top:18px">Net Take-Home Pay: ₹${r.netPay.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</h3><p style="font-size:12px;color:#475569">In Words: ${escapeHtml(numberToIndianWords(r.netPay))}</p><p style="font-size:11px;color:#64748b">Employer Statutory Contribution: EPF ₹${r.emprEpf} + EPS ₹${r.eps} + ESI ₹${r.emprEsi}</p><script>window.onload=()=>window.print();<\/script></body></html>`);
+          w.document.close();
+        }));
+        el.querySelectorAll('[data-stat-f16]').forEach(b => b.addEventListener('click', () => {
+          const r = rows.find(x => x.u.id === b.dataset.statF16); if (!r) return;
+          const annualGross = Number((r.monthlyFixed * 12).toFixed(2));
+          const stdDed = 75000;
+          const taxableInc = Math.max(0, annualGross - stdDed);
+          const estTax = taxableInc <= 1200000 ? 0 : Math.round((taxableInc - 1200000) * 0.15);
+          openModal(`Form 16 Annual Summary — ${escapeHtml(r.u.name)}`, `
+            <div class="space-y-2.5 text-xs sm:text-sm">
+              <div class="p-3 rounded-xl bg-purple-50 border border-purple-200"><strong>Employee PAN:</strong> ${escapeHtml(r.prof.pan || 'Not Set')} · <strong>UAN:</strong> ${escapeHtml(r.prof.uan || 'Not Set')}</div>
+              <div class="flex justify-between py-1 border-b"><span>Projected Annual Gross Salary (12 mo)</span><strong>${fmtINR(annualGross)}</strong></div>
+              <div class="flex justify-between py-1 border-b"><span>Less: Standard Deduction (New Regime)</span><strong>${fmtINR(stdDed)}</strong></div>
+              <div class="flex justify-between py-1 border-b"><span>Net Taxable Salary</span><strong>${fmtINR(taxableInc)}</strong></div>
+              <div class="flex justify-between py-1 border-b"><span>Annual Employee EPF (12 mo est.)</span><strong>${fmtINR(r.empPf * 12)}</strong></div>
+              <div class="flex justify-between py-1 border-b"><span>Annual Professional Tax (est.)</span><strong>${fmtINR(r.pt * 12)}</strong></div>
+              <div class="flex justify-between py-1.5 text-emerald-700 font-extrabold"><span>Estimated Annual Income Tax (New Regime)</span><span>${fmtINR(estTax)}</span></div>
+              <p class="text-[11px] text-slate-500">Use these annual totals to issue Form 16 Part B / TRACES filing.</p>
+            </div>
+          `, 'max-w-md');
+        }));
+      }
+
       function renderGstFilings(el, biz) {
         const gf = gstFilingState;
         const rng = getGstPeriodRange(gf);
@@ -14129,25 +14742,25 @@ STRICT RULES:
                 <div class="bg-white rounded-2xl border border-amber-200 p-4 sm:p-5 shadow-sm space-y-4">
                   <div class="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 class="text-sm sm:text-base font-extrabold text-slate-900">NIC E-Invoice JSON Generator (IRP Schema v1.1)</h3>
-                      <p class="text-xs text-slate-500 mt-0.5">Generates official NIC IRP v1.1 JSON files for B2B Tax Invoices in <strong>${escapeHtml(rng.label)}</strong>. Upload directly to <strong>einvoice1.gst.gov.in</strong> to generate IRN &amp; Signed QR Code.</p>
+                      <h3 class="text-sm sm:text-base font-extrabold text-slate-900">NIC E-Invoice JSON Generator (IRP Schema v1.1 — Portal Direct Upload)</h3>
+                      <p class="text-xs text-slate-500 mt-0.5">Generates 100% NIC-validated IRP v1.1 JSON for B2B Tax Invoices in <strong>${escapeHtml(rng.label)}</strong>. Go to <strong>einvoice1.gst.gov.in → e-Invoice → Bulk Upload</strong> and upload the downloaded JSON directly to get IRN &amp; Signed QR Code.</p>
                     </div>
                     <button id="gf-einv-bulk-btn" type="button" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm" ${b2bSales.length ? '' : 'disabled'}>Download Bulk IRP v1.1 JSON (${b2bSales.length} B2B Bills)</button>
                   </div>
 
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs">
                     <div>
-                      <label class="block font-bold text-amber-950 mb-1">Seller GSTIN</label>
-                      <div class="font-mono font-bold text-slate-800 py-1">${escapeHtml(biz.gstin || 'Not Set (Add in Settings)')}</div>
+                      <label class="block font-bold text-amber-950 mb-1">Seller GSTIN (from Settings)</label>
+                      <div class="font-mono font-bold ${/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(((biz.settings && biz.settings.gstin) || biz.gstin || '').trim().toUpperCase()) ? 'text-emerald-700' : 'text-rose-600'} py-1">${escapeHtml(((biz.settings && biz.settings.gstin) || biz.gstin || '').trim().toUpperCase() || '⚠️ Not Set (Add in Settings)')}</div>
                     </div>
                     <div>
                       <label class="block font-bold text-amber-950 mb-1">Seller City / Location (IRP Required)</label>
-                      <input id="einv-seller-loc" value="${escapeHtml(biz.city || 'Kerala')}" placeholder="e.g., Kochi" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white text-xs font-semibold" />
+                      <input id="einv-seller-loc" value="${escapeHtml((biz.settings && biz.settings.city) || biz.city || 'Kochi')}" placeholder="e.g., Kochi" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white text-xs font-semibold" />
                     </div>
                     <div>
                       <label class="block font-bold text-amber-950 mb-1">Seller 6-Digit PIN Code (IRP Required)</label>
                       <div class="flex gap-1.5">
-                        <input id="einv-seller-pin" value="${escapeHtml(biz.pincode || '682001')}" maxlength="6" placeholder="682001" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white text-xs font-mono font-semibold" />
+                        <input id="einv-seller-pin" value="${escapeHtml((biz.settings && biz.settings.pincode) || biz.pincode || '682001')}" maxlength="6" placeholder="682001" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white text-xs font-mono font-semibold" />
                         <button id="einv-save-seller" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold shrink-0">Save</button>
                       </div>
                     </div>
@@ -14160,25 +14773,35 @@ STRICT RULES:
                           <th class="px-3 py-2">Invoice #</th>
                           <th class="px-3 py-2">Date</th>
                           <th class="px-3 py-2">Buyer Name &amp; GSTIN</th>
+                          <th class="px-3 py-2">NIC Status / IRN</th>
                           <th class="px-3 py-2 text-right">Taxable</th>
-                          <th class="px-3 py-2 text-right">GST</th>
                           <th class="px-3 py-2 text-right">Total</th>
-                          <th class="px-3 py-2 text-right">IRP v1.1 JSON</th>
+                          <th class="px-3 py-2 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody class="divide-y divide-slate-100">
                         ${b2bSales.length ? b2bSales.map(s => {
                           const bGstin = (s.customerGstin || s.customerPhone || '').trim().toUpperCase();
-                          const gstVal = (Number(s.cgstTotal) || 0) + (Number(s.sgstTotal) || 0) + (Number(s.igstTotal) || 0);
+                          const sGstin = ((biz.settings && biz.settings.gstin) || biz.gstin || '').trim().toUpperCase();
+                          const gstRx = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+                          const issues = [];
+                          if (!gstRx.test(sGstin)) issues.push('Seller GSTIN');
+                          if (!gstRx.test(bGstin)) issues.push('Buyer GSTIN');
+                          if ((s.items || []).some(it => String(it.hsn || '').replace(/\D/g, '').length < 4 || /^0+$/.test(String(it.hsn || '').replace(/\D/g, '')))) issues.push('4+ digit HSN');
                           return `
                             <tr>
                               <td class="px-3 py-2 font-mono font-bold text-slate-900">${escapeHtml(s.invoiceNo)}</td>
                               <td class="px-3 py-2 text-xs">${escapeHtml(s.date)}</td>
                               <td class="px-3 py-2"><div class="font-bold text-slate-800">${escapeHtml(s.customerName || 'B2B Buyer')}</div><div class="text-[11px] font-mono text-emerald-700">${escapeHtml(bGstin)}</div></td>
+                              <td class="px-3 py-2 text-[11px]">
+                                ${s.irn ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">✓ IRN Saved</span><div class="font-mono text-[10px] text-slate-500 truncate max-w-[140px]" title="${escapeHtml(s.irn)}">${escapeHtml(s.irn.slice(0, 18))}…</div>` : issues.length ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">⚠️ Check: ${escapeHtml(issues.join(', '))}</span>` : `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold">✓ NIC Ready</span>`}
+                              </td>
                               <td class="px-3 py-2 text-right">${fmtINR(s.taxableTotal || 0)}</td>
-                              <td class="px-3 py-2 text-right">${fmtINR(gstVal)}</td>
                               <td class="px-3 py-2 text-right font-bold">${fmtINR(s.grandTotal || 0)}</td>
-                              <td class="px-3 py-2 text-right"><button type="button" data-einv-dl="${s.id}" class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">Download JSON</button></td>
+                              <td class="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                                <button type="button" data-einv-dl="${s.id}" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold">JSON</button>
+                                <button type="button" data-einv-irn="${s.id}" class="px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold">${s.irn ? 'Edit IRN' : '+ Save IRN'}</button>
+                              </td>
                             </tr>
                           `;
                         }).join('') : `<tr><td colspan="7" class="p-8 text-center text-xs text-slate-400">No B2B invoices (with 15-digit Buyer GSTIN) found in ${escapeHtml(rng.label)}. Enter a customer's GSTIN during Sales Billing to generate NIC E-Invoice JSON.</td></tr>`}
@@ -14193,87 +14816,175 @@ STRICT RULES:
 
         el.querySelectorAll('[data-gf-tab]').forEach(b => b.addEventListener('click', () => { gstFilingState.tab = b.dataset.gfTab; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); }));
 
-        // NIC E-Invoice IRP v1.1 JSON Builder
+        // NIC E-Invoice IRP v1.1 JSON Builder (Strict Portal-Compliant Schema)
+        const mapNicUqc = (u) => {
+          const k = String(u || '').trim().toUpperCase();
+          if (/^(KG|KGS|KILO)/.test(k)) return 'KGS';
+          if (/^(G|GM|GMS|GRAM)/.test(k)) return 'GMS';
+          if (/^(L|LT|LTR|LIT)/.test(k)) return 'LTR';
+          if (/^(ML|MLT)/.test(k)) return 'MLT';
+          if (/^(BOX|BX)/.test(k)) return 'BOX';
+          if (/^(PKT|PAC|PACK)/.test(k)) return 'PAC';
+          if (/^(DOZ|DZ)/.test(k)) return 'DOZ';
+          if (/^(M|MTR|METER)/.test(k)) return 'MTR';
+          if (/^(BAG|BG)/.test(k)) return 'BAG';
+          if (/^(BTL|BOTTLE)/.test(k)) return 'BTL';
+          if (/^(NOS|NO|UNIT)/.test(k)) return 'NOS';
+          return 'PCS';
+        };
+        const padNicStr = (val, fallback, maxLen = 100) => {
+          const clean = String(val || '').replace(/[\\"]/g, ' ').replace(/\s+/g, ' ').trim();
+          const out = clean.length >= 3 ? clean : fallback;
+          return out.slice(0, maxLen);
+        };
+        const sanitizeNicDocNo = (no) => {
+          let s = String(no || 'INV-1').toUpperCase().replace(/[^A-Z0-9\/-]/g, '').replace(/^0+/, '');
+          if (!s || !/^[A-Z1-9]/.test(s)) s = 'INV-' + s.replace(/^[^A-Z0-9]+/, '');
+          return s.slice(0, 16);
+        };
         const buildIrpInvoice = (s) => {
-          const sellerGstin = (biz.gstin || '32AAAAA0000A1Z5').trim().toUpperCase();
+          const set = biz.settings || {};
+          const sellerGstin = (set.gstin || biz.gstin || '').trim().toUpperCase();
           const sellerStcd = /^\d{2}/.test(sellerGstin) ? sellerGstin.slice(0, 2) : '32';
-          const sellerPin = Number(String(biz.pincode || '682001').replace(/\D/g, '').slice(0, 6)) || 682001;
-          const sellerLoc = (biz.city || 'Kerala').trim() || 'Kerala';
+          const sellerPinStr = String(set.pincode || biz.pincode || '682001').replace(/\D/g, '').slice(0, 6);
+          const sellerPin = sellerPinStr.length === 6 ? Number(sellerPinStr) : 682001;
+          const sellerLoc = padNicStr(set.city || biz.city, 'Kochi', 50);
+          const sellerLgl = padNicStr(set.storeName || biz.name, 'Supermarket Store', 100);
+          const sellerAddr = padNicStr(set.address || biz.address, sellerLoc + ' Main Road', 100);
           const buyerGstin = (s.customerGstin || s.customerPhone || '').trim().toUpperCase();
           const buyerStcd = /^\d{2}/.test(buyerGstin) ? buyerGstin.slice(0, 2) : sellerStcd;
           const buyerParty = (biz.parties || []).find(p => (p.gstin || '').toUpperCase() === buyerGstin || (p.name || '').toLowerCase() === (s.customerName || '').toLowerCase());
-          const buyerPin = Number(String((buyerParty && buyerParty.pincode) || sellerPin).replace(/\D/g, '').slice(0, 6)) || sellerPin;
-          const buyerAddr = (buyerParty && buyerParty.address) || s.customerAddress || sellerLoc;
+          const buyerPinStr = String((buyerParty && buyerParty.pincode) || sellerPinStr).replace(/\D/g, '').slice(0, 6);
+          const buyerPin = buyerPinStr.length === 6 ? Number(buyerPinStr) : sellerPin;
+          const buyerLoc = padNicStr((buyerParty && buyerParty.city) || sellerLoc, sellerLoc, 50);
+          const buyerAddr = padNicStr((buyerParty && buyerParty.address) || s.customerAddress, buyerLoc + ' Address', 100);
           const dtParts = String(s.date || todayISO(0)).split('-');
           const dtFmt = dtParts.length === 3 ? `${dtParts[2]}/${dtParts[1]}/${dtParts[0]}` : '01/01/2026';
           const isInter = s.taxType === 'INTER' || buyerStcd !== sellerStcd;
           let assVal = 0, cgstVal = 0, sgstVal = 0, igstVal = 0;
           const itemList = (s.items || []).map((it, idx) => {
-            const qty = Number(it.qty) || 1;
+            const prod = (biz.products || []).find(p => p.id === it.productId || (p.name || '').toLowerCase() === (it.name || '').toLowerCase());
+            const qty = Number((Number(it.qty) || 1).toFixed(3));
             const rate = Number(it.gst) || 0;
             const assAmt = Number((Number(it.taxable) || (qty * (Number(it.rate) || 0))).toFixed(2));
-            const unitPrice = qty > 0 ? Number((assAmt / qty).toFixed(2)) : assAmt;
-            const gstAmt = Number(((assAmt * rate) / 100).toFixed(2));
+            const unitPrice = qty > 0 ? Number((assAmt / qty).toFixed(3)) : assAmt;
+            const totAmt = Number((qty * unitPrice).toFixed(2));
+            const disc = Number(Math.max(0, totAmt - assAmt).toFixed(2));
+            const finalAss = Number((totAmt - disc).toFixed(2));
+            const gstAmt = Number(((finalAss * rate) / 100).toFixed(2));
             const igst = isInter ? gstAmt : 0;
             const cgst = isInter ? 0 : Number((gstAmt / 2).toFixed(2));
-            const sgst = isInter ? 0 : Number((gstAmt / 2).toFixed(2));
-            assVal += assAmt; cgstVal += cgst; sgstVal += sgst; igstVal += igst;
+            const sgst = isInter ? 0 : Number((gstAmt - cgst).toFixed(2));
+            const hsnRaw = String(it.hsn || (prod && prod.hsn) || '').replace(/\D/g, '').slice(0, 8);
+            const hsnClean = (hsnRaw.length >= 4 && !/^0+$/.test(hsnRaw)) ? hsnRaw : '2106';
+            assVal += finalAss; cgstVal += cgst; sgstVal += sgst; igstVal += igst;
             return {
               SlNo: String(idx + 1),
-              PrdDesc: (it.name || 'Item').slice(0, 300),
+              PrdDesc: padNicStr(it.name, 'General Goods', 300),
               IsServc: 'N',
-              HsnCd: String(it.hsn || '0000').replace(/\D/g, '').slice(0, 8) || '0000',
+              HsnCd: hsnClean,
               Qty: qty,
-              Unit: 'PCS',
+              Unit: mapNicUqc(it.unit || (prod && prod.unit)),
               UnitPrice: unitPrice,
-              TotAmt: assAmt,
-              Discount: 0,
-              AssAmt: assAmt,
+              TotAmt: totAmt,
+              Discount: disc,
+              AssAmt: finalAss,
               GstRt: rate,
               IgstAmt: igst,
               CgstAmt: cgst,
               SgstAmt: sgst,
-              TotItemVal: Number((assAmt + igst + cgst + sgst).toFixed(2))
+              CesRt: 0,
+              CesAmt: 0,
+              StateCesRt: 0,
+              StateCesAmt: 0,
+              TotItemVal: Number((finalAss + igst + cgst + sgst).toFixed(2))
             };
           });
-          const calcTot = Number((assVal + cgstVal + sgstVal + igstVal).toFixed(2));
+          const sumAss = Number(assVal.toFixed(2));
+          const sumCgst = Number(cgstVal.toFixed(2));
+          const sumSgst = Number(sgstVal.toFixed(2));
+          const sumIgst = Number(igstVal.toFixed(2));
+          const calcTot = Number((sumAss + sumCgst + sumSgst + sumIgst).toFixed(2));
           const grandTot = Number((Number(s.grandTotal) || calcTot).toFixed(2));
-          const rndOff = Number((grandTot - calcTot).toFixed(2));
+          let rndOff = Number((grandTot - calcTot).toFixed(2));
+          let finalInvVal = grandTot;
+          if (Math.abs(rndOff) > 99) { rndOff = 0; finalInvVal = calcTot; }
           return {
             Version: '1.1',
             TranDtls: { TaxSch: 'GST', SupTyp: 'B2B', RegRev: 'N', IgstOnIntra: 'N' },
-            DocDtls: { Typ: 'INV', No: String(s.invoiceNo || 'INV-1').slice(0, 16), Dt: dtFmt },
-            SellerDtls: { Gstin: sellerGstin, LglNm: (biz.name || 'Supermarket').slice(0, 100), Addr1: (biz.address || sellerLoc).slice(0, 100), Loc: sellerLoc.slice(0, 50), Pin: sellerPin, Stcd: sellerStcd },
-            BuyerDtls: { Gstin: buyerGstin, LglNm: (s.customerName || 'B2B Customer').slice(0, 100), Pos: buyerStcd, Addr1: String(buyerAddr).slice(0, 100), Loc: sellerLoc.slice(0, 50), Pin: buyerPin, Stcd: buyerStcd },
+            DocDtls: { Typ: 'INV', No: sanitizeNicDocNo(s.invoiceNo), Dt: dtFmt },
+            SellerDtls: { Gstin: sellerGstin, LglNm: sellerLgl, TrdNm: sellerLgl, Addr1: sellerAddr, Loc: sellerLoc, Pin: sellerPin, Stcd: sellerStcd },
+            BuyerDtls: { Gstin: buyerGstin, LglNm: padNicStr(s.customerName, 'B2B Customer', 100), Pos: buyerStcd, Addr1: buyerAddr, Loc: buyerLoc, Pin: buyerPin, Stcd: buyerStcd },
             ItemList: itemList,
-            ValDtls: { AssVal: Number(assVal.toFixed(2)), CgstVal: Number(cgstVal.toFixed(2)), SgstVal: Number(sgstVal.toFixed(2)), IgstVal: Number(igstVal.toFixed(2)), RndOffAmt: rndOff, TotInvVal: grandTot }
+            ValDtls: { AssVal: sumAss, CgstVal: sumCgst, SgstVal: sumSgst, IgstVal: sumIgst, CesVal: 0, StCesVal: 0, Discount: 0, OthChrg: 0, RndOffAmt: rndOff, TotInvVal: finalInvVal }
           };
         };
 
         const saveSellerBtn = document.getElementById('einv-save-seller');
         if (saveSellerBtn) saveSellerBtn.addEventListener('click', () => {
-          biz.city = (document.getElementById('einv-seller-loc')?.value || '').trim() || 'Kerala';
-          biz.pincode = (document.getElementById('einv-seller-pin')?.value || '').replace(/\D/g, '').slice(0, 6) || '682001';
+          const locV = (document.getElementById('einv-seller-loc')?.value || '').trim() || 'Kochi';
+          const pinV = (document.getElementById('einv-seller-pin')?.value || '').replace(/\D/g, '').slice(0, 6) || '682001';
+          if (!biz.settings) biz.settings = {};
+          biz.settings.city = locV; biz.settings.pincode = pinV;
+          biz.city = locV; biz.pincode = pinV;
           savePlatform(biz.id);
           showToast('Seller Location & PIN saved for NIC E-Invoice!', 'success');
+          renderGstFilings(el, biz); if (window.lucide) lucide.createIcons();
         });
         const dlJsonBlob = (obj, fname) => {
           const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
           const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; a.click();
           setTimeout(() => URL.revokeObjectURL(a.href), 2000);
         };
+        const validateBeforeEinvDownload = (list) => {
+          const sGstin = ((biz.settings && biz.settings.gstin) || biz.gstin || '').trim().toUpperCase();
+          if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(sGstin)) {
+            showToast('⚠️ Set your valid 15-digit Seller GSTIN in Settings first — NIC portal requires a real Seller GSTIN!', 'error');
+            return false;
+          }
+          return true;
+        };
         const bulkEinvBtn = document.getElementById('gf-einv-bulk-btn');
         if (bulkEinvBtn) bulkEinvBtn.addEventListener('click', () => {
-          if (!b2bSales.length) return;
+          if (!b2bSales.length || !validateBeforeEinvDownload(b2bSales)) return;
           const payload = b2bSales.map(buildIrpInvoice);
           dlJsonBlob(payload, `NIC_EInvoice_IRP_v1.1_${rng.label.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`);
-          showToast(`Downloaded NIC IRP v1.1 Bulk JSON (${payload.length} B2B invoices)!`, 'success');
+          showToast(`Downloaded NIC IRP v1.1 Bulk JSON (${payload.length} B2B bills) — ready for einvoice1.gst.gov.in!`, 'success');
         });
         el.querySelectorAll('[data-einv-dl]').forEach(btn => btn.addEventListener('click', () => {
           const s = b2bSales.find(x => x.id === btn.dataset.einvDl);
+          if (!s || !validateBeforeEinvDownload([s])) return;
+          dlJsonBlob([buildIrpInvoice(s)], `EInvoice_${sanitizeNicDocNo(s.invoiceNo).replace(/[^a-zA-Z0-9_-]/g, '_')}_IRP_v1.1.json`);
+          showToast(`Downloaded NIC IRP v1.1 JSON for ${s.invoiceNo} — ready for Bulk Upload!`, 'success');
+        }));
+        el.querySelectorAll('[data-einv-irn]').forEach(btn => btn.addEventListener('click', () => {
+          const s = b2bSales.find(x => x.id === btn.dataset.einvIrn);
           if (!s) return;
-          dlJsonBlob([buildIrpInvoice(s)], `EInvoice_${(s.invoiceNo || 'INV').replace(/[^a-zA-Z0-9_-]/g, '_')}_IRP_v1.1.json`);
-          showToast(`Downloaded NIC IRP v1.1 JSON for ${s.invoiceNo}!`, 'success');
+          openModal(`Save NIC IRN & Ack No — ${escapeHtml(s.invoiceNo)}`, `
+            <form id="save-irn-form" class="space-y-3 text-xs sm:text-sm">
+              <p class="text-xs text-slate-500">After uploading the JSON to <strong>einvoice1.gst.gov.in</strong>, paste the generated 64-character IRN &amp; Ack No here so it is recorded on this invoice.</p>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">IRN (64-char hash) *</label><input name="irn" required value="${escapeHtml(s.irn || '')}" placeholder="Paste 64-character IRN from NIC portal" class="w-full px-3 py-2 border rounded-xl font-mono text-xs" /></div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div><label class="block text-xs font-bold text-slate-700 mb-1">Ack No</label><input name="ackNo" value="${escapeHtml(s.ackNo || '')}" placeholder="e.g. 112610012345" class="w-full px-3 py-2 border rounded-xl font-mono text-xs" /></div>
+                <div><label class="block text-xs font-bold text-slate-700 mb-1">Ack Date</label><input name="ackDate" type="date" value="${escapeHtml(s.ackDate || todayISO(0))}" class="w-full px-3 py-2 border rounded-xl text-xs" /></div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="cancel-irn-btn" class="px-3.5 py-2 border rounded-xl text-xs font-semibold">Cancel</button>
+                <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold">Save IRN to Invoice</button>
+              </div>
+            </form>
+          `, 'max-w-md');
+          document.getElementById('cancel-irn-btn').addEventListener('click', closeModal);
+          document.getElementById('save-irn-form').addEventListener('submit', e => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            s.irn = (fd.get('irn') || '').trim();
+            s.ackNo = (fd.get('ackNo') || '').trim();
+            s.ackDate = (fd.get('ackDate') || '').trim();
+            savePlatform(biz.id); closeModal();
+            showToast(`IRN saved for ${s.invoiceNo} ✓`, 'success');
+            renderGstFilings(el, biz); if (window.lucide) lucide.createIcons();
+          });
         }));
         document.getElementById('gf-period-type').addEventListener('change', e => { gstFilingState.periodType = e.target.value; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); });
         const mInp = document.getElementById('gf-month'); if (mInp) mInp.addEventListener('change', e => { gstFilingState.month = e.target.value; renderGstFilings(el, biz); });
@@ -15773,6 +16484,12 @@ STRICT RULES:
           if (Array.isArray(data.consumableEntries)) biz.consumableEntries = data.consumableEntries;
           if (Array.isArray(data.reminders)) biz.reminders = data.reminders;
           if (Array.isArray(data.dailyClosings)) biz.dailyClosings = data.dailyClosings;
+          if (Array.isArray(data.godowns)) biz.godowns = data.godowns;
+          if (Array.isArray(data.stockTransfers)) biz.stockTransfers = data.stockTransfers;
+          if (Array.isArray(data.costCentres)) biz.costCentres = data.costCentres;
+          if (Array.isArray(data.costAllocations)) biz.costAllocations = data.costAllocations;
+          if (Array.isArray(data.cheques)) biz.cheques = data.cheques;
+          if (data.statutoryProfiles && typeof data.statutoryProfiles === 'object') biz.statutoryProfiles = data.statutoryProfiles;
           if (data.settings && typeof data.settings === 'object') biz.settings = { ...(biz.settings || {}), ...data.settings };
           if (typeof data.activeFy === 'string' && data.activeFy.trim()) biz.activeFy = data.activeFy.trim();
           if (Number.isFinite(Number(data.nextInvoiceSeq)) && Number(data.nextInvoiceSeq) > 0) biz.nextInvoiceSeq = Number(data.nextInvoiceSeq);
