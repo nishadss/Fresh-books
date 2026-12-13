@@ -195,9 +195,47 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     input[type="date"], input[type="time"] { max-width: 100%; min-width: 0; box-sizing: border-box; -webkit-appearance: none; }
+    /* Rich Theme Studio: Solid, Gradient, Pattern & Custom Wallpaper Layer */
+    #app-bg-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      transition: opacity 0.25s ease, filter 0.25s ease;
+    }
+    #app-bg-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      transition: background-color 0.25s ease;
+    }
+    html[data-has-bg="1"] body { background: transparent !important; }
+    html[data-has-bg="1"] #app-shell, html[data-has-bg="1"] #login-screen { position: relative; z-index: 1; background: transparent !important; }
+    html[data-has-bg="1"] #app-content { background: transparent !important; }
+    html[data-has-bg="1"][data-glass="1"] .bg-white {
+      background-color: rgba(255, 255, 255, 0.86) !important;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    html[data-theme="dark"][data-has-bg="1"][data-glass="1"] .bg-white {
+      background-color: rgba(15, 23, 42, 0.84) !important;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    @media print {
+      #app-bg-layer, #app-bg-scrim { display: none !important; }
+      .chq-text-only-print .chq-bg-deco { visibility: hidden !important; opacity: 0 !important; border-color: transparent !important; background: transparent !important; }
+      .chq-text-only-print { border: none !important; box-shadow: none !important; background: transparent !important; }
+    }
   </style>
 </head>
 <body class="antialiased selection:bg-emerald-100 selection:text-emerald-900">
+  <div id="app-bg-layer"></div>
+  <div id="app-bg-scrim"></div>
 
   <!-- ================= LOGIN SCREEN ================= -->
   <div id="login-screen" class="min-h-screen hidden items-center justify-center p-4 bg-gradient-to-br from-slate-50 via-emerald-50/40 to-blue-50/40">
@@ -13981,10 +14019,37 @@ STRICT RULES:
         el.querySelectorAll('[data-print-trf]').forEach(b => b.addEventListener('click', () => {
           const t = biz.stockTransfers.find(x => x.id === b.dataset.printTrf);
           if (!t) return;
-          const w = window.open('', '_blank', 'width=760,height=600');
-          if (!w) { showToast('Allow popups to print challan', 'error'); return; }
-          w.document.write(`<!doctype html><html><head><title>Stock Transfer Challan ${escapeHtml(t.transferNo)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#111}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left;font-size:13px}th{background:#f1f5f9}</style></head><body><h2 style="margin:0">${escapeHtml((biz.settings && biz.settings.storeName) || 'Supermarket')}</h2><p style="margin:4px 0 14px;font-size:12px;color:#475569">STOCK TRANSFER / DELIVERY CHALLAN (NOT FOR SALE)</p><p><strong>Challan No:</strong> ${escapeHtml(t.transferNo)} &nbsp;|&nbsp; <strong>Date:</strong> ${escapeHtml(t.date)}</p><p><strong>From:</strong> ${escapeHtml(t.fromName)} &nbsp;→&nbsp; <strong>To:</strong> ${escapeHtml(t.toName)}</p>${t.remarks ? `<p><strong>Vehicle / Remarks:</strong> ${escapeHtml(t.remarks)}</p>` : ''}<table><thead><tr><th>#</th><th>Item Description</th><th>Quantity</th></tr></thead><tbody><tr><td>1</td><td>${escapeHtml(t.productName)}</td><td><strong>${t.qty} ${escapeHtml(t.unit || 'pcs')}</strong></td></tr></tbody></table><div style="margin-top:48px;display:flex;justify-content:space-between;font-size:12px"><div>Dispatched By: ${escapeHtml(t.createdBy || '')}</div><div>Receiver Signature: ___________________</div></div><script>window.onload=()=>window.print();<\/script></body></html>`);
-          w.document.close();
+          openModal(`Stock Transfer Challan — ${escapeHtml(t.transferNo)}`, `
+            <div class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 no-print">
+                <button type="button" id="trf-prev-back" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700">← Back / Close</button>
+                <button type="button" id="trf-prev-print" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">🖨️ Print Challan</button>
+              </div>
+              <div id="print-area" class="bg-white border border-slate-200 rounded-2xl p-6 text-slate-900 space-y-4 text-xs sm:text-sm">
+                <div class="border-b pb-3">
+                  <h2 class="text-lg font-extrabold">${escapeHtml((biz.settings && biz.settings.storeName) || 'Supermarket')}</h2>
+                  <p class="text-xs text-slate-500 font-semibold">STOCK TRANSFER / DELIVERY CHALLAN (NOT FOR SALE)</p>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                  <div><strong>Challan No:</strong> ${escapeHtml(t.transferNo)}</div>
+                  <div><strong>Date:</strong> ${escapeHtml(t.date)}</div>
+                  <div><strong>From:</strong> ${escapeHtml(t.fromName)}</div>
+                  <div><strong>To:</strong> ${escapeHtml(t.toName)}</div>
+                  ${t.remarks ? `<div class="col-span-2"><strong>Vehicle / Remarks:</strong> ${escapeHtml(t.remarks)}</div>` : ''}
+                </div>
+                <table class="w-full border-collapse border border-slate-300 text-xs">
+                  <thead class="bg-slate-100"><tr><th class="border border-slate-300 px-3 py-2 text-left">#</th><th class="border border-slate-300 px-3 py-2 text-left">Item Description</th><th class="border border-slate-300 px-3 py-2 text-right">Quantity</th></tr></thead>
+                  <tbody><tr><td class="border border-slate-300 px-3 py-2">1</td><td class="border border-slate-300 px-3 py-2 font-semibold">${escapeHtml(t.productName)}</td><td class="border border-slate-300 px-3 py-2 text-right font-bold">${t.qty} ${escapeHtml(t.unit || 'pcs')}</td></tr></tbody>
+                </table>
+                <div class="pt-8 flex justify-between text-xs text-slate-600">
+                  <div>Dispatched By: <strong>${escapeHtml(t.createdBy || '')}</strong></div>
+                  <div>Receiver Signature: ___________________</div>
+                </div>
+              </div>
+            </div>
+          `, 'max-w-2xl');
+          document.getElementById('trf-prev-back').addEventListener('click', closeModal);
+          document.getElementById('trf-prev-print').addEventListener('click', () => window.print());
         }));
       }
 
@@ -14118,9 +14183,49 @@ STRICT RULES:
         return (res.trim() + ' Rupees' + (paise > 0 ? ' and ' + twoDigits(paise) + ' Paise' : '') + ' Only').replace(/\s+/g, ' ');
       }
 
+      const INDIAN_CHEQUE_BANKS = [
+        // Kerala & Regional Banks
+        { name: 'State Bank of India (SBI)', group: 'Kerala & PSU Banks', color: '#1d4ed8', bg: '#eff6ff', dtTop: 8, payeeTop: 23, wordsTop: 34, amtTop: 40 },
+        { name: 'Federal Bank', group: 'Kerala & PSU Banks', color: '#0369a1', bg: '#f0f9ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'South Indian Bank (SIB)', group: 'Kerala & PSU Banks', color: '#b91c1c', bg: '#fef2f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'CSB Bank (Catholic Syrian Bank)', group: 'Kerala & PSU Banks', color: '#7c2d12', bg: '#fff7ed', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Dhanlaxmi Bank', group: 'Kerala & PSU Banks', color: '#991b1b', bg: '#fef2f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Kerala Bank (KSCB)', group: 'Kerala & PSU Banks', color: '#15803d', bg: '#f0fdf4', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Kerala Gramin Bank', group: 'Kerala & PSU Banks', color: '#047857', bg: '#ecfdf5', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'ESAF Small Finance Bank', group: 'Kerala & PSU Banks', color: '#be123c', bg: '#fff1f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        // Public Sector Banks
+        { name: 'Canara Bank', group: 'Public Sector Banks', color: '#0284c7', bg: '#f0f9ff', dtTop: 8, payeeTop: 23, wordsTop: 34, amtTop: 40 },
+        { name: 'Bank of India (BOI)', group: 'Public Sector Banks', color: '#1e40af', bg: '#eff6ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Indian Overseas Bank (IOB)', group: 'Public Sector Banks', color: '#1d4ed8', bg: '#eff6ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'IDBI Bank', group: 'Public Sector Banks', color: '#0f766e', bg: '#f0fdfa', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Union Bank of India', group: 'Public Sector Banks', color: '#b91c1c', bg: '#fef2f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Bank of Baroda (BOB)', group: 'Public Sector Banks', color: '#ea580c', bg: '#fff7ed', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Punjab National Bank (PNB)', group: 'Public Sector Banks', color: '#9f1239', bg: '#fff1f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Indian Bank', group: 'Public Sector Banks', color: '#1e3a8a', bg: '#eff6ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Central Bank of India', group: 'Public Sector Banks', color: '#0369a1', bg: '#f0f9ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'UCO Bank', group: 'Public Sector Banks', color: '#2563eb', bg: '#eff6ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Bank of Maharashtra', group: 'Public Sector Banks', color: '#0284c7', bg: '#f0f9ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Punjab & Sind Bank', group: 'Public Sector Banks', color: '#15803d', bg: '#f0fdf4', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        // Private & Commercial Banks
+        { name: 'HDFC Bank', group: 'Private Banks', color: '#1e3a8a', bg: '#eff6ff', dtTop: 7.5, payeeTop: 23, wordsTop: 34, amtTop: 40 },
+        { name: 'ICICI Bank', group: 'Private Banks', color: '#c2410c', bg: '#fff7ed', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Axis Bank', group: 'Private Banks', color: '#881337', bg: '#fff1f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Kotak Mahindra Bank', group: 'Private Banks', color: '#dc2626', bg: '#fef2f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'IndusInd Bank', group: 'Private Banks', color: '#7f1d1d', bg: '#fef2f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'YES Bank', group: 'Private Banks', color: '#1d4ed8', bg: '#eff6ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'IDFC FIRST Bank', group: 'Private Banks', color: '#991b1b', bg: '#fef2f2', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'RBL Bank', group: 'Private Banks', color: '#1e40af', bg: '#eff6ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Karur Vysya Bank (KVB)', group: 'Private Banks', color: '#15803d', bg: '#f0fdf4', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'City Union Bank (CUB)', group: 'Private Banks', color: '#4338ca', bg: '#eef2ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Tamilnad Mercantile Bank (TMB)', group: 'Private Banks', color: '#6d28d9', bg: '#f5f3ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Bandhan Bank', group: 'Private Banks', color: '#0369a1', bg: '#f0f9ff', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 },
+        { name: 'Custom CTS-2010 Bank', group: 'Private Banks', color: '#334155', bg: '#f8fafc', dtTop: 8, payeeTop: 24, wordsTop: 35, amtTop: 41 }
+      ];
+
       function renderChequePrintView(el, biz) {
         if (!Array.isArray(biz.cheques)) biz.cheques = [];
         const cheques = biz.cheques.slice().reverse();
+        const bankGroups = ['Kerala & PSU Banks', 'Public Sector Banks', 'Private Banks'];
 
         el.innerHTML = `
           <div class="space-y-5">
@@ -14139,10 +14244,15 @@ STRICT RULES:
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">🏦 CTS-2010 Cheque Printer</h3>
+                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">🏦 All-India &amp; Kerala CTS-2010 Cheque Printer (${INDIAN_CHEQUE_BANKS.length} Banks)</h3>
                 <form id="chq-form" class="space-y-2.5 text-xs sm:text-sm">
-                  <div class="grid grid-cols-2 gap-2.5">
-                    <div><label class="block text-xs font-semibold text-slate-600 mb-1">Bank Format</label><select name="bank" class="w-full px-2.5 py-2 border rounded-xl bg-white"><option>SBI (CTS-2010)</option><option>HDFC Bank</option><option>Federal Bank</option><option>ICICI Bank</option><option>Canara Bank</option><option>Axis Bank</option><option>South Indian Bank</option></select></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-xs font-semibold text-slate-600 mb-1">Select Bank Cheque Model *</label>
+                      <select name="bank" class="w-full px-2.5 py-2 border rounded-xl bg-white font-semibold">
+                        ${bankGroups.map(grp => `<optgroup label="${grp}">${INDIAN_CHEQUE_BANKS.filter(b => b.group === grp).map(b => `<option value="${escapeHtml(b.name)}">${escapeHtml(b.name)}</option>`).join('')}</optgroup>`).join('')}
+                      </select>
+                    </div>
                     <div><label class="block text-xs font-semibold text-slate-600 mb-1">Cheque No</label><input name="chequeNo" placeholder="e.g. 045821" class="w-full px-3 py-2 border rounded-xl font-mono" /></div>
                   </div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Payee Name *</label><input name="payee" required placeholder="e.g. Malabar Distributors Pvt Ltd" class="w-full px-3 py-2 border rounded-xl font-semibold" /></div>
@@ -14152,7 +14262,7 @@ STRICT RULES:
                   </div>
                   <div id="chq-words-preview" class="p-2.5 rounded-xl bg-cyan-50 border border-cyan-200 text-xs font-semibold text-cyan-900">Rupees in words will appear here...</div>
                   <label class="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" name="acPayee" checked class="w-4 h-4 rounded" /> Print "A/C PAYEE ONLY" Crossing Lines</label>
-                  <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs sm:text-sm font-bold shadow-sm">🖨️ Save &amp; Print CTS-2010 Cheque</button>
+                  <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs sm:text-sm font-bold shadow-sm">👁️ Save &amp; Open Cheque Preview</button>
                 </form>
               </div>
 
@@ -14170,7 +14280,7 @@ STRICT RULES:
                           <td class="px-3 py-2">${escapeHtml(c.date)}</td>
                           <td class="px-3 py-2 font-semibold">${escapeHtml(c.payee)}${c.acPayee ? ' <span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-800 font-bold">A/C Payee</span>' : ''}</td>
                           <td class="px-3 py-2 text-right font-bold">${fmtINR(c.amount)}</td>
-                          <td class="px-3 py-2 text-right"><button type="button" data-reprint-chq="${c.id}" class="text-xs font-bold text-cyan-700 hover:underline">Re-Print</button></td>
+                          <td class="px-3 py-2 text-right whitespace-nowrap"><button type="button" data-reprint-chq="${c.id}" class="text-xs font-bold text-cyan-700 hover:underline">Preview / Print</button></td>
                         </tr>
                       `).join('') : `<tr><td colspan="5" class="p-6 text-center text-xs text-slate-400">No cheques printed yet.</td></tr>`}
                     </tbody>
@@ -14181,14 +14291,59 @@ STRICT RULES:
           </div>
         `;
 
-        const printChequeSheet = (c) => {
+        const openChequePreviewModal = (c) => {
+          const bk = INDIAN_CHEQUE_BANKS.find(b => b.name === c.bank) || INDIAN_CHEQUE_BANKS[0];
           const dt = String(c.date || todayISO(0)).split('-');
           const ddmmyyyy = dt.length === 3 ? (dt[2] + dt[1] + dt[0]).split('') : '01012026'.split('');
           const words = numberToIndianWords(c.amount);
-          const w = window.open('', '_blank', 'width=860,height=420');
-          if (!w) { showToast('Allow popups to print cheque', 'error'); return; }
-          w.document.write(`<!doctype html><html><head><title>CTS-2010 Cheque ${escapeHtml(c.chequeNo || '')}</title><style>@page{size:203mm 93mm;margin:0}body{margin:0;font-family:Arial,sans-serif;width:203mm;height:93mm;position:relative;box-sizing:border-box;border:1px dashed #cbd5e1}.ac{position:absolute;top:7mm;left:6mm;border-top:2px solid #000;border-bottom:2px solid #000;font-size:10px;font-weight:700;padding:2px 6px;transform:rotate(-22deg)}.dt{position:absolute;top:8mm;right:8mm;display:flex;gap:3.2mm;font-size:14px;font-weight:700;letter-spacing:1px}.payee{position:absolute;top:24mm;left:22mm;font-size:14px;font-weight:700;text-transform:uppercase}.words{position:absolute;top:35mm;left:28mm;width:118mm;font-size:13px;font-weight:600;line-height:1.7}.amt{position:absolute;top:41mm;right:10mm;font-size:15px;font-weight:800;letter-spacing:0.5px}@media print{body{border:none}}</style></head><body>${c.acPayee ? '<div class="ac">A/C PAYEE ONLY</div>' : ''}<div class="dt">${ddmmyyyy.map(ch => `<span>${ch}</span>`).join('')}</div><div class="payee">** ${escapeHtml(c.payee)} **</div><div class="words">** ${escapeHtml(words)} **</div><div class="amt">** ${Number(c.amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /-</div><script>window.onload=()=>window.print();<\/script></body></html>`);
-          w.document.close();
+          const amtFmt = Number(c.amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+          openModal(`🏦 Cheque Preview — ${escapeHtml(c.bank)}`, `
+            <div class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 no-print">
+                <button type="button" id="chq-prev-back" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700">← Back / Close</button>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900 cursor-pointer">
+                    <input type="checkbox" id="chq-text-only-chk" checked class="rounded" /> Pre-Printed Leaf (Print Text Only)
+                  </label>
+                  <button type="button" id="chq-prev-print" class="px-4 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-bold shadow-sm">🖨️ Print Cheque</button>
+                </div>
+              </div>
+
+              <div class="overflow-x-auto pb-2">
+                <div id="print-area" class="chq-text-only-print mx-auto relative rounded-xl border-2 shadow-md select-none" style="width:740px;height:338px;background:${bk.bg};border-color:${bk.color};font-family:Arial,sans-serif;color:#0f172a;">
+                  <!-- Visual Bank Header (Hidden automatically when printing onto real pre-printed cheque leaf) -->
+                  <div class="chq-bg-deco" style="position:absolute;top:0;left:0;right:0;height:6px;background:${bk.color};border-radius:10px 10px 0 0;"></div>
+                  <div class="chq-bg-deco" style="position:absolute;top:16px;left:110px;font-weight:900;font-size:15px;color:${bk.color};letter-spacing:0.4px;">${escapeHtml(c.bank)}</div>
+                  <div class="chq-bg-deco" style="position:absolute;top:36px;left:110px;font-size:9px;font-weight:700;color:#64748b;">CTS-2010 STANDARD CHEQUE LEAF · VALID FOR 3 MONTHS</div>
+                  <div class="chq-bg-deco" style="position:absolute;top:86px;left:22px;font-size:11px;font-weight:700;color:#64748b;">PAY</div>
+                  <div class="chq-bg-deco" style="position:absolute;top:102px;left:64px;right:28px;border-bottom:1px solid #94a3b8;"></div>
+                  <div class="chq-bg-deco" style="position:absolute;top:128px;left:22px;font-size:11px;font-weight:700;color:#64748b;">RUPEES</div>
+                  <div class="chq-bg-deco" style="position:absolute;top:144px;left:84px;right:210px;border-bottom:1px solid #94a3b8;"></div>
+                  <div class="chq-bg-deco" style="position:absolute;top:174px;left:22px;right:210px;border-bottom:1px solid #94a3b8;"></div>
+                  <div class="chq-bg-deco" style="position:absolute;top:142px;right:24px;width:175px;height:36px;border:1.5px solid ${bk.color};background:#ffffff;border-radius:4px;"></div>
+                  <div class="chq-bg-deco" style="position:absolute;bottom:14px;left:0;right:0;text-align:center;font-family:monospace;font-size:13px;letter-spacing:3px;color:#475569;">⑈ ${escapeHtml(c.chequeNo || '000001')} ⑈ 682002001 ⑆ 000000 ⑈ 29</div>
+
+                  <!-- ACTUAL PRINTED CHEQUE FIELDS -->
+                  ${c.acPayee ? `<div style="position:absolute;top:22px;left:18px;border-top:2px solid #000;border-bottom:2px solid #000;font-size:10px;font-weight:800;padding:2px 6px;transform:rotate(-22deg);color:#000;">A/C PAYEE ONLY</div>` : ''}
+                  <div style="position:absolute;top:${Math.round(bk.dtTop * 3.6)}px;right:24px;display:flex;gap:5px;">
+                    ${ddmmyyyy.map(ch => `<span style="display:inline-flex;align-items:center;justify-content:center;width:21px;height:24px;border:1px solid #cbd5e1;font-size:14px;font-weight:800;background:rgba(255,255,255,0.6);">${ch}</span>`).join('')}
+                  </div>
+                  <div style="position:absolute;top:${Math.round(bk.payeeTop * 3.6)}px;left:76px;font-size:14px;font-weight:800;text-transform:uppercase;color:#000;">** ${escapeHtml(c.payee)} **</div>
+                  <div style="position:absolute;top:${Math.round(bk.wordsTop * 3.6)}px;left:92px;width:430px;font-size:13px;font-weight:700;line-height:2.15;color:#000;">** ${escapeHtml(words)} **</div>
+                  <div style="position:absolute;top:${Math.round(bk.amtTop * 3.6) + 4}px;right:32px;font-size:15px;font-weight:900;color:#000;">** ${amtFmt} /-</div>
+                </div>
+              </div>
+              <p class="text-[11px] text-slate-500 no-print">Tip: Keep <strong>"Pre-Printed Leaf (Print Text Only)"</strong> checked when inserting a real bank cheque into your printer so only Date, Payee, Words, Amount &amp; Crossing are printed.</p>
+            </div>
+          `, 'max-w-4xl');
+
+          document.getElementById('chq-prev-back').addEventListener('click', closeModal);
+          document.getElementById('chq-text-only-chk').addEventListener('change', e => {
+            const pa = document.getElementById('print-area');
+            if (pa) pa.classList.toggle('chq-text-only-print', e.target.checked);
+          });
+          document.getElementById('chq-prev-print').addEventListener('click', () => window.print());
         };
 
         el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { accProState.tab = b.dataset.apTab; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
@@ -14200,12 +14355,12 @@ STRICT RULES:
           const rec = { id: 'chq_' + Date.now(), bank: fd.get('bank'), chequeNo: (fd.get('chequeNo') || '').trim(), payee: (fd.get('payee') || '').trim(), date: fd.get('date') || todayISO(0), amount: Number(fd.get('amount')) || 0, acPayee: fd.get('acPayee') === 'on' };
           if (!rec.payee || rec.amount <= 0) return;
           biz.cheques.push(rec); savePlatform(biz.id);
-          printChequeSheet(rec);
           renderChequePrintView(el, biz);
+          openChequePreviewModal(rec);
         });
         el.querySelectorAll('[data-reprint-chq]').forEach(b => b.addEventListener('click', () => {
           const c = biz.cheques.find(x => x.id === b.dataset.reprintChq);
-          if (c) printChequeSheet(c);
+          if (c) openChequePreviewModal(c);
         }));
       }
 
@@ -14354,9 +14509,41 @@ STRICT RULES:
         }));
         el.querySelectorAll('[data-stat-slip]').forEach(b => b.addEventListener('click', () => {
           const r = rows.find(x => x.u.id === b.dataset.statSlip); if (!r) return;
-          const w = window.open('', '_blank', 'width=760,height=640'); if (!w) return;
-          w.document.write(`<!doctype html><html><head><title>Salary Slip ${escapeHtml(r.u.name)} ${st.month}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#111}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #cbd5e1;padding:8px;font-size:13px}th{background:#f1f5f9;text-align:left}</style></head><body><h2 style="margin:0">${escapeHtml((biz.settings && biz.settings.storeName) || 'Supermarket')}</h2><p style="margin:4px 0 12px;font-size:12px;color:#475569">STATUTORY PAYSLIP FOR ${escapeHtml(st.month)}</p><p><strong>Employee:</strong> ${escapeHtml(r.u.name)} &nbsp;|&nbsp; <strong>UAN:</strong> ${escapeHtml(r.prof.uan || '—')} &nbsp;|&nbsp; <strong>PAN:</strong> ${escapeHtml(r.prof.pan || '—')}</p><table><thead><tr><th>Earnings</th><th style="text-align:right">Amount (₹)</th><th>Statutory Deductions</th><th style="text-align:right">Amount (₹)</th></tr></thead><tbody><tr><td>Basic Salary</td><td style="text-align:right">${r.basic.toFixed(2)}</td><td>Employee EPF (12%)</td><td style="text-align:right">${r.empPf.toFixed(2)}</td></tr><tr><td>HRA &amp; Allowances</td><td style="text-align:right">${Math.max(0, r.gross - r.basic).toFixed(2)}</td><td>Employee ESI (0.75%)</td><td style="text-align:right">${r.empEsi.toFixed(2)}</td></tr><tr><td></td><td></td><td>Professional Tax (Kerala)</td><td style="text-align:right">${r.pt.toFixed(2)}</td></tr><tr><th>Gross Earnings</th><th style="text-align:right">${r.gross.toFixed(2)}</th><th>Total Deductions</th><th style="text-align:right">${r.totalDed.toFixed(2)}</th></tr></tbody></table><h3 style="margin-top:18px">Net Take-Home Pay: ₹${r.netPay.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</h3><p style="font-size:12px;color:#475569">In Words: ${escapeHtml(numberToIndianWords(r.netPay))}</p><p style="font-size:11px;color:#64748b">Employer Statutory Contribution: EPF ₹${r.emprEpf} + EPS ₹${r.eps} + ESI ₹${r.emprEsi}</p><script>window.onload=()=>window.print();<\/script></body></html>`);
-          w.document.close();
+          openModal(`Statutory Payslip — ${escapeHtml(r.u.name)} (${st.month})`, `
+            <div class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 no-print">
+                <button type="button" id="slip-prev-back" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700">← Back / Close</button>
+                <button type="button" id="slip-prev-print" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">🖨️ Print Payslip</button>
+              </div>
+              <div id="print-area" class="bg-white border border-slate-200 rounded-2xl p-6 text-slate-900 space-y-3 text-xs sm:text-sm">
+                <div class="border-b pb-3">
+                  <h2 class="text-lg font-extrabold">${escapeHtml((biz.settings && biz.settings.storeName) || 'Supermarket')}</h2>
+                  <p class="text-xs text-slate-500 font-semibold">STATUTORY PAYSLIP FOR ${escapeHtml(st.month)}</p>
+                </div>
+                <div class="flex flex-wrap gap-4 text-xs">
+                  <div><strong>Employee:</strong> ${escapeHtml(r.u.name)}</div>
+                  <div><strong>UAN:</strong> ${escapeHtml(r.prof.uan || '—')}</div>
+                  <div><strong>PAN:</strong> ${escapeHtml(r.prof.pan || '—')}</div>
+                </div>
+                <table class="w-full border-collapse border border-slate-300 text-xs">
+                  <thead class="bg-slate-100"><tr><th class="border border-slate-300 px-3 py-2 text-left">Earnings</th><th class="border border-slate-300 px-3 py-2 text-right">Amount (₹)</th><th class="border border-slate-300 px-3 py-2 text-left">Statutory Deductions</th><th class="border border-slate-300 px-3 py-2 text-right">Amount (₹)</th></tr></thead>
+                  <tbody>
+                    <tr><td class="border border-slate-300 px-3 py-2">Basic Salary</td><td class="border border-slate-300 px-3 py-2 text-right">${r.basic.toFixed(2)}</td><td class="border border-slate-300 px-3 py-2">Employee EPF (12%)</td><td class="border border-slate-300 px-3 py-2 text-right">${r.empPf.toFixed(2)}</td></tr>
+                    <tr><td class="border border-slate-300 px-3 py-2">HRA &amp; Allowances</td><td class="border border-slate-300 px-3 py-2 text-right">${Math.max(0, r.gross - r.basic).toFixed(2)}</td><td class="border border-slate-300 px-3 py-2">Employee ESI (0.75%)</td><td class="border border-slate-300 px-3 py-2 text-right">${r.empEsi.toFixed(2)}</td></tr>
+                    <tr><td class="border border-slate-300 px-3 py-2"></td><td class="border border-slate-300 px-3 py-2"></td><td class="border border-slate-300 px-3 py-2">Professional Tax (Kerala)</td><td class="border border-slate-300 px-3 py-2 text-right">${r.pt.toFixed(2)}</td></tr>
+                    <tr class="font-bold bg-slate-50"><td class="border border-slate-300 px-3 py-2">Gross Earnings</td><td class="border border-slate-300 px-3 py-2 text-right">${r.gross.toFixed(2)}</td><td class="border border-slate-300 px-3 py-2">Total Deductions</td><td class="border border-slate-300 px-3 py-2 text-right">${r.totalDed.toFixed(2)}</td></tr>
+                  </tbody>
+                </table>
+                <div class="pt-2">
+                  <div class="text-base font-extrabold text-emerald-700">Net Take-Home Pay: ₹${r.netPay.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+                  <div class="text-xs text-slate-600 mt-0.5">In Words: ${escapeHtml(numberToIndianWords(r.netPay))}</div>
+                  <div class="text-[11px] text-slate-500 mt-1">Employer Statutory Contribution: EPF ₹${r.emprEpf} + EPS ₹${r.eps} + ESI ₹${r.emprEsi}</div>
+                </div>
+              </div>
+            </div>
+          `, 'max-w-2xl');
+          document.getElementById('slip-prev-back').addEventListener('click', closeModal);
+          document.getElementById('slip-prev-print').addEventListener('click', () => window.print());
         }));
         el.querySelectorAll('[data-stat-f16]').forEach(b => b.addEventListener('click', () => {
           const r = rows.find(x => x.u.id === b.dataset.statF16); if (!r) return;
@@ -17800,21 +17987,66 @@ STRICT RULES:
       document.getElementById('quick-new-sale-btn').addEventListener('click', () => { if (hasPerm('sales')) { currentView = 'sales'; posForm.subTab = 'pos'; renderRoot(); } });
       document.getElementById('quick-staff-punch-btn').addEventListener('click', () => { hrState.tab = 'punch'; currentView = 'staff_hr'; renderRoot(); });
 
-      // ================= THEME MANAGER (LIGHT / DARK / SYSTEM + 6 ACCENT COLORS) =================
+      // ================= TELEGRAM / WHATSAPP-STYLE THEME & WALLPAPER STUDIO =================
       const THEME_STORE_KEY = 'freshbooks_theme_v1';
+      const THEME_WALLPAPER_KEY = 'freshbooks_custom_wallpaper_v1';
       const THEME_ACCENTS = [
-        { id: 'emerald', label: 'Emerald Green', hex: '#059669' },
-        { id: 'blue',    label: 'Ocean Blue',    hex: '#2563eb' },
-        { id: 'indigo',  label: 'Royal Indigo',  hex: '#4f46e5' },
-        { id: 'purple',  label: 'Deep Purple',   hex: '#7c3aed' },
-        { id: 'amber',   label: 'Warm Amber',    hex: '#d97706' },
-        { id: 'rose',    label: 'Crimson Rose',  hex: '#e11d48' }
+        { id: 'emerald', label: 'Emerald',  hex: '#059669' },
+        { id: 'blue',    label: 'Ocean',    hex: '#2563eb' },
+        { id: 'indigo',  label: 'Royal',    hex: '#4f46e5' },
+        { id: 'purple',  label: 'Violet',   hex: '#7c3aed' },
+        { id: 'amber',   label: 'Amber',    hex: '#d97706' },
+        { id: 'rose',    label: 'Crimson',  hex: '#e11d48' }
       ];
+      const THEME_SOLIDS = [
+        { id: 'none',          label: 'Default Clean',  css: '' },
+        { id: 'solid_mint',    label: 'Mint Whisper',   css: '#ecfdf5' },
+        { id: 'solid_sky',     label: 'Sky Breeze',     css: '#eff6ff' },
+        { id: 'solid_cream',   label: 'Warm Cream',     css: '#fefce8' },
+        { id: 'solid_lav',     label: 'Lavender Mist',  css: '#f5f3ff' },
+        { id: 'solid_rose',    label: 'Rose Quartz',    css: '#fff1f2' },
+        { id: 'solid_sage',    label: 'Forest Sage',    css: '#f0fdf4' },
+        { id: 'solid_peach',   label: 'Soft Peach',     css: '#fff7ed' },
+        { id: 'solid_teal',    label: 'Deep Teal',      css: '#0f292e' },
+        { id: 'solid_oled',    label: 'Midnight OLED',  css: '#020617' }
+      ];
+      const THEME_GRADIENTS = [
+        { id: 'grad_aurora',   label: 'Aurora Glow',    css: 'linear-gradient(135deg, #0ea5e9 0%, #6366f1 50%, #10b981 100%)' },
+        { id: 'grad_sunset',   label: 'Sunset Peach',   css: 'linear-gradient(135deg, #f97316 0%, #ec4899 55%, #8b5cf6 100%)' },
+        { id: 'grad_ocean',    label: 'Ocean Wave',     css: 'linear-gradient(135deg, #06b6d4 0%, #2563eb 60%, #1e3a8a 100%)' },
+        { id: 'grad_emerald',  label: 'Emerald Dusk',   css: 'linear-gradient(135deg, #10b981 0%, #0d9488 50%, #0f172a 100%)' },
+        { id: 'grad_royal',    label: 'Royal Velvet',   css: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #db2777 100%)' },
+        { id: 'grad_gold',     label: 'Golden Hour',    css: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 45%, #fca5a5 100%)' },
+        { id: 'grad_nordic',   label: 'Nordic Frost',   css: 'linear-gradient(135deg, #e0f2fe 0%, #e0e7ff 50%, #f3e8ff 100%)' },
+        { id: 'grad_mint',     label: 'WhatsApp Mint',  css: 'linear-gradient(135deg, #dcfce7 0%, #d1fae5 50%, #ccfbf1 100%)' },
+        { id: 'grad_galaxy',   label: 'Midnight Star',  css: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #312e81 100%)' },
+        { id: 'grad_berry',    label: 'Berry Crush',    css: 'linear-gradient(135deg, #be123c 0%, #9333ea 100%)' }
+      ];
+      const svgUri = (s) => `url("data:image/svg+xml,${encodeURIComponent(s)}")`;
+      const THEME_PATTERNS = [
+        { id: 'pat_doodle', label: 'Chat Doodles', bg: '#efeae2', img: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><g fill="none" stroke="#94a3b8" stroke-opacity="0.28" stroke-width="1.6"><circle cx="24" cy="24" r="10"/><path d="M75 18l8 16h-16z"/><rect x="18" y="74" width="18" height="14" rx="4"/><path d="M76 82c4-8 14-8 18 0s-14 14-18 0z"/><path d="M52 48l6-10 6 10-6 10z"/></g></svg>`), size: '120px 120px' },
+        { id: 'pat_tg_green', label: 'Telegram Mint', bg: 'linear-gradient(135deg,#c9e4c5 0%,#b8d8be 50%,#e2f0cb 100%)', img: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90" viewBox="0 0 90 90"><g fill="none" stroke="#15803d" stroke-opacity="0.18" stroke-width="1.5"><path d="M15 20c8-8 20-8 24 4-12 4-16 12-24-4z"/><circle cx="66" cy="24" r="9"/><path d="M56 64l12-12 12 12-12 12z"/><circle cx="24" cy="68" r="6"/></g></svg>`), size: '90px 90px' },
+        { id: 'pat_waves', label: 'Ocean Waves', bg: 'linear-gradient(135deg,#dbeafe 0%,#e0f2fe 100%)', img: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40" viewBox="0 0 100 40"><path d="M0 20 Q 25 5, 50 20 T 100 20" fill="none" stroke="#2563eb" stroke-opacity="0.18" stroke-width="2"/></svg>`), size: '100px 40px' },
+        { id: 'pat_stars', label: 'Starry Night', bg: 'linear-gradient(135deg,#0f172a 0%,#1e293b 100%)', img: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><g fill="#e2e8f0" fill-opacity="0.4"><circle cx="18" cy="22" r="1.6"/><circle cx="72" cy="14" r="1.2"/><circle cx="48" cy="52" r="2"/><circle cx="84" cy="76" r="1.5"/><circle cx="26" cy="82" r="1.1"/><path d="M62 40l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g></svg>`), size: '100px 100px' },
+        { id: 'pat_diamond', label: 'Royal Mesh', bg: 'linear-gradient(135deg,#f5f3ff 0%,#ede9fe 100%)', img: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><path d="M24 0L48 24L24 48L0 24Z" fill="none" stroke="#7c3aed" stroke-opacity="0.14" stroke-width="1.2"/></svg>`), size: '48px 48px' },
+        { id: 'pat_leaves', label: 'Botanical', bg: 'linear-gradient(135deg,#ecfdf5 0%,#f0fdf4 100%)', img: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><g fill="none" stroke="#059669" stroke-opacity="0.2" stroke-width="1.5"><path d="M20 60 Q20 20 60 20 Q60 60 20 60 Z"/><path d="M20 60 L60 20"/></g></svg>`), size: '80px 80px' },
+        { id: 'pat_sunset_geo', label: 'Warm Mosaic', bg: 'linear-gradient(135deg,#fff7ed 0%,#ffe4e6 100%)', img: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" viewBox="0 0 60 60"><circle cx="30" cy="30" r="20" fill="none" stroke="#e11d48" stroke-opacity="0.12" stroke-width="1.5"/><circle cx="0" cy="0" r="20" fill="none" stroke="#f97316" stroke-opacity="0.12" stroke-width="1.5"/></svg>`), size: '60px 60px' },
+        { id: 'pat_grid', label: 'Clean Grid', bg: '#f8fafc', img: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="M32 0H0V32" fill="none" stroke="#94a3b8" stroke-opacity="0.22" stroke-width="1"/></svg>`), size: '32px 32px' }
+      ];
+
       function getSavedTheme() {
         try {
           const t = JSON.parse(localStorage.getItem(THEME_STORE_KEY) || '{}');
-          return { mode: ['light','dark','system'].includes(t.mode) ? t.mode : 'system', accent: THEME_ACCENTS.some(a => a.id === t.accent) ? t.accent : 'emerald' };
-        } catch (e) { return { mode: 'system', accent: 'emerald' }; }
+          return {
+            mode: ['light','dark','system'].includes(t.mode) ? t.mode : 'system',
+            accent: THEME_ACCENTS.some(a => a.id === t.accent) ? t.accent : 'emerald',
+            bgType: t.bgType || 'none', // none | solid | gradient | pattern | custom
+            bgId: t.bgId || 'none',
+            blur: Number(t.blur) || 0,
+            dim: Number.isFinite(Number(t.dim)) ? Number(t.dim) : 15,
+            glass: t.glass !== false
+          };
+        } catch (e) { return { mode: 'system', accent: 'emerald', bgType: 'none', bgId: 'none', blur: 0, dim: 15, glass: true }; }
       }
       function applyAppTheme(cfg) {
         const t = cfg || getSavedTheme();
@@ -17822,15 +18054,54 @@ STRICT RULES:
         const resolved = t.mode === 'system' ? (prefersDark ? 'dark' : 'light') : t.mode;
         document.documentElement.setAttribute('data-theme', resolved);
         document.documentElement.setAttribute('data-accent', t.accent || 'emerald');
+        document.documentElement.setAttribute('data-glass', t.glass ? '1' : '0');
+        const bgEl = document.getElementById('app-bg-layer');
+        const scrimEl = document.getElementById('app-bg-scrim');
+        let hasBg = false;
+        if (bgEl && scrimEl) {
+          bgEl.style.background = '';
+          bgEl.style.backgroundImage = '';
+          bgEl.style.backgroundSize = 'cover';
+          bgEl.style.backgroundRepeat = 'no-repeat';
+          bgEl.style.filter = t.blur > 0 ? `blur(${t.blur}px)` : 'none';
+          scrimEl.style.backgroundColor = 'transparent';
+          if (t.bgType === 'solid') {
+            const s = THEME_SOLIDS.find(x => x.id === t.bgId);
+            if (s && s.css) { bgEl.style.background = s.css; hasBg = true; }
+          } else if (t.bgType === 'gradient') {
+            const g = THEME_GRADIENTS.find(x => x.id === t.bgId);
+            if (g) { bgEl.style.background = g.css; hasBg = true; }
+          } else if (t.bgType === 'pattern') {
+            const p = THEME_PATTERNS.find(x => x.id === t.bgId);
+            if (p) {
+              bgEl.style.background = p.bg;
+              bgEl.style.backgroundImage = p.img + (p.bg.includes('gradient') ? ', ' + p.bg : '');
+              bgEl.style.backgroundSize = p.size + (p.bg.includes('gradient') ? ', cover' : '');
+              bgEl.style.backgroundRepeat = 'repeat';
+              hasBg = true;
+            }
+          } else if (t.bgType === 'custom') {
+            const imgData = localStorage.getItem(THEME_WALLPAPER_KEY);
+            if (imgData) {
+              bgEl.style.backgroundImage = `url("${imgData}")`;
+              bgEl.style.backgroundSize = 'cover';
+              bgEl.style.backgroundPosition = 'center';
+              hasBg = true;
+            }
+          }
+          if (hasBg && t.dim > 0) {
+            scrimEl.style.backgroundColor = resolved === 'dark' ? `rgba(2, 6, 23, ${(t.dim / 100).toFixed(2)})` : `rgba(255, 255, 255, ${(t.dim / 150).toFixed(2)})`;
+          }
+        }
+        document.documentElement.setAttribute('data-has-bg', hasBg ? '1' : '0');
         const accObj = THEME_ACCENTS.find(a => a.id === t.accent) || THEME_ACCENTS[0];
         const metaTheme = document.querySelector('meta[name="theme-color"]');
         if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#0b1120' : accObj.hex);
         const btn = document.getElementById('theme-toggle-btn');
-        if (btn) btn.innerHTML = `${resolved === 'dark' ? '🌙' : t.mode === 'system' ? '💻' : '☀'} <span class="hidden sm:inline">Theme</span>`;
+        if (btn) btn.innerHTML = `${hasBg ? '🎨' : resolved === 'dark' ? '🌙' : t.mode === 'system' ? '💻' : '☀'} <span class="hidden sm:inline">Theme</span>`;
       }
-      function saveAndApplyTheme(mode, accent) {
-        const cur = getSavedTheme();
-        const next = { mode: mode || cur.mode, accent: accent || cur.accent };
+      function saveAndApplyTheme(patch) {
+        const next = { ...getSavedTheme(), ...patch };
         try { localStorage.setItem(THEME_STORE_KEY, JSON.stringify(next)); } catch (e) {}
         applyAppTheme(next);
         return next;
@@ -17842,48 +18113,158 @@ STRICT RULES:
       }
       const themeBtn = document.getElementById('theme-toggle-btn');
       if (themeBtn) themeBtn.addEventListener('click', () => {
+        let studioTab = 'gradients';
         const renderThemeModal = () => {
           const cur = getSavedTheme();
-          openModal('Appearance & Theme', `
+          const hasCustomPhoto = !!localStorage.getItem(THEME_WALLPAPER_KEY);
+          openModal('🎨 Theme & Wallpaper Studio', `
             <div class="space-y-4 text-xs">
-              <div class="space-y-2">
-                <div class="font-extrabold text-slate-700 uppercase tracking-wide">Display Mode</div>
-                <div class="grid grid-cols-3 gap-2">
-                  ${[
-                    { id: 'light', icon: '☀', label: 'Light Mode' },
-                    { id: 'dark', icon: '🌙', label: 'Dark Mode' },
-                    { id: 'system', icon: '💻', label: 'System Default' }
-                  ].map(m => `
-                    <button type="button" data-pick-mode="${m.id}" class="p-3 rounded-xl border-2 text-center font-bold transition ${cur.mode === m.id ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-slate-200 hover:border-slate-300 text-slate-700'}">
-                      <div class="text-lg mb-0.5">${m.icon}</div>
-                      <div>${m.label}</div>
-                    </button>
-                  `).join('')}
-                </div>
+              <div class="grid grid-cols-3 gap-2">
+                ${[
+                  { id: 'light', icon: '☀', label: 'Light' },
+                  { id: 'dark', icon: '🌙', label: 'Dark' },
+                  { id: 'system', icon: '💻', label: 'System' }
+                ].map(m => `
+                  <button type="button" data-pick-mode="${m.id}" class="py-2 px-2 rounded-xl border-2 text-center font-bold transition ${cur.mode === m.id ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-700'}">
+                    ${m.icon} ${m.label}
+                  </button>
+                `).join('')}
               </div>
-              <div class="space-y-2">
-                <div class="font-extrabold text-slate-700 uppercase tracking-wide">Accent Color</div>
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+
+              <div>
+                <div class="font-extrabold text-slate-600 uppercase tracking-wide mb-1.5">Accent Color</div>
+                <div class="flex flex-wrap gap-1.5">
                   ${THEME_ACCENTS.map(a => `
-                    <button type="button" data-pick-accent="${a.id}" class="flex items-center gap-2 px-3 py-2.5 rounded-xl border-2 font-bold transition ${cur.accent === a.id ? 'border-slate-900 bg-slate-50' : 'border-slate-200 hover:border-slate-300'}">
-                      <span class="w-4 h-4 rounded-full shrink-0" style="background:${a.hex};"></span>
-                      <span class="truncate">${a.label}</span>
+                    <button type="button" data-pick-accent="${a.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border-2 font-bold ${cur.accent === a.id ? 'border-slate-900 bg-slate-100' : 'border-slate-200'}">
+                      <span class="w-3.5 h-3.5 rounded-full" style="background:${a.hex};"></span> ${a.label}
                     </button>
                   `).join('')}
                 </div>
               </div>
-              <div class="flex justify-end pt-2 border-t"><button type="button" id="theme-modal-done" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold">Done</button></div>
+
+              <div class="flex flex-wrap gap-1.5 border-b pb-2">
+                ${[
+                  { id: 'gradients', label: '🌈 Gradients' },
+                  { id: 'patterns',  label: '✨ Patterns' },
+                  { id: 'solids',    label: '🎨 Solids' },
+                  { id: 'photo',     label: '📷 My Photo' }
+                ].map(tb => `<button type="button" data-st-tab="${tb.id}" class="px-3 py-1.5 rounded-lg font-bold ${studioTab === tb.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">${tb.label}</button>`).join('')}
+              </div>
+
+              ${studioTab === 'gradients' ? `
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  ${THEME_GRADIENTS.map(g => `
+                    <button type="button" data-pick-bg="gradient|${g.id}" class="h-16 rounded-xl border-2 p-2 flex items-end text-left font-bold text-white shadow-sm transition ${cur.bgType === 'gradient' && cur.bgId === g.id ? 'border-slate-900 ring-2 ring-emerald-500' : 'border-white/50'}" style="background:${g.css};">
+                      <span class="px-1.5 py-0.5 rounded bg-black/35 text-[11px] backdrop-blur-sm">${g.label}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              ` : studioTab === 'patterns' ? `
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  ${THEME_PATTERNS.map(p => `
+                    <button type="button" data-pick-bg="pattern|${p.id}" class="h-20 rounded-xl border-2 p-2 flex items-end text-left font-bold shadow-sm transition ${cur.bgType === 'pattern' && cur.bgId === p.id ? 'border-slate-900 ring-2 ring-emerald-500' : 'border-slate-200'}" style="background:${p.bg};background-image:${p.img};background-size:${p.size};">
+                      <span class="px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px]">${p.label}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              ` : studioTab === 'solids' ? `
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  ${THEME_SOLIDS.map(s => `
+                    <button type="button" data-pick-bg="${s.id === 'none' ? 'none|none' : 'solid|' + s.id}" class="flex items-center gap-2 px-3 py-2.5 rounded-xl border-2 font-bold ${cur.bgId === s.id ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200'}">
+                      <span class="w-5 h-5 rounded-full border border-slate-300 shrink-0" style="background:${s.css || '#f8fafc'};"></span>
+                      <span class="truncate">${s.label}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              ` : `
+                <div class="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="font-bold text-slate-800">Upload Your Own Background Photo (Shop / Nature / Abstract)</div>
+                  <label class="block w-full py-4 border-2 border-dashed border-emerald-400 rounded-xl text-center bg-white hover:bg-emerald-50 cursor-pointer font-bold text-emerald-700">
+                    📷 Tap to Choose Photo from Phone / Computer
+                    <input type="file" id="theme-photo-upload" accept="image/*" class="hidden" />
+                  </label>
+                  ${hasCustomPhoto ? `<div class="flex items-center justify-between"><span class="text-emerald-700 font-bold">✓ Custom photo saved</span><button type="button" id="theme-use-saved-photo" class="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold">Apply Photo</button></div>` : ''}
+                  <div class="grid grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label class="block font-bold text-slate-600 mb-1">Background Blur (${cur.blur}px)</label>
+                      <input id="theme-blur-rng" type="range" min="0" max="12" value="${cur.blur}" class="w-full" />
+                    </div>
+                    <div>
+                      <label class="block font-bold text-slate-600 mb-1">Overlay Softness (${cur.dim}%)</label>
+                      <input id="theme-dim-rng" type="range" min="0" max="75" value="${cur.dim}" class="w-full" />
+                    </div>
+                  </div>
+                </div>
+              `}
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="theme-glass-chk" ${cur.glass ? 'checked' : ''} class="rounded" /> Glass Cards (Translucent)
+                </label>
+                <div class="flex gap-2">
+                  <button type="button" id="theme-reset-btn" class="px-3 py-2 rounded-xl border text-slate-600 font-bold">Reset</button>
+                  <button type="button" id="theme-modal-done" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold">Done</button>
+                </div>
+              </div>
             </div>
-          `, 'max-w-md');
+          `, 'max-w-lg');
+
           document.getElementById('theme-modal-done').addEventListener('click', closeModal);
-          document.querySelectorAll('[data-pick-mode]').forEach(b => b.addEventListener('click', () => {
-            saveAndApplyTheme(b.dataset.pickMode, null);
+          document.getElementById('theme-reset-btn').addEventListener('click', () => {
+            try { localStorage.removeItem(THEME_WALLPAPER_KEY); } catch (e) {}
+            saveAndApplyTheme({ mode: 'system', accent: 'emerald', bgType: 'none', bgId: 'none', blur: 0, dim: 15, glass: true });
+            showToast('Theme reset to default ✓', 'info');
             renderThemeModal();
+          });
+          document.getElementById('theme-glass-chk').addEventListener('change', e => {
+            saveAndApplyTheme({ glass: e.target.checked });
+          });
+          document.querySelectorAll('[data-pick-mode]').forEach(b => b.addEventListener('click', () => {
+            saveAndApplyTheme({ mode: b.dataset.pickMode }); renderThemeModal();
           }));
           document.querySelectorAll('[data-pick-accent]').forEach(b => b.addEventListener('click', () => {
-            saveAndApplyTheme(null, b.dataset.pickAccent);
-            renderThemeModal();
+            saveAndApplyTheme({ accent: b.dataset.pickAccent }); renderThemeModal();
           }));
+          document.querySelectorAll('[data-st-tab]').forEach(b => b.addEventListener('click', () => {
+            studioTab = b.dataset.stTab; renderThemeModal();
+          }));
+          document.querySelectorAll('[data-pick-bg]').forEach(b => b.addEventListener('click', () => {
+            const [bgType, bgId] = b.dataset.pickBg.split('|');
+            saveAndApplyTheme({ bgType, bgId }); renderThemeModal();
+          }));
+          const blurRng = document.getElementById('theme-blur-rng');
+          if (blurRng) blurRng.addEventListener('input', e => saveAndApplyTheme({ blur: Number(e.target.value) || 0 }));
+          const dimRng = document.getElementById('theme-dim-rng');
+          if (dimRng) dimRng.addEventListener('input', e => saveAndApplyTheme({ dim: Number(e.target.value) || 0 }));
+          const useSaved = document.getElementById('theme-use-saved-photo');
+          if (useSaved) useSaved.addEventListener('click', () => { saveAndApplyTheme({ bgType: 'custom', bgId: 'custom' }); showToast('Custom photo applied ✓', 'success'); });
+          const photoInp = document.getElementById('theme-photo-upload');
+          if (photoInp) photoInp.addEventListener('change', e => {
+            const f = e.target.files && e.target.files[0]; if (!f) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              const img = new Image();
+              img.onload = () => {
+                const maxDim = 1280;
+                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                const cv = document.createElement('canvas');
+                cv.width = Math.round(img.width * scale);
+                cv.height = Math.round(img.height * scale);
+                cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+                const compressed = cv.toDataURL('image/jpeg', 0.72);
+                try {
+                  localStorage.setItem(THEME_WALLPAPER_KEY, compressed);
+                  saveAndApplyTheme({ bgType: 'custom', bgId: 'custom' });
+                  showToast('Background photo applied ✓', 'success');
+                  renderThemeModal();
+                } catch (err) {
+                  showToast('Photo too large for browser storage — try a smaller photo', 'error');
+                }
+              };
+              img.src = reader.result;
+            };
+            reader.readAsDataURL(f);
+          });
         };
         renderThemeModal();
       });
