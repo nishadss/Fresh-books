@@ -323,6 +323,7 @@
             <span>Quick Jump</span>
             <kbd class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-slate-300 text-slate-500">Ctrl+K</kbd>
           </button>
+          <button id="header-fy-btn" type="button" class="hidden inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[11px] sm:text-xs font-extrabold text-blue-900 shrink-0 whitespace-nowrap" title="Switch Financial Year or Close March 31 Books">📅 <span id="header-fy-label">FY 2026-27</span> ▾</button>
           <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Switch App Language (English / Malayalam)">EN | മല</button>
           <button id="header-reminders-btn" type="button" class="relative inline-flex items-center justify-center p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-amber-50 border border-slate-200 text-slate-700 shrink-0" title="Notes &amp; Reminders"><i data-lucide="bell" class="w-4 h-4"></i><span id="header-rem-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center">0</span></button>
           <button id="theme-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Theme: Light / Dark / System &amp; Colors">🎨 <span class="hidden sm:inline">Theme</span></button>
@@ -4296,6 +4297,7 @@ STRICT RULES:
         document.getElementById('sidebar-user-name').textContent = platform.superAdmin.name;
         document.getElementById('sidebar-user-role').textContent = '@' + platform.superAdmin.username;
 
+        document.getElementById('header-fy-btn')?.classList.add('hidden');
         document.getElementById('header-gstin-pill').classList.add('hidden');
         document.getElementById('header-gstin-pill').classList.remove('xl:inline-flex');
         document.getElementById('quick-new-sale-btn').classList.add('hidden');
@@ -4881,6 +4883,7 @@ STRICT RULES:
             applyAppLanguageToDOM(document.body);
           };
         }
+        updateHeaderFyPill(biz);
         const gstinPill = document.getElementById('header-gstin-pill');
         if (biz.settings.gstin) { gstinPill.classList.add('hidden', 'xl:inline-flex'); document.getElementById('header-gstin').textContent = biz.settings.gstin; }
         else { gstinPill.classList.add('hidden'); gstinPill.classList.remove('xl:inline-flex'); }
@@ -6867,6 +6870,11 @@ STRICT RULES:
           });
 
           document.getElementById('pos-save-btn').addEventListener('click', () => {
+            const billDt = posForm.date || todayISO(0);
+            if (biz.settings && biz.settings.booksLockedUpTo && billDt <= biz.settings.booksLockedUpTo) {
+              showToast(`🔒 Books are locked up to ${biz.settings.booksLockedUpTo} (Closed Financial Year). Change bill date or unlock in FY Manager.`, 'error');
+              return;
+            }
             const rules = biz.settings.salesRules || { blockBelowLandingCost: true, allowNegativeStock: false };
             const nonEmptyRows = computedCart.filter(it => it.name && it.name.trim());
             if (!nonEmptyRows.length) { showToast('Select at least one product from Product Master', 'error'); return; }
@@ -15744,6 +15752,138 @@ STRICT RULES:
           } catch (err) { showToast('Invalid JSON file', 'error'); }
         });
       }
+
+      // ================= FINANCIAL YEAR SWITCHER & MARCH 31 CLOSING ENGINE =================
+      function detectCurrentIndianFy() {
+        const d = new Date();
+        const y = d.getMonth() >= 3 ? d.getFullYear() : (d.getFullYear() - 1);
+        return `${y}-${String(y + 1).slice(-2)}`;
+      }
+      function getFyDateRange(fyStr) {
+        if (!fyStr || fyStr === 'ALL') return { from: '', to: '' };
+        const startYr = Number(String(fyStr).split('-')[0]) || new Date().getFullYear();
+        return { from: `${startYr}-04-01`, to: `${startYr + 1}-03-31` };
+      }
+      function updateHeaderFyPill(biz) {
+        const btn = document.getElementById('header-fy-btn');
+        const lbl = document.getElementById('header-fy-label');
+        if (!btn || !lbl || !biz) return;
+        const activeFy = biz.activeFy || detectCurrentIndianFy();
+        const isLocked = !!(biz.settings && biz.settings.booksLockedUpTo);
+        lbl.textContent = (activeFy === 'ALL' ? 'All Years' : `FY ${activeFy}`) + (isLocked ? ' 🔒' : '');
+        btn.classList.remove('hidden');
+      }
+      function openFinancialYearModal() {
+        const biz = getCurrentBusiness();
+        if (!biz) return;
+        const curFy = biz.activeFy || detectCurrentIndianFy();
+        const startYr = Number(String(curFy === 'ALL' ? detectCurrentIndianFy() : curFy).split('-')[0]) || new Date().getFullYear();
+        const nextFy = `${startYr + 1}-${String(startYr + 2).slice(-2)}`;
+        const fyOptions = [
+          'ALL',
+          `${startYr - 2}-${String(startYr - 1).slice(-2)}`,
+          `${startYr - 1}-${String(startYr).slice(-2)}`,
+          `${startYr}-${String(startYr + 1).slice(-2)}`,
+          nextFy,
+          `${startYr + 2}-${String(startYr + 3).slice(-2)}`
+        ];
+        const closingStockVal = Number((biz.products || []).reduce((s, p) => s + ((Number(p.stock) || 0) * (Number(p.landingCost || p.purchaseRate || 0))), 0).toFixed(2));
+        const lockDt = (biz.settings && biz.settings.booksLockedUpTo) || '';
+        const suggestedPrefix = `INV/${nextFy}/`;
+
+        openModal('📅 Financial Year Switcher &amp; March 31 Year-End Closing', `
+          <div class="space-y-4 text-xs sm:text-sm">
+            <!-- 1. Switch Active Financial Year (Same Login!) -->
+            <div class="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+              <div class="font-extrabold text-blue-950 text-sm">1. Switch Financial Year (Same Login — View Old or New FY)</div>
+              <p class="text-xs text-blue-900">Switch between old audited years and the current year without creating a new login. GST Filings &amp; Business Reports filter automatically to the selected FY.</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="fy-switch-sel" class="flex-1 min-w-[160px] px-3 py-2 border border-blue-300 rounded-xl bg-white font-bold text-slate-900">
+                  ${fyOptions.map(fy => `<option value="${fy}" ${curFy === fy ? 'selected' : ''}>${fy === 'ALL' ? 'All Financial Years (Combined)' : `FY ${fy} (Apr ${fy.split('-')[0]} – Mar 20${fy.split('-')[1]})`}</option>`).join('')}
+                </select>
+                <button type="button" id="fy-apply-switch-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Switch FY</button>
+              </div>
+            </div>
+
+            <!-- 2. 1-Click March 31 Year-End Closing Wizard -->
+            <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+              <div>
+                <div class="font-extrabold text-emerald-950 text-sm">2. Close Current Year (March 31) &amp; Start New FY (${nextFy})</div>
+                <p class="text-xs text-emerald-800 mt-0.5">Carries forward Closing Stock as April 1 Opening Stock, keeps all Party/Customer balances intact, resets GST Invoice # to 1, and optionally locks old bills.</p>
+              </div>
+              <div class="p-3 rounded-xl bg-white border border-emerald-200 space-y-1.5 text-xs">
+                <div class="flex justify-between"><span>Current Closing Stock Value (Auto-Calculated):</span><strong class="text-emerald-800">${fmtINR(closingStockVal)}</strong></div>
+                <div class="flex justify-between"><span>Target New Financial Year:</span><strong class="font-mono">FY ${nextFy}</strong></div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">New FY Invoice Prefix (GST Rule 46)</label>
+                  <input id="fy-new-prefix" value="${escapeHtml(suggestedPrefix)}" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-mono font-bold" />
+                </div>
+                <div class="flex flex-col justify-end space-y-1.5">
+                  <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer"><input id="fy-reset-seq" type="checkbox" checked class="w-4 h-4 accent-emerald-600" /><span>Reset Invoice # to 1</span></label>
+                  <label class="flex items-center gap-2 font-bold text-rose-800 cursor-pointer"><input id="fy-lock-old" type="checkbox" checked class="w-4 h-4 accent-rose-600" /><span>Lock books up to ${startYr + 1}-03-31</span></label>
+                </div>
+              </div>
+              <button type="button" id="fy-run-closing-btn" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm">✓ Close FY ${curFy === 'ALL' ? detectCurrentIndianFy() : curFy} &amp; Carry Forward to FY ${nextFy}</button>
+            </div>
+
+            <!-- 3. Manual Books Lock / Unlock (CA Audit Safety) -->
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-end justify-between gap-2 text-xs">
+              <div class="flex-1 min-w-[180px]">
+                <label class="block font-bold text-slate-700 mb-1">🔒 Books Locked Up To (Leave empty to unlock)</label>
+                <input id="fy-lock-date-inp" type="date" value="${escapeHtml(lockDt)}" class="w-full px-3 py-1.5 border border-slate-300 rounded-xl bg-white font-semibold" />
+              </div>
+              <button type="button" id="fy-save-lock-btn" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Update Lock</button>
+            </div>
+          </div>
+        `, 'max-w-lg');
+
+        document.getElementById('fy-apply-switch-btn')?.addEventListener('click', () => {
+          const val = document.getElementById('fy-switch-sel')?.value || detectCurrentIndianFy();
+          biz.activeFy = val;
+          if (val !== 'ALL') {
+            const r = getFyDateRange(val);
+            if (typeof gstFilingState === 'object' && gstFilingState) {
+              gstFilingState.fy = val;
+              gstFilingState.fromDate = r.from;
+              gstFilingState.toDate = r.to;
+            }
+          }
+          savePlatform(biz.id);
+          updateHeaderFyPill(biz);
+          closeModal();
+          showToast(val === 'ALL' ? 'Switched to All Financial Years' : `Switched active view to FY ${val}!`, 'success');
+          renderRoot();
+        });
+
+        document.getElementById('fy-run-closing-btn')?.addEventListener('click', () => {
+          if (!biz.fyOpeningStock || typeof biz.fyOpeningStock !== 'object') biz.fyOpeningStock = {};
+          biz.fyOpeningStock[nextFy] = closingStockVal;
+          const newPref = (document.getElementById('fy-new-prefix')?.value || suggestedPrefix).trim();
+          if (newPref) biz.settings.invoicePrefix = newPref;
+          if (document.getElementById('fy-reset-seq')?.checked) biz.nextInvoiceSeq = 1;
+          if (document.getElementById('fy-lock-old')?.checked) biz.settings.booksLockedUpTo = `${startYr + 1}-03-31`;
+          biz.activeFy = nextFy;
+          if (typeof gstFilingState === 'object' && gstFilingState) gstFilingState.fy = nextFy;
+          if (!Array.isArray(biz.auditLogs)) biz.auditLogs = [];
+          biz.auditLogs.push({ id: 'aud_' + Date.now(), date: todayISO(0), time: nowTimeIST(), user: getActiveUser().name, action: 'Year-End Closing', details: `Closed FY ${curFy} → Started FY ${nextFy} | Opening Stock: ${fmtINR(closingStockVal)} | Prefix: ${biz.settings.invoicePrefix}` });
+          savePlatform(biz.id);
+          updateHeaderFyPill(biz);
+          closeModal();
+          showToast(`FY ${nextFy} started! Opening Stock (${fmtINR(closingStockVal)}) carried forward & Invoice # reset.`, 'success');
+          renderRoot();
+        });
+
+        document.getElementById('fy-save-lock-btn')?.addEventListener('click', () => {
+          biz.settings.booksLockedUpTo = (document.getElementById('fy-lock-date-inp')?.value || '').trim();
+          savePlatform(biz.id);
+          updateHeaderFyPill(biz);
+          closeModal();
+          showToast(biz.settings.booksLockedUpTo ? `Books locked up to ${biz.settings.booksLockedUpTo} 🔒` : 'Books unlocked!', 'success');
+        });
+      }
+      document.getElementById('header-fy-btn')?.addEventListener('click', openFinancialYearModal);
 
       // ================= 5-MINUTE LIVE DEMO & REQUEST ACCESS ENGINE =================
       const DEMO_DURATION_SEC = 5 * 60; // Strict 5-Minute Demo
