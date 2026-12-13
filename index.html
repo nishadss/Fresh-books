@@ -5350,6 +5350,16 @@ STRICT RULES:
         d500: '', d200: '', d100: '', d50: '', d20: '', d10: '', coins: ''
       };
 
+      function getComplianceAlerts(biz) {
+        const ca = (biz && biz.settings && biz.settings.complianceAlerts) || {};
+        return {
+          sec40a3Cash10k: ca.sec40a3Cash10k !== false,
+          sec269stCash2L: ca.sec269stCash2L !== false,
+          ewayBill50k: ca.ewayBill50k !== false,
+          msme43bh45d: ca.msme43bh45d !== false
+        };
+      }
+
       function getPartyCreditSettings(biz, partyName, groupType) {
         if (!partyName) return { creditLimit: 0, creditDays: 0 };
         const norm = String(partyName).trim().toLowerCase();
@@ -6094,6 +6104,147 @@ STRICT RULES:
         return scored.slice(0, 25).map(x => x.p);
       }
 
+
+
+      // ================= COUNTER DEFAULT PRINTER & CGST RULE 46 B2B/B2C HELPERS =================
+      const COUNTER_PRINTER_KEY = 'freshbooks_counter_printer_v1';
+      const GST_STATE_NAMES = {
+        '01':'Jammu & Kashmir','02':'Himachal Pradesh','03':'Punjab','04':'Chandigarh','05':'Uttarakhand',
+        '06':'Haryana','07':'Delhi','08':'Rajasthan','09':'Uttar Pradesh','10':'Bihar','11':'Sikkim',
+        '12':'Arunachal Pradesh','13':'Nagaland','14':'Manipur','15':'Mizoram','16':'Tripura','17':'Meghalaya',
+        '18':'Assam','19':'West Bengal','20':'Jharkhand','21':'Odisha','22':'Chhattisgarh','23':'Madhya Pradesh',
+        '24':'Gujarat','26':'Dadra & Nagar Haveli','27':'Maharashtra','29':'Karnataka','30':'Goa',
+        '31':'Lakshadweep','32':'Kerala','33':'Tamil Nadu','34':'Puducherry','35':'Andaman & Nicobar',
+        '36':'Telangana','37':'Andhra Pradesh','38':'Ladakh'
+      };
+      const GSTIN_STRICT_RX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+      function isValidGstinStr(v) { return GSTIN_STRICT_RX.test(String(v || '').trim().toUpperCase()); }
+      function getPlaceOfSupplyLabel(gstin, fallbackGstin) {
+        const g = isValidGstinStr(gstin) ? String(gstin).trim().toUpperCase() : String(fallbackGstin || '32').trim().toUpperCase();
+        const code = /^\d{2}/.test(g) ? g.slice(0, 2) : '32';
+        return `${GST_STATE_NAMES[code] || 'State'} (${code})`;
+      }
+      function getCounterPrinterPrefs(biz) {
+        try {
+          const p = JSON.parse(localStorage.getItem(COUNTER_PRINTER_KEY) || '{}');
+          const validFormats = ['a4', '80mm', '58mm', 'dotmatrix'];
+          const fallback = (biz && biz.settings && biz.settings.defaultReceiptPaper) || 'a4';
+          return {
+            paper: validFormats.includes(p.paper) ? p.paper : fallback,
+            b2bAutoA4: p.b2bAutoA4 !== false
+          };
+        } catch (e) {
+          return { paper: (biz && biz.settings && biz.settings.defaultReceiptPaper) || 'a4', b2bAutoA4: true };
+        }
+      }
+      function saveCounterPrinterPrefs(patch) {
+        const next = { ...getCounterPrinterPrefs(null), ...patch };
+        try { localStorage.setItem(COUNTER_PRINTER_KEY, JSON.stringify(next)); } catch (e) {}
+        return next;
+      }
+      function generateNextInvoiceNo(biz, isB2B) {
+        if (isB2B) {
+          if (!Number.isFinite(Number(biz.nextB2bInvoiceSeq)) || Number(biz.nextB2bInvoiceSeq) < 1) biz.nextB2bInvoiceSeq = 1;
+          const pref = ((biz.settings && biz.settings.b2bInvoicePrefix) || 'B2B-26-').trim();
+          const num = String(biz.nextB2bInvoiceSeq++).padStart(4, '0');
+          return (pref + num).slice(0, 16);
+        }
+        if (!Number.isFinite(Number(biz.nextInvoiceSeq)) || Number(biz.nextInvoiceSeq) < 1) biz.nextInvoiceSeq = 1001;
+        const pref = ((biz.settings && biz.settings.invoicePrefix) || 'INV-26-').trim();
+        return (pref + String(biz.nextInvoiceSeq++)).slice(0, 16);
+      }
+
+      // ================= SMART PARTY AUTOCOMPLETE (CUSTOMERS / DISTRIBUTORS / ALL + GSTIN) =================
+      function getSmartPartyCatalog(biz, filterMode = 'all') {
+        const byKey = new Map();
+        const upsert = (rawName, info) => {
+          const name = String(rawName || '').trim();
+          if (!name || name.toLowerCase() === 'walk-in customer') return;
+          const k = name.toLowerCase();
+          const cur = byKey.get(k) || { name, role: info.role || 'customer', gstin: '', phone: '', address: '', hideFromSales: false };
+          if (info.gstin && !cur.gstin) cur.gstin = String(info.gstin).trim().toUpperCase();
+          if (info.phone && !cur.phone) cur.phone = String(info.phone).trim();
+          if (info.address && !cur.address) cur.address = String(info.address).trim();
+          if (info.hideFromSales) cur.hideFromSales = true;
+          if (info.role === 'distributor' && cur.role !== 'both') cur.role = cur.role === 'customer' && byKey.has(k) ? 'both' : 'distributor';
+          else if (info.role === 'customer' && cur.role === 'distributor') cur.role = 'both';
+          byKey.set(k, cur);
+        };
+        (biz.parties || []).forEach(p => {
+          const isDist = p.group === 'Sundry Creditor' || p.type === 'Supplier' || p.type === 'Distributor';
+          upsert(p.name, { role: isDist ? 'distributor' : 'customer', gstin: p.gstin || '', phone: p.phone || '', address: p.address || '', hideFromSales: !!p.hideFromSales });
+        });
+        (biz.purchases || []).forEach(p => {
+          upsert(p.supplierName, { role: 'distributor', gstin: p.supplierGstin || '', address: p.supplierAddress || '' });
+        });
+        (biz.sales || []).forEach(s => {
+          const g = /^[0-9]{2}[A-Z]{5}/i.test(String(s.customerPhone || '').trim()) ? s.customerPhone : (s.customerGstin || '');
+          const ph = g === s.customerPhone ? '' : (s.customerPhone || '');
+          upsert(s.customerName, { role: 'customer', gstin: g, phone: ph });
+        });
+        const list = Array.from(byKey.values());
+        return list.filter(p => {
+          if (filterMode === 'customer') return (p.role === 'customer' || p.role === 'both') && !p.hideFromSales;
+          if (filterMode === 'distributor') return p.role === 'distributor' || p.role === 'both';
+          return true;
+        }).sort((a, b) => a.name.localeCompare(b.name));
+      }
+
+      function attachSmartPartyDropdown({ inputEl, dropEl, biz, getFilterMode, onSelect, emptyNewLabel }) {
+        if (!inputEl || !dropEl) return;
+        const renderList = () => {
+          const q = (inputEl.value || '').trim().toLowerCase();
+          const mode = getFilterMode();
+          const all = getSmartPartyCatalog(biz, mode);
+          const matches = q ? all.filter(p =>
+            p.name.toLowerCase().includes(q) ||
+            (p.gstin && p.gstin.toLowerCase().includes(q)) ||
+            (p.phone && p.phone.toLowerCase().includes(q))
+          ) : all;
+          const exactExists = q && all.some(p => p.name.toLowerCase() === q);
+          const top = matches.slice(0, 12);
+          const modeLabel = mode === 'distributor' ? 'Distributors / Suppliers' : mode === 'customer' ? 'Customers' : 'All Parties';
+
+          dropEl.innerHTML = `
+            <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase">
+              <span>${modeLabel} (${matches.length})</span>
+              <span>Click to Auto-Fill + Verify GSTIN</span>
+            </div>
+            ${top.length ? top.map((p, i) => `
+              <button type="button" data-sp-idx="${i}" class="w-full text-left px-3 py-2 hover:bg-emerald-50 border-b border-slate-100 last:border-0 flex items-start justify-between gap-2 transition">
+                <div class="min-w-0">
+                  <div class="font-bold text-xs text-slate-900 truncate flex items-center gap-1.5">
+                    <span>${escapeHtml(p.name)}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${p.role === 'distributor' ? 'bg-blue-100 text-blue-800' : p.role === 'both' ? 'bg-purple-100 text-purple-800' : 'bg-emerald-100 text-emerald-800'}">${p.role === 'distributor' ? 'Distributor' : p.role === 'both' ? 'Cust + Dist' : 'Customer'}</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 mt-0.5 text-[10px] text-slate-500">
+                    ${p.gstin ? `<span class="font-mono font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">GSTIN: ${escapeHtml(p.gstin)}</span>` : `<span class="text-slate-400">No GSTIN</span>`}
+                    ${p.phone ? `<span>📞 ${escapeHtml(p.phone)}</span>` : ''}
+                  </div>
+                </div>
+                <span class="text-[10px] font-extrabold text-emerald-700 shrink-0 mt-0.5">✓ Select</span>
+              </button>
+            `).join('') : `<div class="px-3 py-3 text-xs text-slate-400 text-center">No matching saved party in ${modeLabel}.</div>`}
+            ${q && !exactExists ? `<div class="px-3 py-2 bg-amber-50 border-t border-amber-200 text-[11px] font-semibold text-amber-900">✨ <strong>"${escapeHtml(inputEl.value.trim())}"</strong> — ${escapeHtml(emptyNewLabel || 'New party (auto-saves ledger on Save)')}</div>` : ''}
+          `;
+          dropEl.classList.remove('hidden');
+          dropEl.querySelectorAll('[data-sp-idx]').forEach(btn => {
+            btn.addEventListener('mousedown', e => {
+              e.preventDefault();
+              const chosen = top[Number(btn.dataset.spIdx)];
+              if (chosen) {
+                onSelect(chosen);
+                dropEl.classList.add('hidden');
+              }
+            });
+          });
+        };
+        inputEl.addEventListener('focus', renderList);
+        inputEl.addEventListener('input', renderList);
+        inputEl.addEventListener('blur', () => setTimeout(() => dropEl.classList.add('hidden'), 180));
+        return renderList;
+      }
+
       function renderSales(el, biz, focusTarget = null) {
         savePosDraft();
         if (posForm.subTab === 'pos' && posCart.length === 0) {
@@ -6125,7 +6276,18 @@ STRICT RULES:
                 <button type="button" id="pos-zreport-btn" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-sm">🧾 Day-End Z-Report</button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button type="button" id="pos-rules-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold" title="Configure Landing Cost & Negative Stock Rules">
+                <select id="pos-counter-printer-sel" title="Counter Default Printer Format (saved on this device)" class="px-2.5 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold cursor-pointer">
+                ${(() => {
+                  const cp = getCounterPrinterPrefs(biz).paper;
+                  return [
+                    ['a4', '🖨️ Default: A4 Invoice'],
+                    ['80mm', '🖨️ Default: 80mm Thermal'],
+                    ['58mm', '🖨️ Default: 58mm Thermal'],
+                    ['dotmatrix', '🖨️ Default: Dot Matrix']
+                  ].map(([v, l]) => `<option value="${v}" ${cp === v ? 'selected' : ''}>${l}</option>`).join('');
+                })()}
+              </select>
+              <button type="button" id="pos-rules-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold" title="Configure Landing Cost & Negative Stock Rules">
                   <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
                   <span>Rules (${(biz.settings.salesRules && biz.settings.salesRules.blockBelowLandingCost) ? 'LC Guard ON' : 'LC Free'} · ${(biz.settings.salesRules && biz.settings.salesRules.allowNegativeStock) ? 'Minus Stock ON' : 'Strict Stock'})</span>
                 </button>
@@ -6148,20 +6310,22 @@ STRICT RULES:
               <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
                 <!-- Compact Customer & Billing Header -->
                 <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pb-4 border-b border-slate-200">
-                  <div class="col-span-2 sm:col-span-1 lg:col-span-2">
-                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Customer</label>
-                    <input id="pos-cust-name" list="pos-cust-datalist" type="text" value="${escapeHtml(posForm.customerName)}" class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg font-medium" />
-                    <datalist id="pos-cust-datalist">${(() => {
-                      const hiddenSet = new Set((biz.parties || []).filter(p => p.hideFromSales).map(p => (p.name || '').trim().toLowerCase()));
-                      return Array.from(new Set([
-                        ...(biz.parties || []).filter(p => p.group === 'Sundry Debtor' && !p.hideFromSales).map(p => p.name),
-                        ...(biz.sales || []).map(x => x.customerName).filter(n => n && !hiddenSet.has(n.trim().toLowerCase()))
-                      ])).map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
-                    })()}</datalist>
+                  <div class="col-span-2 sm:col-span-1 lg:col-span-2 relative">
+                    <div class="flex items-center justify-between gap-1 mb-1">
+                      <label class="block text-[10px] font-bold text-slate-500 uppercase">Customer / Party</label>
+                      <select id="pos-party-filter" title="Filter saved parties" class="px-1.5 py-0.5 text-[10px] font-extrabold rounded-md border border-emerald-300 bg-emerald-50 text-emerald-800 cursor-pointer">
+                        <option value="customer" ${(posForm.partyFilter || 'customer') === 'customer' ? 'selected' : ''}>Customers ▾</option>
+                        <option value="distributor" ${posForm.partyFilter === 'distributor' ? 'selected' : ''}>Distributors</option>
+                        <option value="all" ${posForm.partyFilter === 'all' ? 'selected' : ''}>All Parties</option>
+                      </select>
+                    </div>
+                    <input id="pos-cust-name" autocomplete="off" type="text" value="${escapeHtml(posForm.customerName)}" placeholder="Type or tap to pick saved party..." class="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg font-medium" />
+                    <div id="pos-cust-dropdown" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-40 max-h-64 overflow-y-auto"></div>
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Phone / GSTIN</label>
-                    <input id="pos-cust-phone" type="text" value="${escapeHtml(posForm.customerPhone)}" placeholder="Optional" class="w-full px-2.5 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" />
+                    <input id="pos-cust-phone" type="text" value="${escapeHtml(posForm.customerPhone)}" placeholder="Phone or 15-digit GSTIN" class="w-full px-2.5 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg" />
+                    <div id="pos-b2b-badge" class="${isValidGstinStr(posForm.customerPhone) ? '' : 'hidden'} mt-1 text-[10px] font-extrabold text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-0.5">🏛️ B2B Series (${escapeHtml((biz.settings.b2bInvoicePrefix || 'B2B-26-') + String(biz.nextB2bInvoiceSeq || 1).padStart(4, '0'))}) · POS: ${escapeHtml(getPlaceOfSupplyLabel(posForm.customerPhone, biz.settings.gstin))}</div>
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Bill Date</label>
@@ -6757,8 +6921,63 @@ STRICT RULES:
 
           document.getElementById('pos-add-next-row-btn').addEventListener('click', addNewRowAndFocus);
 
-          document.getElementById('pos-cust-name').addEventListener('input', e => { posForm.customerName = e.target.value; });
-          document.getElementById('pos-cust-phone').addEventListener('input', e => { posForm.customerPhone = e.target.value; });
+          const posCustInp = document.getElementById('pos-cust-name');
+          const posCustDrop = document.getElementById('pos-cust-dropdown');
+          const posPartyFilterEl = document.getElementById('pos-party-filter');
+          posCustInp.addEventListener('input', e => { posForm.customerName = e.target.value; });
+          const refreshPosPartyDrop = attachSmartPartyDropdown({
+            inputEl: posCustInp,
+            dropEl: posCustDrop,
+            biz,
+            getFilterMode: () => (posPartyFilterEl ? posPartyFilterEl.value : (posForm.partyFilter || 'customer')),
+            emptyNewLabel: 'New customer (auto-saves on bill save)',
+            onSelect: (p) => {
+              posForm.customerName = p.name;
+              posForm.customerPhone = p.gstin || p.phone || '';
+              posCustInp.value = p.name;
+              const phEl = document.getElementById('pos-cust-phone');
+              if (phEl) phEl.value = posForm.customerPhone;
+              if (typeof syncB2bStateFromPhone === 'function') syncB2bStateFromPhone(posForm.customerPhone);
+              showToast(`Selected ${p.name}${p.gstin ? ' (GSTIN: ' + p.gstin + ' · B2B Series)' : ''} ✓`, 'success');
+            }
+          });
+          if (posPartyFilterEl) posPartyFilterEl.addEventListener('change', e => {
+            posForm.partyFilter = e.target.value;
+            posCustInp.focus();
+            if (refreshPosPartyDrop) refreshPosPartyDrop();
+          });
+          const posPrinterSel = document.getElementById('pos-counter-printer-sel');
+          if (posPrinterSel) posPrinterSel.addEventListener('change', e => {
+            saveCounterPrinterPrefs({ paper: e.target.value });
+            showToast(`Counter default printer set to ${e.target.options[e.target.selectedIndex].text.replace('🖨️ Default: ', '')} ✓`, 'success');
+          });
+          const syncB2bStateFromPhone = (val) => {
+            const badge = document.getElementById('pos-b2b-badge');
+            const isB2b = isValidGstinStr(val);
+            if (badge) {
+              badge.classList.toggle('hidden', !isB2b);
+              if (isB2b) {
+                const nextB2bNo = ((biz.settings && biz.settings.b2bInvoicePrefix) || 'B2B-26-') + String(biz.nextB2bInvoiceSeq || 1).padStart(4, '0');
+                badge.textContent = `🏛️ B2B Series (${nextB2bNo}) · POS: ${getPlaceOfSupplyLabel(val, biz.settings && biz.settings.gstin)}`;
+              }
+            }
+            if (isB2b) {
+              const mySt = String((biz.settings && biz.settings.gstin) || '').slice(0, 2);
+              const buySt = String(val || '').trim().slice(0, 2);
+              if (/^\d{2}$/.test(mySt) && /^\d{2}$/.test(buySt)) {
+                const wantType = mySt === buySt ? 'INTRA' : 'INTER';
+                if (posForm.taxType !== wantType) {
+                  posForm.taxType = wantType;
+                  const ttEl = document.getElementById('pos-tax-type');
+                  if (ttEl) ttEl.value = wantType;
+                }
+              }
+            }
+          };
+          document.getElementById('pos-cust-phone').addEventListener('input', e => {
+            posForm.customerPhone = e.target.value;
+            syncB2bStateFromPhone(e.target.value);
+          });
           document.getElementById('pos-date').addEventListener('change', e => { posForm.date = e.target.value; });
           document.getElementById('pos-tax-type').addEventListener('change', e => { posForm.taxType = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pos-tax-mode').addEventListener('change', e => { posForm.taxMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
@@ -6776,8 +6995,9 @@ STRICT RULES:
 
           document.getElementById('pos-rules-btn').addEventListener('click', () => {
             const rules = biz.settings.salesRules || { blockBelowLandingCost: true, allowNegativeStock: false };
+            const ca = getComplianceAlerts(biz);
             openModal('Sales Billing Rules & Controls', `
-              <form id="sales-rules-form" class="space-y-4">
+              <form id="sales-rules-form" class="space-y-3.5">
                 <label class="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
                   <div>
                     <div class="text-sm font-bold text-slate-900">Block Selling Below Landing Cost (LC)</div>
@@ -6800,6 +7020,25 @@ STRICT RULES:
                   <input type="checkbox" name="allowNeg" ${rules.allowNegativeStock ? 'checked' : ''} class="mt-1 w-5 h-5 rounded text-emerald-600" />
                 </label>
                 <label class="flex items-start gap-2.5 p-3 rounded-xl border border-blue-200 bg-blue-50/50 cursor-pointer"><input type="checkbox" name="blockPostDateSales" ${(biz.settings.dateGuards && biz.settings.dateGuards.blockPostDateSales) ? 'checked' : ''} class="mt-0.5" /><div><div class="font-bold text-xs text-blue-900">Block Post-Date Sales Bills</div><div class="text-[11px] text-blue-700">Prevent accidentally saving future-dated sales bills.</div></div></label>
+                <div class="p-3.5 rounded-xl border border-amber-200 bg-amber-50/60 space-y-2">
+                  <div class="text-xs font-extrabold text-amber-950">🛡️ GST &amp; Income Tax Alerts (Turn OFF if not needed)</div>
+                  <label class="flex items-center justify-between gap-2 text-xs text-amber-900 cursor-pointer">
+                    <span>🚚 E-Way Bill Alert (&gt; ₹50,000 Sales)</span>
+                    <input type="checkbox" name="alertEway50k" ${ca.ewayBill50k ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
+                  </label>
+                  <label class="flex items-center justify-between gap-2 text-xs text-amber-900 cursor-pointer">
+                    <span>⚠️ Sec 269ST Cash Alert (≥ ₹2,00,000 Sales/Receipt)</span>
+                    <input type="checkbox" name="alertSec269st" ${ca.sec269stCash2L ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
+                  </label>
+                  <label class="flex items-center justify-between gap-2 text-xs text-amber-900 cursor-pointer">
+                    <span>⚠️ Sec 40A(3) Cash Alert (&gt; ₹10,000 Purchase/Expense)</span>
+                    <input type="checkbox" name="alertSec40a3" ${ca.sec40a3Cash10k ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
+                  </label>
+                  <label class="flex items-center justify-between gap-2 text-xs text-amber-900 cursor-pointer">
+                    <span>⚠️ Sec 43B(h) MSME 45-Day Overdue Alert (Suppliers)</span>
+                    <input type="checkbox" name="alertMsme45d" ${ca.msme43bh45d ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
+                  </label>
+                </div>
                 <div class="flex justify-end gap-2 pt-2 border-t">
                   <button type="button" id="cancel-rules-modal" class="px-4 py-2 rounded-lg border text-xs font-semibold">Cancel</button>
                   <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold">Save Rules</button>
@@ -6816,8 +7055,14 @@ STRICT RULES:
               };
               if (!biz.settings.dateGuards) biz.settings.dateGuards = {};
               biz.settings.dateGuards.blockPostDateSales = !!fd.get('blockPostDateSales');
+              biz.settings.complianceAlerts = {
+                ewayBill50k: !!fd.get('alertEway50k'),
+                sec269stCash2L: !!fd.get('alertSec269st'),
+                sec40a3Cash10k: !!fd.get('alertSec40a3'),
+                msme43bh45d: !!fd.get('alertMsme45d')
+              };
               savePlatform(biz.id); closeModal();
-              showToast('Sales Billing Rules updated!', 'success');
+              showToast('Sales Billing Rules & Alerts updated!', 'success');
               renderSales(el, biz); if (window.lucide) lucide.createIcons();
             });
           });
@@ -6966,7 +7211,8 @@ STRICT RULES:
             }
             const commitSale = () => {
             const isEdit = !!posForm.editingId;
-            let invoiceNo = isEdit ? posForm.editingInvoiceNo : `${biz.settings.invoicePrefix}${biz.nextInvoiceSeq++}`;
+            const isB2bSale = isValidGstinStr(posForm.customerPhone);
+            let invoiceNo = isEdit ? posForm.editingInvoiceNo : generateNextInvoiceNo(biz, isB2bSale);
 
             let oldSaleSnapshot = null;
             if (isEdit) {
@@ -7061,6 +7307,17 @@ STRICT RULES:
             savePlatform(biz.id);
             posCart = [createBlankPosRow()]; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0; posForm.loyaltyRedeemPts = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
             showToast(isEdit ? `Bill ${invoiceNo} updated!` : `GST Bill ${invoiceNo} saved!`);
+            const caPos = getComplianceAlerts(biz);
+            const cashRecvdPos = saleRecord.paymentMode === 'Cash'
+              ? (Number(saleRecord.grandTotal) || 0)
+              : (saleRecord.paymentMode === 'Partial' ? (Number(saleRecord.splitCash) || 0) : 0);
+            const show269 = caPos.sec269stCash2L && cashRecvdPos >= 200000;
+            if (show269) {
+              setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN! Prefer Bank/UPI.', 'error'), 900);
+            }
+            if (caPos.ewayBill50k && (Number(saleRecord.grandTotal) || 0) > 50000) {
+              setTimeout(() => showToast('🚚 CGST Rule 138: Invoice exceeds ₹50,000 — generate an E-Way Bill before moving goods!', 'info'), show269 ? 2800 : 900);
+            }
             renderRoot();
             openInvoiceModal(saleRecord, biz);
             };
@@ -7716,20 +7973,54 @@ STRICT RULES:
               <div class="text-slate-600">${escapeHtml(biz.settings.address)}</div>
               <div class="text-slate-600">${biz.settings.phone ? 'Ph: ' + escapeHtml(biz.settings.phone) + ' · ' : ''}${biz.settings.gstin ? 'GSTIN: ' + escapeHtml(biz.settings.gstin) : ''}</div>
               <div class="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
-                <span class="inline-block px-2 py-0.5 rounded bg-slate-100 font-bold uppercase text-[10px]">Tax Invoice</span>
+                <span class="inline-block px-2 py-0.5 rounded bg-slate-100 font-bold uppercase text-[10px]">${((Number(inv.cgstTotal)||0)+(Number(inv.sgstTotal)||0)+(Number(inv.igstTotal)||0)) > 0 || isValidGstinStr(inv.customerGstin || inv.customerPhone) ? (isValidGstinStr(inv.customerGstin || inv.customerPhone) ? 'B2B Tax Invoice' : 'Tax Invoice') : 'Bill of Supply'}</span>
                 <button type="button" id="inv-toggle-mrp-btn" class="no-print px-2 py-0.5 rounded bg-purple-50 border border-purple-300 text-purple-800 text-[10px] font-bold hover:bg-purple-100">Print: With MRP ✓</button>
                 <button type="button" id="inv-toggle-ml-btn" class="no-print px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold hover:bg-emerald-100">Convert to മലയാളം</button>
                 <select id="inv-paper-sel" class="no-print px-2 py-0.5 rounded bg-blue-50 border border-blue-300 text-blue-900 text-[10px] font-bold">
                   <option value="a4">A4 Invoice</option>
                   <option value="80mm">80mm Thermal</option>
                   <option value="58mm">58mm Thermal</option>
+                  <option value="dotmatrix">Dot Matrix (80-Col)</option>
                 </select>
+                <button type="button" id="inv-set-def-paper-btn" title="Save selected format as this counter's default" class="no-print px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-bold hover:bg-amber-100">⭐ Set Default</button>
                 <button type="button" id="inv-wa-share-btn" class="no-print px-2.5 py-0.5 rounded bg-green-600 hover:bg-green-700 text-white text-[10px] font-bold">💬 WhatsApp</button>
               </div>
             </div>
-            <div class="flex justify-between"><div><strong>${escapeHtml(inv.invoiceNo)}</strong><br/>Date: ${inv.date}</div><div class="text-right"><strong>${escapeHtml(inv.customerName)}</strong><br/>Mode: ${escapeHtml(inv.paymentMode)}</div></div>
+            <div class="flex justify-between gap-2 text-[11px]">
+              <div>
+                <strong>${escapeHtml(inv.invoiceNo)}</strong><br/>
+                Date: ${inv.date}<br/>
+                <span class="text-[10px] text-slate-500">Reverse Charge: No</span>
+              </div>
+              <div class="text-right">
+                <strong>${escapeHtml(inv.customerName)}</strong><br/>
+                ${isValidGstinStr(inv.customerGstin || inv.customerPhone) ? `<span class="font-mono font-bold text-emerald-700">Buyer GSTIN: ${escapeHtml((inv.customerGstin || inv.customerPhone).trim().toUpperCase())}</span><br/><span class="text-[10px] text-slate-600">Place of Supply: ${escapeHtml(getPlaceOfSupplyLabel(inv.customerGstin || inv.customerPhone, biz.settings.gstin))}</span><br/>` : (inv.customerPhone ? `<span class="text-[10px] text-slate-500">Ph: ${escapeHtml(inv.customerPhone)}</span><br/>` : '')}
+                Mode: ${escapeHtml(inv.paymentMode)}
+              </div>
+            </div>
+            ${inv.irn ? `<div class="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[9px] font-mono break-all"><strong>IRN:</strong> ${escapeHtml(inv.irn)}${inv.ackNo ? ` · <strong>Ack:</strong> ${escapeHtml(inv.ackNo)} (${escapeHtml(inv.ackDate || '')})` : ''}</div>` : ''}
             <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item (HSN)</th><th class="inv-mrp-col py-1.5 px-1 text-right">MRP</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => { const mVal = resolveItemMrp(it); return `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)} <span class="text-slate-400">(${escapeHtml(it.hsn || '0000')})</span></td><td class="inv-mrp-col py-1.5 px-1 text-right text-slate-600">${mVal > 0 ? fmtINR(mVal) : '-'}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`; }).join('')}</tbody></table>
             <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable Value</span><span>${fmtINR(inv.taxableTotal)}</span></div>${inv.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(inv.cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(inv.sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(inv.igstTotal)}</span></div>`}${inv.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount</span><span>-${fmtINR(inv.billDiscount)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Grand Total</span><span>${fmtINR(inv.grandTotal)}</span></div></div>
+            <div class="inv-a4-extra text-[10px] text-slate-700 border-t border-slate-200 pt-2">
+              <div><strong>Amount in Words:</strong> ${escapeHtml(numberToIndianWords(inv.grandTotal))}</div>
+              ${(() => {
+                const byHsn = {};
+                (inv.items || []).forEach(it => {
+                  const h = String(it.hsn || '0000').trim() || '0000';
+                  const r = Number(it.gst) || 0;
+                  const k = h + '|' + r;
+                  if (!byHsn[k]) byHsn[k] = { hsn: h, rate: r, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
+                  const tx = Number(it.taxable) || 0;
+                  const g = Number(it.total || 0) - tx;
+                  byHsn[k].taxable += tx;
+                  if (inv.taxType === 'INTER') byHsn[k].igst += g;
+                  else { byHsn[k].cgst += g / 2; byHsn[k].sgst += g / 2; }
+                });
+                const hRows = Object.values(byHsn);
+                if (!hRows.length || (!isValidGstinStr(inv.customerGstin || inv.customerPhone) && hRows.every(x => x.rate === 0))) return '';
+                return `<table class="w-full mt-2 border-collapse border border-slate-200 text-[9px]"><thead class="bg-slate-50"><tr><th class="border border-slate-200 px-1.5 py-1 text-left">HSN</th><th class="border border-slate-200 px-1.5 py-1 text-right">Taxable</th><th class="border border-slate-200 px-1.5 py-1 text-right">GST%</th>${inv.taxType === 'INTER' ? `<th class="border border-slate-200 px-1.5 py-1 text-right">IGST</th>` : `<th class="border border-slate-200 px-1.5 py-1 text-right">CGST</th><th class="border border-slate-200 px-1.5 py-1 text-right">SGST</th>`}</tr></thead><tbody>${hRows.map(x => `<tr><td class="border border-slate-200 px-1.5 py-0.5 font-mono">${escapeHtml(x.hsn)}</td><td class="border border-slate-200 px-1.5 py-0.5 text-right">${x.taxable.toFixed(2)}</td><td class="border border-slate-200 px-1.5 py-0.5 text-right">${x.rate}%</td>${inv.taxType === 'INTER' ? `<td class="border border-slate-200 px-1.5 py-0.5 text-right">${x.igst.toFixed(2)}</td>` : `<td class="border border-slate-200 px-1.5 py-0.5 text-right">${x.cgst.toFixed(2)}</td><td class="border border-slate-200 px-1.5 py-0.5 text-right">${x.sgst.toFixed(2)}</td>`}</tr>`).join('')}</tbody></table>`;
+              })()}
+            </div>
             ${(inv.loyaltyEarnedPts || inv.loyaltyRedeemedPts) ? `
               <div class="text-center text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg py-1.5 px-2">
                 ⭐ Loyalty Points: ${inv.loyaltyRedeemedPts ? `Redeemed ${inv.loyaltyRedeemedPts} pts · ` : ''}Earned +${inv.loyaltyEarnedPts || 0} pts · Balance: ${inv.loyaltyBalanceAfter || 0} pts
@@ -7765,30 +8056,43 @@ STRICT RULES:
           const applyPaperLayout = (m) => {
             const box = document.getElementById('invoice-preview-box');
             if (!box) return;
+            const extra = box.querySelector('.inv-a4-extra');
             if (m === '80mm') {
               box.style.maxWidth = '302px'; box.style.margin = '0 auto'; box.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace'; box.style.fontSize = '11px';
+              if (extra) extra.style.display = 'none';
             } else if (m === '58mm') {
               box.style.maxWidth = '218px'; box.style.margin = '0 auto'; box.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace'; box.style.fontSize = '10px';
+              if (extra) extra.style.display = 'none';
+            } else if (m === 'dotmatrix') {
+              box.style.maxWidth = '640px'; box.style.margin = '0 auto'; box.style.fontFamily = '"Courier New", Courier, monospace'; box.style.fontSize = '12px';
+              if (extra) extra.style.display = '';
             } else {
               box.style.maxWidth = ''; box.style.margin = ''; box.style.fontFamily = ''; box.style.fontSize = '';
+              if (extra) extra.style.display = '';
             }
           };
-          const defRec = (biz.settings && biz.settings.defaultReceiptPaper) || 'a4';
+          const cp = getCounterPrinterPrefs(biz);
+          const isB2bInv = isValidGstinStr(inv.customerGstin || inv.customerPhone);
+          const defRec = (isB2bInv && cp.b2bAutoA4) ? 'a4' : cp.paper;
           paperSel.value = defRec;
           applyPaperLayout(defRec);
-          paperSel.addEventListener('change', e => {
-            const box = document.getElementById('invoice-preview-box');
-            if (!box) return;
-            const m = e.target.value;
-            if (m === '80mm') {
-              box.style.maxWidth = '302px'; box.style.margin = '0 auto'; box.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace'; box.style.fontSize = '11px';
-            } else if (m === '58mm') {
-              box.style.maxWidth = '218px'; box.style.margin = '0 auto'; box.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace'; box.style.fontSize = '10px';
-            } else {
-              box.style.maxWidth = ''; box.style.margin = ''; box.style.fontFamily = ''; box.style.fontSize = '';
-            }
+          paperSel.addEventListener('change', e => applyPaperLayout(e.target.value));
+          const setDefBtn = document.getElementById('inv-set-def-paper-btn');
+          if (setDefBtn) setDefBtn.addEventListener('click', () => {
+            const chosen = paperSel.value;
+            saveCounterPrinterPrefs({ paper: chosen });
+            if (biz.settings) { biz.settings.defaultReceiptPaper = chosen; savePlatform(biz.id); }
+            showToast(`Saved "${paperSel.options[paperSel.selectedIndex].text}" as Counter Default! Press Enter to print anytime ✓`, 'success');
           });
         }
+        setTimeout(() => {
+          const pBtn = document.getElementById('doc-print-btn');
+          if (pBtn) {
+            pBtn.focus();
+            pBtn.innerHTML = '<i data-lucide="printer" class="w-3.5 h-3.5"></i> Print (Enter)';
+            if (window.lucide) lucide.createIcons();
+          }
+        }, 60);
         // Render Dynamic UPI QR Code (auto-fills exact invoice amount)
         const upiQrBox = document.getElementById('inv-upi-qr-box');
         if (upiQrBox && biz.settings && biz.settings.upiId && Number(inv.grandTotal) > 0 && typeof window.qrcode === 'function') {
@@ -7963,7 +8267,18 @@ STRICT RULES:
 
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Party / Supplier Name *</label><input id="pur-supplier" type="text" value="${escapeHtml(purchaseForm.supplierName)}" placeholder="Enter Supplier / Party Name" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
+                  <div class="relative">
+                    <div class="flex items-center justify-between gap-1 mb-1">
+                      <label class="block text-xs font-semibold text-slate-600">Party / Supplier Name *</label>
+                      <select id="pur-party-filter" title="Filter saved parties" class="px-1.5 py-0.5 text-[10px] font-extrabold rounded-md border border-blue-300 bg-blue-50 text-blue-800 cursor-pointer">
+                        <option value="distributor" ${(purchaseForm.partyFilter || 'distributor') === 'distributor' ? 'selected' : ''}>Distributors ▾</option>
+                        <option value="all" ${purchaseForm.partyFilter === 'all' ? 'selected' : ''}>All Parties</option>
+                        <option value="customer" ${purchaseForm.partyFilter === 'customer' ? 'selected' : ''}>Customers</option>
+                      </select>
+                    </div>
+                    <input id="pur-supplier" autocomplete="off" type="text" value="${escapeHtml(purchaseForm.supplierName)}" placeholder="Type or tap to pick saved supplier..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-medium" />
+                    <div id="pur-supplier-dropdown" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-40 max-h-64 overflow-y-auto"></div>
+                  </div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier GSTIN</label><input id="pur-gstin" type="text" value="${escapeHtml(purchaseForm.supplierGstin)}" placeholder="Enter Supplier GSTIN" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-mono" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Invoice No *</label><input id="pur-billno" type="text" value="${escapeHtml(purchaseForm.billNo)}" placeholder="Enter Invoice Number" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Address &amp; Contact</label><input id="pur-address" type="text" value="${escapeHtml(purchaseForm.supplierAddress)}" placeholder="Auto-filled from bill or enter manually" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
@@ -8168,7 +8483,40 @@ STRICT RULES:
             renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
           });
 
-          document.getElementById('pur-supplier').addEventListener('input', e => { purchaseForm.supplierName = e.target.value; });
+          const purSupInp = document.getElementById('pur-supplier');
+          const purSupDrop = document.getElementById('pur-supplier-dropdown');
+          const purPartyFilterEl = document.getElementById('pur-party-filter');
+          purSupInp.addEventListener('input', e => { purchaseForm.supplierName = e.target.value; });
+          const refreshPurPartyDrop = attachSmartPartyDropdown({
+            inputEl: purSupInp,
+            dropEl: purSupDrop,
+            biz,
+            getFilterMode: () => (purPartyFilterEl ? purPartyFilterEl.value : (purchaseForm.partyFilter || 'distributor')),
+            emptyNewLabel: 'New supplier (auto-creates ledger on Save)',
+            onSelect: (p) => {
+              purchaseForm.supplierName = p.name;
+              purchaseForm.supplierGstin = p.gstin || '';
+              if (p.address) purchaseForm.supplierAddress = p.address;
+              purSupInp.value = p.name;
+              const gEl = document.getElementById('pur-gstin');
+              if (gEl) gEl.value = purchaseForm.supplierGstin;
+              const aEl = document.getElementById('pur-address');
+              if (aEl && p.address) aEl.value = p.address;
+              const mySt = String((biz.settings && biz.settings.gstin) || '').slice(0, 2);
+              const supSt = String(p.gstin || '').slice(0, 2);
+              if (/^\d{2}$/.test(mySt) && /^\d{2}$/.test(supSt)) {
+                purchaseForm.taxType = mySt === supSt ? 'INTRA' : 'INTER';
+                const ttEl = document.getElementById('pur-tax-type');
+                if (ttEl) ttEl.value = purchaseForm.taxType;
+              }
+              showToast(`Selected ${p.name}${p.gstin ? ' · GSTIN: ' + p.gstin : ''} ✓`, 'success');
+            }
+          });
+          if (purPartyFilterEl) purPartyFilterEl.addEventListener('change', e => {
+            purchaseForm.partyFilter = e.target.value;
+            purSupInp.focus();
+            if (refreshPurPartyDrop) refreshPurPartyDrop();
+          });
           document.getElementById('pur-gstin').addEventListener('input', e => { purchaseForm.supplierGstin = e.target.value; });
           document.getElementById('pur-address').addEventListener('input', e => { purchaseForm.supplierAddress = e.target.value; });
           document.getElementById('pur-billno').addEventListener('input', e => { purchaseForm.billNo = e.target.value; });
@@ -8649,6 +8997,9 @@ STRICT RULES:
               clearPurchaseDraft();
               purchaseCart = []; purchaseForm.editingId = null; purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = ''; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
               showToast(isEdit ? `Purchase ${record.billNo} updated!` : `Purchase ${record.billNo} confirmed & stock updated with ESP!`);
+              if (getComplianceAlerts(biz).sec40a3Cash10k && (record.paymentStatus || '').toLowerCase().includes('cash') && (Number(record.grandTotal) || 0) > 10000) {
+                setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash purchase exceeds ₹10,000! Cash payments above ₹10,000/day may be disallowed under Income Tax.', 'error'), 900);
+              }
               renderRoot();
             });
           });
@@ -10493,6 +10844,9 @@ STRICT RULES:
           });
           savePlatform(biz.id);
           showToast(`${rec.expType} saved (${fmtINR(rec.netAmount)})!`);
+          if (getComplianceAlerts(biz).sec40a3Cash10k && ((rec.account || '').toLowerCase().includes('cash') || (rec.book || '').toLowerCase().includes('cash')) && (Number(rec.netAmount) || 0) > 10000) {
+            setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash expense exceeds ₹10,000! Pay via Bank/UPI to avoid Income Tax disallowance.', 'error'), 900);
+          }
           renderRoot();
         });
 
@@ -12047,6 +12401,35 @@ STRICT RULES:
         const totalDue = list.reduce((s, p) => s + Math.max(0, Number(p.balance) || 0), 0);
         const totalBilled = list.reduce((s, p) => s + (Number(p.totalBilled) || 0), 0);
 
+        const getMsmeInfo = (partyObj) => {
+          if (!isSup || !partyObj) return { isMsme: false, udyamNo: '', overdueDays: 0, overdueBillNo: '' };
+          const norm = (partyObj.name || '').trim().toLowerCase();
+          const rec = (biz.parties || []).find(x => (x.name || '').trim().toLowerCase() === norm && (x.group || '').toLowerCase().includes('creditor'))
+            || (biz.parties || []).find(x => (x.name || '').trim().toLowerCase() === norm);
+          const isMsme = !!(rec && rec.isMsme);
+          const udyamNo = (rec && rec.udyamNo) || '';
+          let overdueDays = 0, overdueBillNo = '';
+          if (isMsme && (Number(partyObj.balance) || 0) > 0.01) {
+            const supPurs = (biz.purchases || [])
+              .filter(p => (p.supplierName || '').trim().toLowerCase() === norm)
+              .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+            let paidPool = Number(partyObj.totalPaid) || 0;
+            const nowMs = Date.now();
+            for (const pur of supPurs) {
+              const amt = Number(pur.grandTotal) || 0;
+              if (paidPool >= amt - 0.01) { paidPool -= amt; continue; }
+              const dtMs = pur.date ? new Date(pur.date + 'T00:00:00').getTime() : NaN;
+              if (!isNaN(dtMs)) {
+                const age = Math.floor((nowMs - dtMs) / 86400000);
+                if (age > overdueDays) { overdueDays = age; overdueBillNo = pur.billNo || ''; }
+              }
+              break;
+            }
+          }
+          return { isMsme, udyamNo, overdueDays, overdueBillNo };
+        };
+        const activeMsme = getMsmeInfo(active);
+
         let lastBill = null;
         if (active) {
           const norm = active.name.trim().toLowerCase();
@@ -12076,15 +12459,23 @@ STRICT RULES:
               <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
                 <input id="pr-search" value="${escapeHtml(partyRepState.search)}" placeholder="Search ${isSup ? 'supplier' : 'customer'} by name or phone..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl" />
                 <div class="space-y-1.5 max-h-[520px] overflow-y-auto scrollbar-thin">
-                  ${list.length ? list.map(p => `
+                  ${list.length ? list.map(p => {
+                    const mInfo = getMsmeInfo(p);
+                    return `
                     <button data-pr-pick="${escapeHtml(p.name)}" class="w-full text-left p-3 rounded-xl border transition ${active && active.name === p.name ? 'border-emerald-500 bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'}">
-                      <div class="font-bold text-xs sm:text-sm text-slate-900">${escapeHtml(p.name)}</div>
+                      <div class="flex items-center justify-between gap-1.5">
+                        <div class="font-bold text-xs sm:text-sm text-slate-900 truncate">${escapeHtml(p.name)}</div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          ${mInfo.isMsme ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">MSME</span>` : ''}
+                          ${getComplianceAlerts(biz).msme43bh45d && mInfo.overdueDays > 45 ? `<span class="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-extrabold">⚠️ ${mInfo.overdueDays}d</span>` : ''}
+                        </div>
+                      </div>
                       <div class="mt-1 flex justify-between text-[11px]">
                         <span class="text-slate-500">Billed: ${fmtINR(p.totalBilled)}</span>
                         <span class="font-bold ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">Bal: ${fmtINR(p.balance)}</span>
                       </div>
                     </button>
-                  `).join('') : `<div class="py-8 text-center text-xs text-slate-400">No ${isSup ? 'suppliers' : 'customers'} found.</div>`}
+                  `; }).join('') : `<div class="py-8 text-center text-xs text-slate-400">No ${isSup ? 'suppliers' : 'customers'} found.</div>`}
                 </div>
               </div>
 
@@ -12102,6 +12493,24 @@ STRICT RULES:
                         <button id="pr-goto-bill" type="button" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700">${isSup ? '+ New Purchase' : '+ New Sale Bill'}</button>
                       </div>
                     </div>
+
+                    ${isSup ? `
+                      <div class="px-4 py-3 bg-amber-50/60 border-b border-amber-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <label class="inline-flex items-center gap-2 font-bold text-amber-950 cursor-pointer">
+                          <input type="checkbox" id="pr-msme-toggle" ${activeMsme.isMsme ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
+                          <span>MSME / Udyam Supplier (IT Act Sec 43B(h) 45-Day Rule)</span>
+                        </label>
+                        <div class="flex items-center gap-1.5">
+                          <input id="pr-udyam-inp" value="${escapeHtml(activeMsme.udyamNo)}" placeholder="Udyam No (e.g. UDYAM-KL-01-0012345)" class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-mono w-56" />
+                          <button type="button" id="pr-msme-save" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs">Save</button>
+                        </div>
+                      </div>
+                      ${getComplianceAlerts(biz).msme43bh45d && activeMsme.isMsme && activeMsme.overdueDays > 45 ? `
+                        <div class="px-4 py-3 bg-rose-600 text-white text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+                          <div>⚠️ Sec 43B(h) 45-Day Overdue Alert: MSME bill ${activeMsme.overdueBillNo ? `(${escapeHtml(activeMsme.overdueBillNo)}) ` : ''}is unpaid for <strong>${activeMsme.overdueDays} days</strong> (Balance: ${fmtINR(active.balance)}). Pay immediately to avoid Income Tax disallowance!</div>
+                        </div>
+                      ` : ''}
+                    ` : ''}
 
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-50/70 border-b border-slate-200 text-xs">
                       <div class="p-3 bg-white rounded-xl border"><div class="text-slate-500">Total Billed</div><div class="text-sm font-extrabold text-slate-900 mt-0.5">${fmtINR(active.totalBilled)}</div></div>
@@ -12145,6 +12554,28 @@ STRICT RULES:
           else { posForm.customerName = active.name; posForm.customerPhone = active.phone || ''; currentView = 'sales'; }
           renderRoot();
         });
+        const saveMsme = () => {
+          if (!isSup || !active) return;
+          if (!Array.isArray(biz.parties)) biz.parties = [];
+          const norm = active.name.trim().toLowerCase();
+          let rec = biz.parties.find(x => (x.name || '').trim().toLowerCase() === norm && (x.group || '').toLowerCase().includes('creditor'))
+            || biz.parties.find(x => (x.name || '').trim().toLowerCase() === norm);
+          if (!rec) {
+            rec = { id: 'pty_' + Date.now(), name: active.name, group: 'Sundry Creditors', phone: active.phone || '', gstin: active.gstin || '', address: active.address || '', openingBalance: 0 };
+            biz.parties.push(rec);
+          }
+          const chk = document.getElementById('pr-msme-toggle');
+          const inp = document.getElementById('pr-udyam-inp');
+          rec.isMsme = !!(chk && chk.checked);
+          rec.udyamNo = inp ? inp.value.trim().toUpperCase() : '';
+          savePlatform(biz.id);
+          showToast(rec.isMsme ? `MSME (Sec 43B(h)) enabled for ${active.name} ✓` : `MSME flag removed for ${active.name}`);
+          renderPartyReports(el, biz); if (window.lucide) lucide.createIcons();
+        };
+        const msmeSaveBtn = document.getElementById('pr-msme-save');
+        if (msmeSaveBtn) msmeSaveBtn.addEventListener('click', saveMsme);
+        const msmeChk = document.getElementById('pr-msme-toggle');
+        if (msmeChk) msmeChk.addEventListener('change', saveMsme);
       }
 
       // ================= DEDICATED INDIAN GST FILINGS (GSTR-1, HSN, 2A/2B RECON, 3B, GSTR-9/9C) =================
@@ -12997,6 +13428,13 @@ STRICT RULES:
           }
           logAuditEvent(biz, 'Create', 'Voucher', `${st.vType}: ${dr} -> ${cr} (${fmtINR(amt)})`);
           savePlatform(biz.id); showToast(`${st.vType} Voucher saved!`, 'success');
+          const caV = getComplianceAlerts(biz);
+          if (caV.sec40a3Cash10k && st.vType === 'Payment' && (cr || '').toLowerCase().includes('cash') && amt > 10000) {
+            setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash payment exceeds ₹10,000! Use Bank/UPI/Cheque to avoid Income Tax disallowance.', 'error'), 900);
+          }
+          if (caV.sec269stCash2L && st.vType === 'Receipt' && (dr || '').toLowerCase().includes('cash') && amt >= 200000) {
+            setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN!', 'error'), 900);
+          }
           renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
         });
         el.querySelectorAll('[data-del-vouch]').forEach(b => b.addEventListener('click', () => {
@@ -14632,8 +15070,12 @@ STRICT RULES:
             ? `B2C HSN Summary — GSTR-1 Table 12B (${b2clSales.length + b2csSales.length} B2C Invoices)`
             : `Combined Outward HSN Summary (${sales.length} Total Invoices)`);
 
-        const docFrom = sales.length ? sales[0].invoiceNo : '—';
-        const docTo = sales.length ? sales[sales.length - 1].invoiceNo : '—';
+        const b2cListT13 = sales.filter(x => !isValidGstinStr(x.customerGstin || x.customerPhone));
+        const b2bListT13 = sales.filter(x => isValidGstinStr(x.customerGstin || x.customerPhone));
+        const docFrom = b2cListT13.length ? b2cListT13[0].invoiceNo : (sales.length ? sales[0].invoiceNo : '—');
+        const docTo = b2cListT13.length ? b2cListT13[b2cListT13.length - 1].invoiceNo : (sales.length ? sales[sales.length - 1].invoiceNo : '—');
+        const b2bDocFrom = b2bListT13.length ? b2bListT13[0].invoiceNo : '';
+        const b2bDocTo = b2bListT13.length ? b2bListT13[b2bListT13.length - 1].invoiceNo : '';
 
         el.innerHTML = `
           <div class="space-y-5">
@@ -14688,7 +15130,7 @@ STRICT RULES:
                   <div class="p-3.5 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">B2CL (&gt;₹2.5L Inter)</div><div class="text-base font-extrabold mt-1">${b2clSales.length} · ${fmtINR(b2clSales.reduce((s,x)=>s+(Number(x.grandTotal)||0),0))}</div></div>
                   <div class="p-3.5 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">B2CS (Small Retail)</div><div class="text-base font-extrabold text-emerald-700 mt-1">${b2csSales.length} · ${fmtINR(b2csSales.reduce((s,x)=>s+(Number(x.grandTotal)||0),0))}</div></div>
                   <div class="p-3.5 bg-white rounded-2xl border"><div class="text-slate-500 font-bold">CDNR (Credit Notes)</div><div class="text-base font-extrabold text-rose-700 mt-1">${salesRets.length} · ${fmtINR(salesRets.reduce((s,x)=>s+(Number(x.totalAmount)||0),0))}</div></div>
-                  <div class="col-span-2 lg:col-span-1 p-3.5 bg-slate-900 text-white rounded-2xl"><div class="text-slate-300 font-bold">Table 13: Docs Issued</div><div class="text-xs font-mono mt-1">${escapeHtml(docFrom)} → ${escapeHtml(docTo)}</div><div class="text-[11px] text-emerald-400 font-bold">${sales.length} Invoices</div></div>
+                  <div class="col-span-2 lg:col-span-1 p-3.5 bg-slate-900 text-white rounded-2xl"><div class="text-slate-300 font-bold">Table 13: Docs Issued</div><div class="text-[11px] font-mono mt-1">B2C: ${escapeHtml(docFrom)} → ${escapeHtml(docTo)} (${b2cListT13.length})</div>${b2bListT13.length ? `<div class="text-[11px] font-mono text-amber-300">B2B: ${escapeHtml(b2bDocFrom)} → ${escapeHtml(b2bDocTo)} (${b2bListT13.length})</div>` : ''}<div class="text-[11px] text-emerald-400 font-bold">${sales.length} Total Invoices</div></div>
                 </div>
                 <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div>
@@ -15277,6 +15719,27 @@ STRICT RULES:
             qty: Number((h.qty || 0).toFixed(2)), rt: Number(h.rate || 0),
             txval: Number((h.taxable || 0).toFixed(2)), camt: Number((h.cgst || 0).toFixed(2)), samt: Number((h.sgst || 0).toFixed(2)), iamt: Number((h.igst || 0).toFixed(2)), csamt: 0
           }));
+          const docIssueDocs = [];
+          if (b2cListT13.length) {
+            docIssueDocs.push({
+              num: docIssueDocs.length + 1,
+              from: b2cListT13[0].invoiceNo || '1',
+              to: b2cListT13[b2cListT13.length - 1].invoiceNo || '1',
+              totnum: b2cListT13.length,
+              cancel: 0,
+              net_issue: b2cListT13.length
+            });
+          }
+          if (b2bListT13.length) {
+            docIssueDocs.push({
+              num: docIssueDocs.length + 1,
+              from: b2bListT13[0].invoiceNo || '1',
+              to: b2bListT13[b2bListT13.length - 1].invoiceNo || '1',
+              totnum: b2bListT13.length,
+              cancel: 0,
+              net_issue: b2bListT13.length
+            });
+          }
           const payload = {
             gstin: (biz.settings.gstin || '').trim().toUpperCase(),
             fp: gstnFp,
@@ -15284,10 +15747,11 @@ STRICT RULES:
             hash: 'hash',
             b2b: Object.values(b2bMap),
             b2cs: b2csArr,
-            hsn: { data: hsnData }
+            hsn: { data: hsnData },
+            doc_issue: { doc_det: docIssueDocs.length ? [{ doc_num: 1, docs: docIssueDocs }] : [] }
           };
           dlTextFile(`GSTR1_OfflineTool_${gstnFp}.json`, JSON.stringify(payload, null, 2), 'application/json');
-          showToast('Exported Official GST Offline Tool JSON (GST3.1.6)!');
+          showToast('Exported Official GST Offline Tool JSON (GST3.1.6 + Table 13)!');
         });
         const offB2bBtn = document.getElementById('gf-offline-b2b-csv');
         if (offB2bBtn) offB2bBtn.addEventListener('click', () => {
@@ -16572,7 +17036,8 @@ STRICT RULES:
                   <div><label class="block text-xs font-semibold mb-1">Store Name</label><input name="storeName" required value="${escapeHtml(s.storeName)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold mb-1">GSTIN</label><input name="gstin" value="${escapeHtml(s.gstin)}" class="w-full px-3 py-2 text-sm border rounded-lg uppercase" /></div>
                   <div><label class="block text-xs font-semibold mb-1">Phone</label><input name="phone" value="${escapeHtml(s.phone)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
-                  <div><label class="block text-xs font-semibold mb-1">Invoice Prefix</label><input name="invoicePrefix" value="${escapeHtml(s.invoicePrefix)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold mb-1">B2C Retail Invoice Prefix</label><input name="invoicePrefix" value="${escapeHtml(s.invoicePrefix)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
+                  <div><label class="block text-xs font-semibold mb-1 text-amber-800">B2B GST Invoice Prefix (Separate Series)</label><input name="b2bInvoicePrefix" value="${escapeHtml(s.b2bInvoicePrefix || 'B2B-26-')}" placeholder="B2B-26-" class="w-full px-3 py-2 text-sm border border-amber-300 rounded-lg font-mono" /></div>
                   <div class="sm:col-span-2"><label class="block text-xs font-semibold mb-1">Address</label><input name="address" value="${escapeHtml(s.address)}" class="w-full px-3 py-2 text-sm border rounded-lg" /></div>
                   <div>
                     <label class="block text-xs font-semibold mb-1">Default Barcode / QR Sticker Style</label>
@@ -16596,6 +17061,7 @@ STRICT RULES:
                       <option value="a4" ${(s.defaultReceiptPaper||'a4')==='a4'?'selected':''}>A4 GST Tax Invoice</option>
                       <option value="80mm" ${s.defaultReceiptPaper==='80mm'?'selected':''}>80mm Thermal Counter Receipt</option>
                       <option value="58mm" ${s.defaultReceiptPaper==='58mm'?'selected':''}>58mm Mini Thermal Receipt</option>
+                      <option value="dotmatrix" ${s.defaultReceiptPaper==='dotmatrix'?'selected':''}>Dot Matrix (80-Column)</option>
                     </select>
                   </div>
                   <div class="sm:col-span-2 pt-2 border-t border-slate-100">
@@ -16618,6 +17084,28 @@ STRICT RULES:
                       </div>
                     </div>
                   </div>
+                  <div class="sm:col-span-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div class="text-xs font-extrabold text-slate-900">🛡️ Tax &amp; Compliance Alerts (GST / Income Tax — Default ON)</div>
+                    <p class="text-[11px] text-slate-500">Turn OFF any warning you don't want to see during billing or voucher entry.</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+                      <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="alertEway50k" ${getComplianceAlerts(biz).ewayBill50k ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>🚚 E-Way Bill Alert (&gt; ₹50,000 Sales)</span>
+                      </label>
+                      <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="alertSec269st" ${getComplianceAlerts(biz).sec269stCash2L ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>⚠️ Cash Receipt ≥ ₹2,00,000 (Sec 269ST)</span>
+                      </label>
+                      <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="alertSec40a3" ${getComplianceAlerts(biz).sec40a3Cash10k ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>⚠️ Cash Payment &gt; ₹10,000 (Purchase/Expense)</span>
+                      </label>
+                      <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="alertMsme45d" ${getComplianceAlerts(biz).msme43bh45d ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>⚠️ MSME 45-Day Overdue Alert (Sec 43B(h))</span>
+                      </label>
+                    </div>
+                  </div>
                 </div>
                 <div class="flex justify-end"><button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Save</button></div>
               </form>
@@ -16633,7 +17121,7 @@ STRICT RULES:
         `;
         document.getElementById('settings-form').addEventListener('submit', e => {
           e.preventDefault(); const fd = new FormData(e.target);
-          s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.address = fd.get('address').trim(); s.defaultCodeType = fd.get('defaultCodeType') || 'barcode'; s.defaultLabelPaper = fd.get('defaultLabelPaper') || 'a4'; s.defaultReceiptPaper = fd.get('defaultReceiptPaper') || 'a4'; s.upiId = (fd.get('upiId') || '').trim(); s.loyaltyEnabled = fd.get('loyaltyEnabled') === 'on'; s.loyaltyEarnPer100 = Math.max(0, Number(fd.get('loyaltyEarnPer100')) || 1); s.loyaltyPointValue = Math.max(0, Number(fd.get('loyaltyPointValue')) || 1); prodState.codeType = s.defaultCodeType;
+          s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.b2bInvoicePrefix = (fd.get('b2bInvoicePrefix') || 'B2B-26-').trim(); saveCounterPrinterPrefs({ paper: fd.get('defaultReceiptPaper') || 'a4' }); s.address = fd.get('address').trim(); s.defaultCodeType = fd.get('defaultCodeType') || 'barcode'; s.defaultLabelPaper = fd.get('defaultLabelPaper') || 'a4'; s.defaultReceiptPaper = fd.get('defaultReceiptPaper') || 'a4'; s.upiId = (fd.get('upiId') || '').trim(); s.loyaltyEnabled = fd.get('loyaltyEnabled') === 'on'; s.loyaltyEarnPer100 = Math.max(0, Number(fd.get('loyaltyEarnPer100')) || 1); s.loyaltyPointValue = Math.max(0, Number(fd.get('loyaltyPointValue')) || 1); s.complianceAlerts = { ewayBill50k: fd.get('alertEway50k') === 'on', sec269stCash2L: fd.get('alertSec269st') === 'on', sec40a3Cash10k: fd.get('alertSec40a3') === 'on', msme43bh45d: fd.get('alertMsme45d') === 'on' }; prodState.codeType = s.defaultCodeType;
           savePlatform(biz.id); showToast('Settings saved'); renderRoot();
         });
         document.getElementById('backup-json-btn').addEventListener('click', () => {
@@ -16680,6 +17168,7 @@ STRICT RULES:
           if (data.settings && typeof data.settings === 'object') biz.settings = { ...(biz.settings || {}), ...data.settings };
           if (typeof data.activeFy === 'string' && data.activeFy.trim()) biz.activeFy = data.activeFy.trim();
           if (Number.isFinite(Number(data.nextInvoiceSeq)) && Number(data.nextInvoiceSeq) > 0) biz.nextInvoiceSeq = Number(data.nextInvoiceSeq);
+          if (Number.isFinite(Number(data.nextB2bInvoiceSeq)) && Number(data.nextB2bInvoiceSeq) > 0) biz.nextB2bInvoiceSeq = Number(data.nextB2bInvoiceSeq);
             savePlatform(biz.id); updateHeaderFyPill(biz); showToast('Backup restored (with settings & FY)!'); renderRoot();
           } catch (err) { showToast('Invalid JSON file', 'error'); }
         });
@@ -16795,7 +17284,7 @@ STRICT RULES:
           biz.fyOpeningStock[nextFy] = closingStockVal;
           const newPref = (document.getElementById('fy-new-prefix')?.value || suggestedPrefix).trim();
           if (newPref) biz.settings.invoicePrefix = newPref;
-          if (document.getElementById('fy-reset-seq')?.checked) biz.nextInvoiceSeq = 1;
+          if (document.getElementById('fy-reset-seq')?.checked) { biz.nextInvoiceSeq = 1; biz.nextB2bInvoiceSeq = 1; biz.settings.b2bInvoicePrefix = `B2B/${nextFy}/`.slice(0, 11); }
           if (document.getElementById('fy-lock-old')?.checked) biz.settings.booksLockedUpTo = `${startYr + 1}-03-31`;
           biz.activeFy = nextFy;
           if (typeof gstFilingState === 'object' && gstFilingState) gstFilingState.fy = nextFy;
