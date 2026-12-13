@@ -7086,6 +7086,10 @@ STRICT RULES:
           el.querySelectorAll('[data-del-sale]').forEach(btn => btn.addEventListener('click', () => {
             if (!hasPerm('editBills')) return;
             const s = biz.sales.find(x => x.id === btn.dataset.delSale); if (!s) return;
+            if (biz.settings && biz.settings.booksLockedUpTo && s.date && s.date <= biz.settings.booksLockedUpTo) {
+              showToast(`🔒 Books are locked up to ${biz.settings.booksLockedUpTo} (Closed FY). Unlock in FY Manager to delete.`, 'error');
+              return;
+            }
             openModal('Cancel / Delete Sales Bill?', `
               <p class="text-sm text-slate-600">Cancel and delete invoice <strong>${escapeHtml(s.invoiceNo)}</strong> (${fmtINR(s.grandTotal)})? Sold stock will be restored back to inventory.</p>
               <div class="mt-5 flex justify-end gap-2"><button id="cancel-del-s" class="px-4 py-2 rounded-lg border text-xs font-semibold">Keep Bill</button><button id="confirm-del-s" class="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">Yes, Cancel &amp; Delete</button></div>
@@ -8428,6 +8432,11 @@ STRICT RULES:
             if (gtEl) gtEl.textContent = fmtINR(grandTotal + diff);
           });
           document.getElementById('pur-save-btn').addEventListener('click', () => {
+            const purDt = purchaseForm.date || todayISO(0);
+            if (biz.settings && biz.settings.booksLockedUpTo && purDt <= biz.settings.booksLockedUpTo) {
+              showToast(`🔒 Books are locked up to ${biz.settings.booksLockedUpTo} (Closed FY). Change date or unlock in FY Manager.`, 'error');
+              return;
+            }
             if (!purchaseForm.supplierName.trim() || !purchaseForm.billNo.trim()) {
               showToast('Please enter Party / Supplier Name & Invoice No.', 'error'); return;
             }
@@ -8621,6 +8630,10 @@ STRICT RULES:
           el.querySelectorAll('[data-del-pur]').forEach(btn => btn.addEventListener('click', () => {
             if (!hasPerm('editBills')) return;
             const p = biz.purchases.find(x => x.id === btn.dataset.delPur); if (!p) return;
+            if (biz.settings && biz.settings.booksLockedUpTo && p.date && p.date <= biz.settings.booksLockedUpTo) {
+              showToast(`🔒 Books are locked up to ${biz.settings.booksLockedUpTo} (Closed FY). Unlock in FY Manager to delete.`, 'error');
+              return;
+            }
             openModal('Cancel / Delete Purchase Bill?', `
               <p class="text-sm text-slate-600">Are you sure you want to delete purchase bill <strong>${escapeHtml(p.billNo)}</strong> (${escapeHtml(p.supplierName)} · ${fmtINR(p.grandTotal)})? Stock added from this bill and its ledger entry will be reversed.</p>
               <div class="mt-5 flex justify-end gap-2"><button id="cancel-del-p" class="px-4 py-2 rounded-lg border text-xs font-semibold">Keep Bill</button><button id="confirm-del-p" class="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">Yes, Delete Purchase</button></div>
@@ -12876,6 +12889,10 @@ STRICT RULES:
             document.getElementById('mv-save-all').addEventListener('click', () => {
               const party = (document.getElementById('mv-party').value || '').trim();
               const dt = document.getElementById('mv-date').value || todayISO(0);
+              if (biz.settings && biz.settings.booksLockedUpTo && dt <= biz.settings.booksLockedUpTo) {
+                showToast(`🔒 Books are locked up to ${biz.settings.booksLockedUpTo} (Closed FY). Change date or unlock in FY Manager.`, 'error');
+                return;
+              }
               if (!party) { showToast('Enter or select a Party / Account', 'error'); return; }
               const valid = mvRows.filter(r => Number(r.amount) > 0);
               if (!valid.length) { showToast('Enter amount in at least one voucher row', 'error'); return; }
@@ -12921,6 +12938,11 @@ STRICT RULES:
         if (vForm) vForm.addEventListener('submit', e => {
           e.preventDefault();
           const fd = new FormData(e.target);
+          const vDt = fd.get('date') || todayISO(0);
+          if (biz.settings && biz.settings.booksLockedUpTo && vDt <= biz.settings.booksLockedUpTo) {
+            showToast(`🔒 Books are locked up to ${biz.settings.booksLockedUpTo} (Closed FY). Change date or unlock in FY Manager.`, 'error');
+            return;
+          }
           const dr = fd.get('debitAccount'), cr = fd.get('creditAccount'), amt = Number(fd.get('amount')) || 0;
           if (dr === cr) { showToast('Debit and Credit accounts cannot be the same!', 'error'); return; }
           biz.vouchers.push({ id: 'v_' + Date.now(), type: st.vType, date: fd.get('date') || todayISO(0), debitAccount: dr, creditAccount: cr, amount: amt, narration: (fd.get('narration') || '').trim(), createdBy: getActiveUser().name });
@@ -15751,7 +15773,10 @@ STRICT RULES:
           if (Array.isArray(data.consumableEntries)) biz.consumableEntries = data.consumableEntries;
           if (Array.isArray(data.reminders)) biz.reminders = data.reminders;
           if (Array.isArray(data.dailyClosings)) biz.dailyClosings = data.dailyClosings;
-            savePlatform(biz.id); showToast('Backup restored!'); renderRoot();
+          if (data.settings && typeof data.settings === 'object') biz.settings = { ...(biz.settings || {}), ...data.settings };
+          if (typeof data.activeFy === 'string' && data.activeFy.trim()) biz.activeFy = data.activeFy.trim();
+          if (Number.isFinite(Number(data.nextInvoiceSeq)) && Number(data.nextInvoiceSeq) > 0) biz.nextInvoiceSeq = Number(data.nextInvoiceSeq);
+            savePlatform(biz.id); updateHeaderFyPill(biz); showToast('Backup restored (with settings & FY)!'); renderRoot();
           } catch (err) { showToast('Invalid JSON file', 'error'); }
         });
       }
