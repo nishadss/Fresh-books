@@ -5352,12 +5352,24 @@ STRICT RULES:
 
       function getComplianceAlerts(biz) {
         const ca = (biz && biz.settings && biz.settings.complianceAlerts) || {};
+        const def40a3 = ca.sec40a3Cash10k !== false;
+        const def269 = ca.sec269stCash2L !== false;
         return {
-          sec40a3Cash10k: ca.sec40a3Cash10k !== false,
-          sec269stCash2L: ca.sec269stCash2L !== false,
           ewayBill50k: ca.ewayBill50k !== false,
+          salesSec269st2L: ca.salesSec269st2L !== undefined ? !!ca.salesSec269st2L : def269,
+          salesCash10k: !!ca.salesCash10k,
+          purCash10k: ca.purCash10k !== undefined ? !!ca.purCash10k : def40a3,
+          expCash10k: ca.expCash10k !== undefined ? !!ca.expCash10k : def40a3,
+          vouchPayCash10k: ca.vouchPayCash10k !== undefined ? !!ca.vouchPayCash10k : def40a3,
+          vouchRecCash2L: ca.vouchRecCash2L !== undefined ? !!ca.vouchRecCash2L : def269,
           msme43bh45d: ca.msme43bh45d !== false
         };
+      }
+      function setComplianceAlertFlag(biz, key, val) {
+        if (!biz.settings) biz.settings = {};
+        if (!biz.settings.complianceAlerts) biz.settings.complianceAlerts = {};
+        biz.settings.complianceAlerts[key] = !!val;
+        savePlatform(biz.id);
       }
 
       function getPartyCreditSettings(biz, partyName, groupType) {
@@ -7021,22 +7033,18 @@ STRICT RULES:
                 </label>
                 <label class="flex items-start gap-2.5 p-3 rounded-xl border border-blue-200 bg-blue-50/50 cursor-pointer"><input type="checkbox" name="blockPostDateSales" ${(biz.settings.dateGuards && biz.settings.dateGuards.blockPostDateSales) ? 'checked' : ''} class="mt-0.5" /><div><div class="font-bold text-xs text-blue-900">Block Post-Date Sales Bills</div><div class="text-[11px] text-blue-700">Prevent accidentally saving future-dated sales bills.</div></div></label>
                 <div class="p-3.5 rounded-xl border border-amber-200 bg-amber-50/60 space-y-2">
-                  <div class="text-xs font-extrabold text-amber-950">🛡️ GST &amp; Income Tax Alerts (Turn OFF if not needed)</div>
+                  <div class="text-xs font-extrabold text-amber-950">🛡️ Sales Alerts (GST / Income Tax)</div>
                   <label class="flex items-center justify-between gap-2 text-xs text-amber-900 cursor-pointer">
                     <span>🚚 E-Way Bill Alert (&gt; ₹50,000 Sales)</span>
                     <input type="checkbox" name="alertEway50k" ${ca.ewayBill50k ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
                   </label>
                   <label class="flex items-center justify-between gap-2 text-xs text-amber-900 cursor-pointer">
-                    <span>⚠️ Sec 269ST Cash Alert (≥ ₹2,00,000 Sales/Receipt)</span>
-                    <input type="checkbox" name="alertSec269st" ${ca.sec269stCash2L ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
+                    <span>⚠️ Sec 269ST Cash Alert (≥ ₹2,00,000 Cash Sale)</span>
+                    <input type="checkbox" name="alertSales269st" ${ca.salesSec269st2L ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
                   </label>
                   <label class="flex items-center justify-between gap-2 text-xs text-amber-900 cursor-pointer">
-                    <span>⚠️ Sec 40A(3) Cash Alert (&gt; ₹10,000 Purchase/Expense)</span>
-                    <input type="checkbox" name="alertSec40a3" ${ca.sec40a3Cash10k ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
-                  </label>
-                  <label class="flex items-center justify-between gap-2 text-xs text-amber-900 cursor-pointer">
-                    <span>⚠️ Sec 43B(h) MSME 45-Day Overdue Alert (Suppliers)</span>
-                    <input type="checkbox" name="alertMsme45d" ${ca.msme43bh45d ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
+                    <span>💵 Cash Bill Alert (&gt; ₹10,000 Cash Sale · Optional)</span>
+                    <input type="checkbox" name="alertSalesCash10k" ${ca.salesCash10k ? 'checked' : ''} class="w-4 h-4 rounded accent-amber-600" />
                   </label>
                 </div>
                 <div class="flex justify-end gap-2 pt-2 border-t">
@@ -7055,12 +7063,10 @@ STRICT RULES:
               };
               if (!biz.settings.dateGuards) biz.settings.dateGuards = {};
               biz.settings.dateGuards.blockPostDateSales = !!fd.get('blockPostDateSales');
-              biz.settings.complianceAlerts = {
-                ewayBill50k: !!fd.get('alertEway50k'),
-                sec269stCash2L: !!fd.get('alertSec269st'),
-                sec40a3Cash10k: !!fd.get('alertSec40a3'),
-                msme43bh45d: !!fd.get('alertMsme45d')
-              };
+              if (!biz.settings.complianceAlerts) biz.settings.complianceAlerts = {};
+              biz.settings.complianceAlerts.ewayBill50k = !!fd.get('alertEway50k');
+              biz.settings.complianceAlerts.salesSec269st2L = !!fd.get('alertSales269st');
+              biz.settings.complianceAlerts.salesCash10k = !!fd.get('alertSalesCash10k');
               savePlatform(biz.id); closeModal();
               showToast('Sales Billing Rules & Alerts updated!', 'success');
               renderSales(el, biz); if (window.lucide) lucide.createIcons();
@@ -7311,12 +7317,16 @@ STRICT RULES:
             const cashRecvdPos = saleRecord.paymentMode === 'Cash'
               ? (Number(saleRecord.grandTotal) || 0)
               : (saleRecord.paymentMode === 'Partial' ? (Number(saleRecord.splitCash) || 0) : 0);
-            const show269 = caPos.sec269stCash2L && cashRecvdPos >= 200000;
-            if (show269) {
-              setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN! Prefer Bank/UPI.', 'error'), 900);
+            let toastDelay = 900;
+            if (caPos.salesSec269st2L && cashRecvdPos >= 200000) {
+              setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN! Prefer Bank/UPI.', 'error'), toastDelay);
+              toastDelay += 1900;
+            } else if (caPos.salesCash10k && cashRecvdPos > 10000) {
+              setTimeout(() => showToast('💵 Cash Sale Alert: Cash bill exceeds ₹10,000! (Can be toggled OFF in Sales Rules)', 'info'), toastDelay);
+              toastDelay += 1900;
             }
             if (caPos.ewayBill50k && (Number(saleRecord.grandTotal) || 0) > 50000) {
-              setTimeout(() => showToast('🚚 CGST Rule 138: Invoice exceeds ₹50,000 — generate an E-Way Bill before moving goods!', 'info'), show269 ? 2800 : 900);
+              setTimeout(() => showToast('🚚 CGST Rule 138: Invoice exceeds ₹50,000 — generate an E-Way Bill before moving goods!', 'info'), toastDelay);
             }
             renderRoot();
             openInvoiceModal(saleRecord, biz);
@@ -8215,6 +8225,10 @@ STRICT RULES:
                   <option value="">Import Purchase Order (${(biz.purchaseOrders || []).length})</option>
                   ${(biz.purchaseOrders || []).map(po => `<option value="${po.id}">PO: ${escapeHtml(po.refNo)} — ${escapeHtml(po.partyName)} (${fmtINR(po.total)})</option>`).join('')}
                 </select>
+                <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50/70 text-amber-900 text-xs font-bold cursor-pointer" title="IT Act Sec 40A(3): Alert when Cash Purchase exceeds ₹10,000">
+                  <input id="pur-cash10k-toggle" type="checkbox" ${getComplianceAlerts(biz).purCash10k ? 'checked' : ''} class="w-3.5 h-3.5 accent-amber-600" />
+                  <span>🛡️ Cash &gt; ₹10k Alert</span>
+                </label>
                 <button id="open-ai-key-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold ${hasAiKey ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
                 <span>${hasAiKey ? 'AI OCR Connected (Gemini)' : 'Connect AI OCR (Optional)'}</span>
@@ -8430,6 +8444,11 @@ STRICT RULES:
 
         el.querySelectorAll('[data-pur-tab]').forEach(btn => btn.addEventListener('click', () => { purchaseForm.subTab = btn.dataset.purTab; renderRoot(); }));
 
+        const purCash10kEl = document.getElementById('pur-cash10k-toggle');
+        if (purCash10kEl) purCash10kEl.addEventListener('change', () => {
+          setComplianceAlertFlag(biz, 'purCash10k', purCash10kEl.checked);
+          showToast(purCash10kEl.checked ? 'Purchase Cash > ₹10,000 alert ON' : 'Purchase Cash > ₹10,000 alert OFF', 'info');
+        });
         document.getElementById('open-ai-key-btn').addEventListener('click', () => {
           openModal('AI Bill Reader (Optional Gemini API Key)', `
             <form id="ai-key-form" class="space-y-4">
@@ -8997,7 +9016,7 @@ STRICT RULES:
               clearPurchaseDraft();
               purchaseCart = []; purchaseForm.editingId = null; purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = ''; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
               showToast(isEdit ? `Purchase ${record.billNo} updated!` : `Purchase ${record.billNo} confirmed & stock updated with ESP!`);
-              if (getComplianceAlerts(biz).sec40a3Cash10k && (record.paymentStatus || '').toLowerCase().includes('cash') && (Number(record.grandTotal) || 0) > 10000) {
+              if (getComplianceAlerts(biz).purCash10k && (record.paymentStatus || '').toLowerCase().includes('cash') && (Number(record.grandTotal) || 0) > 10000) {
                 setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash purchase exceeds ₹10,000! Cash payments above ₹10,000/day may be disallowed under Income Tax.', 'error'), 900);
               }
               renderRoot();
@@ -10042,10 +10061,16 @@ STRICT RULES:
 
               <div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
                 <span class="text-slate-500 font-medium">${isPay ? 'Record Supplier / General Payment Voucher' : 'Record Customer / General Receipt Voucher'}</span>
-                <label class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer font-semibold text-slate-700">
-                  <input id="acc-postdate-toggle" type="checkbox" ${((biz.settings.dateGuards || {})[isPay ? 'blockPostDatePayment' : 'blockPostDateReceipt']) ? 'checked' : ''} />
-                  <span>Block Post-Date ${isPay ? 'Payments' : 'Receipts'}</span>
-                </label>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50/70 border border-amber-200 cursor-pointer font-bold text-amber-900">
+                    <input id="acc-cash-alert-toggle" type="checkbox" ${(isPay ? getComplianceAlerts(biz).vouchPayCash10k : getComplianceAlerts(biz).vouchRecCash2L) ? 'checked' : ''} class="accent-amber-600" />
+                    <span>🛡️ ${isPay ? 'Cash > ₹10k Alert (Sec 40A(3))' : 'Cash ≥ ₹2L Alert (Sec 269ST)'}</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer font-semibold text-slate-700">
+                    <input id="acc-postdate-toggle" type="checkbox" ${((biz.settings.dateGuards || {})[isPay ? 'blockPostDatePayment' : 'blockPostDateReceipt']) ? 'checked' : ''} />
+                    <span>Block Post-Date ${isPay ? 'Payments' : 'Receipts'}</span>
+                  </label>
+                </div>
               </div>
               <form id="ledger-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
                 <div class="sm:col-span-2 space-y-1.5">
@@ -10239,6 +10264,12 @@ STRICT RULES:
           });
         }
 
+        const accCashAlEl = document.getElementById('acc-cash-alert-toggle');
+        if (accCashAlEl) accCashAlEl.addEventListener('change', () => {
+          const k = isPay ? 'vouchPayCash10k' : 'vouchRecCash2L';
+          setComplianceAlertFlag(biz, k, accCashAlEl.checked);
+          showToast((isPay ? 'Cash Payment > ₹10k alert ' : 'Cash Receipt ≥ ₹2L alert ') + (accCashAlEl.checked ? 'ON' : 'OFF'), 'info');
+        });
         const pdToggle = document.getElementById('acc-postdate-toggle');
         if (pdToggle) pdToggle.addEventListener('change', () => {
           if (!biz.settings.dateGuards) biz.settings.dateGuards = {};
@@ -10301,6 +10332,14 @@ STRICT RULES:
             accountsFilter.prefillAmount = '';
             savePlatform(biz.id);
             showToast(`${entryType} saved${finalPartyName ? ' for ' + finalPartyName : ''}!`);
+            const accNameL = (fd.get('account') || '').toLowerCase();
+            const caAcc = getComplianceAlerts(biz);
+            if (entryType === 'Payment' && caAcc.vouchPayCash10k && accNameL.includes('cash') && enteredAmt > 10000) {
+              setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash payment exceeds ₹10,000! Use Bank/UPI/Cheque to avoid Income Tax disallowance.', 'error'), 900);
+            }
+            if (entryType === 'Receipt' && caAcc.vouchRecCash2L && accNameL.includes('cash') && enteredAmt >= 200000) {
+              setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN!', 'error'), 900);
+            }
             renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
           };
 
@@ -10675,10 +10714,14 @@ STRICT RULES:
                   <h2 class="text-sm sm:text-base font-bold text-slate-900">Record New Expense</h2>
                   <p class="text-xs text-slate-500">Choose Daily Expense, Petty Cash, or GST Bill Expense (with Input Tax Credit).</p>
                 </div>
-                <div class="flex flex-wrap gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
                   ${['Daily Expense', 'Petty Cash', 'GST Bill Expense'].map(t => `
                     <button type="button" data-exp-mode="${t}" class="px-3.5 py-2 rounded-xl text-xs font-semibold transition ${expenseFormState.expType === t ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${t}</button>
                   `).join('')}
+                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50/70 text-amber-900 text-xs font-bold cursor-pointer" title="IT Act Sec 40A(3): Alert when Cash Expense exceeds ₹10,000">
+                    <input id="exp-cash10k-toggle" type="checkbox" ${getComplianceAlerts(biz).expCash10k ? 'checked' : ''} class="w-3.5 h-3.5 accent-amber-600" />
+                    <span>🛡️ Cash &gt; ₹10k Alert</span>
+                  </label>
                 </div>
               </div>
 
@@ -10805,6 +10848,11 @@ STRICT RULES:
           if (window.lucide) lucide.createIcons();
         }));
 
+        const expCash10kEl = document.getElementById('exp-cash10k-toggle');
+        if (expCash10kEl) expCash10kEl.addEventListener('change', () => {
+          setComplianceAlertFlag(biz, 'expCash10k', expCash10kEl.checked);
+          showToast(expCash10kEl.checked ? 'Expense Cash > ₹10,000 alert ON' : 'Expense Cash > ₹10,000 alert OFF', 'info');
+        });
         document.getElementById('expense-entry-form').addEventListener('submit', e => {
           e.preventDefault();
           const fd = new FormData(e.target);
@@ -10844,7 +10892,7 @@ STRICT RULES:
           });
           savePlatform(biz.id);
           showToast(`${rec.expType} saved (${fmtINR(rec.netAmount)})!`);
-          if (getComplianceAlerts(biz).sec40a3Cash10k && ((rec.account || '').toLowerCase().includes('cash') || (rec.book || '').toLowerCase().includes('cash')) && (Number(rec.netAmount) || 0) > 10000) {
+          if (getComplianceAlerts(biz).expCash10k && ((rec.account || '').toLowerCase().includes('cash') || (rec.book || '').toLowerCase().includes('cash')) && (Number(rec.netAmount) || 0) > 10000) {
             setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash expense exceeds ₹10,000! Pay via Bank/UPI to avoid Income Tax disallowance.', 'error'), 900);
           }
           renderRoot();
@@ -12449,7 +12497,13 @@ STRICT RULES:
                 <button data-pr-tab="customer" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isSup ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Customers (${customers.length})</button>
                 <button data-pr-tab="supplier" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${isSup ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Suppliers (${suppliers.length})</button>
               </div>
-              <div class="flex flex-wrap gap-3 text-xs">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                ${isSup ? `
+                  <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-900 font-bold cursor-pointer" title="IT Act Sec 43B(h): Show red overdue alert for MSME suppliers unpaid > 45 days">
+                    <input id="pr-msme-alert-toggle" type="checkbox" ${getComplianceAlerts(biz).msme43bh45d ? 'checked' : ''} class="w-3.5 h-3.5 accent-amber-600" />
+                    <span>🛡️ MSME 45d Alert</span>
+                  </label>
+                ` : ''}
                 <div class="px-3.5 py-2 rounded-xl bg-white border border-slate-200">Total Billed: <strong class="text-slate-900">${fmtINR(totalBilled)}</strong></div>
                 <div class="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">${isSup ? 'Total Payable' : 'Total Receivable'}: <strong>${fmtINR(totalDue)}</strong></div>
               </div>
@@ -12576,6 +12630,12 @@ STRICT RULES:
         if (msmeSaveBtn) msmeSaveBtn.addEventListener('click', saveMsme);
         const msmeChk = document.getElementById('pr-msme-toggle');
         if (msmeChk) msmeChk.addEventListener('change', saveMsme);
+        const prMsmeAlertEl = document.getElementById('pr-msme-alert-toggle');
+        if (prMsmeAlertEl) prMsmeAlertEl.addEventListener('change', () => {
+          setComplianceAlertFlag(biz, 'msme43bh45d', prMsmeAlertEl.checked);
+          showToast(prMsmeAlertEl.checked ? 'MSME 45-Day Overdue alert ON' : 'MSME 45-Day Overdue alert OFF', 'info');
+          renderPartyReports(el, biz); if (window.lucide) lucide.createIcons();
+        });
       }
 
       // ================= DEDICATED INDIAN GST FILINGS (GSTR-1, HSN, 2A/2B RECON, 3B, GSTR-9/9C) =================
@@ -12943,6 +13003,12 @@ STRICT RULES:
                   <div class="flex flex-wrap gap-1.5">
                     ${['Contra','Payment','Receipt','Journal'].map(vt => `<button type="button" data-ap-vtype="${vt}" class="px-3 py-1.5 rounded-lg text-xs font-bold ${st.vType===vt ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}">${vt} ${vt==='Contra'?'(F4)':vt==='Payment'?'(F5)':vt==='Receipt'?'(F6)':'(F7)'}</button>`).join('')}<button type="button" id="ap-open-multi-voucher" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">⚡ Multi-Voucher</button>
                   </div>
+                  ${(st.vType === 'Payment' || st.vType === 'Receipt') ? `
+                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50/70 border border-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer">
+                      <input id="ap-vouch-alert-toggle" type="checkbox" ${(st.vType === 'Payment' ? getComplianceAlerts(biz).vouchPayCash10k : getComplianceAlerts(biz).vouchRecCash2L) ? 'checked' : ''} class="w-3.5 h-3.5 accent-amber-600" />
+                      <span>🛡️ ${st.vType === 'Payment' ? 'Cash Payment > ₹10,000 Alert (Sec 40A(3))' : 'Cash Receipt ≥ ₹2,00,000 Alert (Sec 269ST)'}</span>
+                    </label>
+                  ` : ''}
                   <form id="ap-voucher-form" class="space-y-3 text-xs sm:text-sm">
                     <div class="grid grid-cols-2 gap-2.5">
                       <div><label class="block text-xs font-semibold text-slate-600 mb-1">Date *</label><input name="date" type="date" required value="${todayISO(0)}" class="w-full px-3 py-2 border rounded-xl" /></div>
@@ -13410,6 +13476,12 @@ STRICT RULES:
           drawMv();
         });
 
+        const apVAlEl = document.getElementById('ap-vouch-alert-toggle');
+        if (apVAlEl) apVAlEl.addEventListener('change', () => {
+          const k = st.vType === 'Payment' ? 'vouchPayCash10k' : 'vouchRecCash2L';
+          setComplianceAlertFlag(biz, k, apVAlEl.checked);
+          showToast((st.vType === 'Payment' ? 'Payment Cash > ₹10k alert ' : 'Receipt Cash ≥ ₹2L alert ') + (apVAlEl.checked ? 'ON' : 'OFF'), 'info');
+        });
         const vForm = document.getElementById('ap-voucher-form');
         if (vForm) vForm.addEventListener('submit', e => {
           e.preventDefault();
@@ -13429,10 +13501,10 @@ STRICT RULES:
           logAuditEvent(biz, 'Create', 'Voucher', `${st.vType}: ${dr} -> ${cr} (${fmtINR(amt)})`);
           savePlatform(biz.id); showToast(`${st.vType} Voucher saved!`, 'success');
           const caV = getComplianceAlerts(biz);
-          if (caV.sec40a3Cash10k && st.vType === 'Payment' && (cr || '').toLowerCase().includes('cash') && amt > 10000) {
+          if (caV.vouchPayCash10k && st.vType === 'Payment' && (cr || '').toLowerCase().includes('cash') && amt > 10000) {
             setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash payment exceeds ₹10,000! Use Bank/UPI/Cheque to avoid Income Tax disallowance.', 'error'), 900);
           }
-          if (caV.sec269stCash2L && st.vType === 'Receipt' && (dr || '').toLowerCase().includes('cash') && amt >= 200000) {
+          if (caV.vouchRecCash2L && st.vType === 'Receipt' && (dr || '').toLowerCase().includes('cash') && amt >= 200000) {
             setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN!', 'error'), 900);
           }
           renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
@@ -17085,24 +17157,40 @@ STRICT RULES:
                     </div>
                   </div>
                   <div class="sm:col-span-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                    <div class="text-xs font-extrabold text-slate-900">🛡️ Tax &amp; Compliance Alerts (GST / Income Tax — Default ON)</div>
-                    <p class="text-[11px] text-slate-500">Turn OFF any warning you don't want to see during billing or voucher entry.</p>
+                    <div class="text-xs font-extrabold text-slate-900">🛡️ Tax &amp; Compliance Alerts (Also toggleable inside each module)</div>
+                    <p class="text-[11px] text-slate-500">Mandatory alerts stay ON by default; turn any alert ON/OFF per module.</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
                       <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
                         <input type="checkbox" name="alertEway50k" ${getComplianceAlerts(biz).ewayBill50k ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
-                        <span>🚚 E-Way Bill Alert (&gt; ₹50,000 Sales)</span>
+                        <span>🚚 Sales: E-Way Bill (&gt; ₹50,000)</span>
                       </label>
                       <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
-                        <input type="checkbox" name="alertSec269st" ${getComplianceAlerts(biz).sec269stCash2L ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
-                        <span>⚠️ Cash Receipt ≥ ₹2,00,000 (Sec 269ST)</span>
+                        <input type="checkbox" name="alertSales269st" ${getComplianceAlerts(biz).salesSec269st2L ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>⚠️ Sales: Cash ≥ ₹2,00,000 (Sec 269ST)</span>
                       </label>
                       <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
-                        <input type="checkbox" name="alertSec40a3" ${getComplianceAlerts(biz).sec40a3Cash10k ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
-                        <span>⚠️ Cash Payment &gt; ₹10,000 (Purchase/Expense)</span>
+                        <input type="checkbox" name="alertSalesCash10k" ${getComplianceAlerts(biz).salesCash10k ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>💵 Sales: Cash Bill &gt; ₹10,000 (Optional)</span>
+                      </label>
+                      <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="alertPurCash10k" ${getComplianceAlerts(biz).purCash10k ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>⚠️ Purchase: Cash &gt; ₹10,000 (Sec 40A(3))</span>
+                      </label>
+                      <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="alertExpCash10k" ${getComplianceAlerts(biz).expCash10k ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>⚠️ Expense: Cash &gt; ₹10,000 (Sec 40A(3))</span>
+                      </label>
+                      <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="alertVouchPay10k" ${getComplianceAlerts(biz).vouchPayCash10k ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>⚠️ Payment Voucher: Cash &gt; ₹10,000</span>
+                      </label>
+                      <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                        <input type="checkbox" name="alertVouchRec2L" ${getComplianceAlerts(biz).vouchRecCash2L ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                        <span>⚠️ Receipt Voucher: Cash ≥ ₹2,00,000</span>
                       </label>
                       <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer">
                         <input type="checkbox" name="alertMsme45d" ${getComplianceAlerts(biz).msme43bh45d ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
-                        <span>⚠️ MSME 45-Day Overdue Alert (Sec 43B(h))</span>
+                        <span>⚠️ Suppliers: MSME 45-Day Overdue</span>
                       </label>
                     </div>
                   </div>
@@ -17121,7 +17209,7 @@ STRICT RULES:
         `;
         document.getElementById('settings-form').addEventListener('submit', e => {
           e.preventDefault(); const fd = new FormData(e.target);
-          s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.b2bInvoicePrefix = (fd.get('b2bInvoicePrefix') || 'B2B-26-').trim(); saveCounterPrinterPrefs({ paper: fd.get('defaultReceiptPaper') || 'a4' }); s.address = fd.get('address').trim(); s.defaultCodeType = fd.get('defaultCodeType') || 'barcode'; s.defaultLabelPaper = fd.get('defaultLabelPaper') || 'a4'; s.defaultReceiptPaper = fd.get('defaultReceiptPaper') || 'a4'; s.upiId = (fd.get('upiId') || '').trim(); s.loyaltyEnabled = fd.get('loyaltyEnabled') === 'on'; s.loyaltyEarnPer100 = Math.max(0, Number(fd.get('loyaltyEarnPer100')) || 1); s.loyaltyPointValue = Math.max(0, Number(fd.get('loyaltyPointValue')) || 1); s.complianceAlerts = { ewayBill50k: fd.get('alertEway50k') === 'on', sec269stCash2L: fd.get('alertSec269st') === 'on', sec40a3Cash10k: fd.get('alertSec40a3') === 'on', msme43bh45d: fd.get('alertMsme45d') === 'on' }; prodState.codeType = s.defaultCodeType;
+          s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.b2bInvoicePrefix = (fd.get('b2bInvoicePrefix') || 'B2B-26-').trim(); saveCounterPrinterPrefs({ paper: fd.get('defaultReceiptPaper') || 'a4' }); s.address = fd.get('address').trim(); s.defaultCodeType = fd.get('defaultCodeType') || 'barcode'; s.defaultLabelPaper = fd.get('defaultLabelPaper') || 'a4'; s.defaultReceiptPaper = fd.get('defaultReceiptPaper') || 'a4'; s.upiId = (fd.get('upiId') || '').trim(); s.loyaltyEnabled = fd.get('loyaltyEnabled') === 'on'; s.loyaltyEarnPer100 = Math.max(0, Number(fd.get('loyaltyEarnPer100')) || 1); s.loyaltyPointValue = Math.max(0, Number(fd.get('loyaltyPointValue')) || 1); s.complianceAlerts = { ewayBill50k: fd.get('alertEway50k') === 'on', salesSec269st2L: fd.get('alertSales269st') === 'on', salesCash10k: fd.get('alertSalesCash10k') === 'on', purCash10k: fd.get('alertPurCash10k') === 'on', expCash10k: fd.get('alertExpCash10k') === 'on', vouchPayCash10k: fd.get('alertVouchPay10k') === 'on', vouchRecCash2L: fd.get('alertVouchRec2L') === 'on', msme43bh45d: fd.get('alertMsme45d') === 'on' }; prodState.codeType = s.defaultCodeType;
           savePlatform(biz.id); showToast('Settings saved'); renderRoot();
         });
         document.getElementById('backup-json-btn').addEventListener('click', () => {
