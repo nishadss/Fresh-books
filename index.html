@@ -194,6 +194,7 @@
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    input[type="date"], input[type="time"] { max-width: 100%; min-width: 0; box-sizing: border-box; -webkit-appearance: none; }
   </style>
 </head>
 <body class="antialiased selection:bg-emerald-100 selection:text-emerald-900">
@@ -348,9 +349,9 @@
           <button id="quick-staff-punch-btn" type="button" class="hidden items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl shadow-sm transition shrink-0 whitespace-nowrap" title="Quick Staff Punch In / Out">
             <span id="quick-staff-punch-label">▶ Punch In</span>
           </button>
-          <button id="quick-new-sale-btn" class="hidden items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl shadow-sm transition shrink-0 whitespace-nowrap">
-            <i data-lucide="plus" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
-            <span>New Bill</span>
+          <button id="quick-new-sale-btn" class="hidden items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold p-2 sm:px-3.5 sm:py-2 rounded-xl shadow-sm transition shrink-0 whitespace-nowrap" title="New Sales Bill">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">New Bill</span>
           </button>
         </div>
       </header>
