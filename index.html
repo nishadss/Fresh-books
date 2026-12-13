@@ -192,6 +192,8 @@
       }
       .no-print { display: none !important; }
     }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
 <body class="antialiased selection:bg-emerald-100 selection:text-emerald-900">
@@ -292,16 +294,16 @@
     <!-- Main Column -->
     <div class="flex-1 flex flex-col min-w-0">
       <!-- Top Bar -->
-      <header class="sticky top-0 z-20 h-14 sm:h-16 bg-white/95 backdrop-blur border-b border-slate-200 px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-1.5 sm:gap-3 w-full max-w-full overflow-hidden">
-        <div class="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
-          <button id="open-sidebar-btn" class="lg:hidden p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0" aria-label="Open menu">
+      <header class="sticky top-0 z-20 h-14 sm:h-16 bg-white/95 backdrop-blur border-b border-slate-200 px-2 sm:px-4 lg:px-6 flex items-center justify-between gap-1.5 sm:gap-3 w-full max-w-full overflow-hidden">
+        <div class="flex items-center gap-1 sm:gap-3 shrink-0 sm:min-w-0 sm:flex-1">
+          <button id="open-sidebar-btn" class="lg:hidden p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 shrink-0" aria-label="Open menu">
             <i data-lucide="menu" class="w-5 h-5"></i>
           </button>
-          <button id="back-home-btn" class="hidden items-center gap-1 text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-2 py-1.5 rounded-lg transition shrink-0" title="Go Back (Alt+← / Esc)">
+          <button id="back-home-btn" class="hidden items-center gap-1 text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-1.5 sm:px-2 py-1.5 rounded-lg transition shrink-0" title="Go Back (Alt+← / Esc)">
             <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
-            <span>Back</span>
+            <span class="hidden sm:inline">Back</span>
           </button>
-          <button id="forward-nav-btn" class="hidden items-center gap-1 text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-2 py-1.5 rounded-lg transition shrink-0" title="Go Forward (Alt+→)">
+          <button id="forward-nav-btn" class="hidden items-center gap-1 text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-1.5 sm:px-2 py-1.5 rounded-lg transition shrink-0" title="Go Forward (Alt+→)">
             <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
           </button>
           <div class="min-w-0 hidden sm:block">
@@ -309,12 +311,12 @@
             <p id="page-subtitle" class="text-xs text-slate-500 hidden md:block truncate"></p>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-2">
-          <button id="header-demo-pill" type="button" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] sm:text-xs font-extrabold shadow-sm shrink-0 whitespace-nowrap" title="5-Minute Live Demo — Click to Request Full Access">
-            <span>⏳ Demo: <span id="header-demo-timer">05:00</span></span>
+        <div class="flex items-center justify-end gap-1 sm:gap-2 flex-1 sm:flex-none min-w-0 overflow-x-auto no-scrollbar py-1">
+          <button id="header-demo-pill" type="button" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10px] sm:text-xs font-extrabold shadow-sm shrink-0 whitespace-nowrap" title="5-Minute Live Demo — Click to Request Full Access">
+            <span>⏳ <span id="header-demo-timer">05:00</span></span>
             <span class="hidden sm:inline underline">Upgrade</span>
           </button>
-          <button id="pwa-install-btn" type="button" class="hidden inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[11px] sm:text-xs font-bold text-emerald-800 shrink-0" title="Install Android App">
+          <button id="pwa-install-btn" type="button" class="hidden inline-flex items-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[11px] sm:text-xs font-bold text-emerald-800 shrink-0" title="Install Android App">
             <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
             <span class="hidden sm:inline">Install App</span>
           </button>
@@ -323,8 +325,8 @@
             <span>Quick Jump</span>
             <kbd class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-slate-300 text-slate-500">Ctrl+K</kbd>
           </button>
-          <button id="header-fy-btn" type="button" class="hidden inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[11px] sm:text-xs font-extrabold text-blue-900 shrink-0 whitespace-nowrap" title="Switch Financial Year or Close March 31 Books">📅 <span id="header-fy-label">FY 2026-27</span> ▾</button>
-          <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Switch App Language (English / Malayalam)">EN | മല</button>
+          <button id="header-fy-btn" type="button" class="hidden inline-flex items-center gap-1 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[10px] sm:text-xs font-extrabold text-blue-900 shrink-0 whitespace-nowrap" title="Switch Financial Year or Close March 31 Books"><span class="hidden sm:inline">📅 </span><span id="header-fy-label">26-27</span>▾</button>
+          <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-0.5 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[10px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Switch App Language (English / Malayalam)">EN|മല</button>
           <button id="header-reminders-btn" type="button" class="relative inline-flex items-center justify-center p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-amber-50 border border-slate-200 text-slate-700 shrink-0" title="Notes &amp; Reminders"><i data-lucide="bell" class="w-4 h-4"></i><span id="header-rem-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center">0</span></button>
           <button id="theme-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Theme: Light / Dark / System &amp; Colors">🎨 <span class="hidden sm:inline">Theme</span></button>
           <!-- Cloud Sync Pill (safely spaced away from Back button) -->
@@ -4875,7 +4877,7 @@ STRICT RULES:
 
         const langBtn = document.getElementById('lang-toggle-btn');
         if (langBtn) {
-          langBtn.textContent = appLang === 'ml' ? 'മലയാളം | EN' : 'EN | മലയാളം';
+          langBtn.innerHTML = appLang === 'ml' ? '<span class="sm:hidden">മല|EN</span><span class="hidden sm:inline">മലയാളം | EN</span>' : '<span class="sm:hidden">EN|മല</span><span class="hidden sm:inline">EN | മലയാളം</span>';
           langBtn.onclick = () => {
             appLang = appLang === 'ml' ? 'en' : 'ml';
             localStorage.setItem('fb_erp_lang', appLang);
@@ -15770,7 +15772,8 @@ STRICT RULES:
         if (!btn || !lbl || !biz) return;
         const activeFy = biz.activeFy || detectCurrentIndianFy();
         const isLocked = !!(biz.settings && biz.settings.booksLockedUpTo);
-        lbl.textContent = (activeFy === 'ALL' ? 'All Years' : `FY ${activeFy}`) + (isLocked ? ' 🔒' : '');
+        const shortFy = activeFy === 'ALL' ? 'All FY' : activeFy.replace(/^20/, '');
+        lbl.innerHTML = `<span class="sm:hidden">${shortFy}</span><span class="hidden sm:inline">${activeFy === 'ALL' ? 'All Years' : 'FY ' + activeFy}</span>${isLocked ? ' 🔒' : ''}`;
         btn.classList.remove('hidden');
       }
       function openFinancialYearModal() {
