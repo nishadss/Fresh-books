@@ -1,4 +1,5 @@
-import glob
+import glob, os, re, time
+from datetime import datetime
 
 # 1. Patch AndroidManifest.xml: add CAMERA permission + ACTION_SEND intent-filters for PDF & Images
 mf_path = 'android/app/src/main/AndroidManifest.xml'
@@ -151,5 +152,37 @@ public class MainActivity extends BridgeActivity {
 
 with open(ma_path, 'w', encoding='utf-8') as f:
     f.write(pkg_line + '\n' + java_body)
+
+# 3. Patch android/app/build.gradle: auto-increment versionCode + permanent signing keystore (zero-uninstall updates!)
+gradle_path = 'android/app/build.gradle'
+if os.path.exists(gradle_path):
+    with open(gradle_path, 'r', encoding='utf-8') as f:
+        gr = f.read()
+    v_code = int(time.time() // 60)
+    v_name = datetime.utcnow().strftime('%Y.%m.%d')
+    gr = re.sub(r'versionCode\s+\d+', f'versionCode {v_code}', gr, count=1)
+    gr = re.sub(r'versionName\s+"[^"]*"', f'versionName "{v_name}"', gr, count=1)
+
+    ks_candidates = [
+        os.path.abspath('../freshbooks-signing.keystore'),
+        os.path.abspath('freshbooks-signing.keystore')
+    ]
+    ks_found = next((p for p in ks_candidates if os.path.exists(p)), None)
+    if ks_found and 'signingConfigs' not in gr:
+        ks_esc = ks_found.replace('\\', '/')
+        signing_block = f"""    signingConfigs {{
+        debug {{
+            storeFile file("{ks_esc}")
+            storePassword "freshbooks2026"
+            keyAlias "freshbooks"
+            keyPassword "freshbooks2026"
+        }}
+    }}
+    buildTypes {{"""
+        gr = gr.replace('    buildTypes {', signing_block, 1)
+        print('Configured permanent signing keystore:', ks_esc)
+    with open(gradle_path, 'w', encoding='utf-8') as f:
+        f.write(gr)
+    print(f'Patched build.gradle (versionCode={v_code}, versionName={v_name})')
 
 print('Patched AndroidManifest.xml and', ma_path)

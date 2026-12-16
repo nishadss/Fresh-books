@@ -17481,6 +17481,21 @@ STRICT RULES:
                 <div class="flex justify-end"><button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Save</button></div>
               </form>
             </div>
+            <div class="bg-white rounded-2xl border border-emerald-200 p-5 space-y-3 shadow-sm">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 class="text-sm font-extrabold text-slate-900">🔄 App Updates &amp; Downloads</h3>
+                  <p class="text-xs text-slate-500">Refresh to load the latest web features immediately, or download the latest Android APK / Windows EXE update right on top without uninstalling.</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">v2026.12.16</span>
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button type="button" id="app-check-web-update-btn" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">🔄 Check &amp; Apply Web Update</button>
+                <a href="https://github.com/nishadss/Fresh-books/releases/latest/download/FreshBooks-ERP-Android.apk" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">📱 Update Android APK</a>
+                <a href="https://github.com/nishadss/Fresh-books/releases/latest/download/FreshBooks-ERP-Windows.exe" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">💻 Update Windows EXE</a>
+                <a href="https://fresh-books.5c55zp9dwh.workers.dev/download.html" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold">🌐 Download Hub</a>
+              </div>
+            </div>
             <div class="bg-white rounded-2xl border p-5 flex flex-wrap items-center justify-between gap-3">
               <div><h3 class="text-sm font-bold">Backup &amp; Restore (JSON)</h3><p class="text-xs text-slate-500">Download a local copy of your business data.</p></div>
               <div class="flex gap-2">
@@ -17494,6 +17509,22 @@ STRICT RULES:
           e.preventDefault(); const fd = new FormData(e.target);
           s.storeName = fd.get('storeName').trim(); s.gstin = fd.get('gstin').trim().toUpperCase(); s.phone = fd.get('phone').trim(); s.invoicePrefix = fd.get('invoicePrefix').trim(); s.b2bInvoicePrefix = (fd.get('b2bInvoicePrefix') || 'B2B-26-').trim(); saveCounterPrinterPrefs({ paper: fd.get('defaultReceiptPaper') || 'a4' }); s.address = fd.get('address').trim(); s.defaultCodeType = fd.get('defaultCodeType') || 'barcode'; s.defaultLabelPaper = fd.get('defaultLabelPaper') || 'a4'; s.defaultReceiptPaper = fd.get('defaultReceiptPaper') || 'a4'; s.upiId = (fd.get('upiId') || '').trim(); s.loyaltyEnabled = fd.get('loyaltyEnabled') === 'on'; s.loyaltyEarnPer100 = Math.max(0, Number(fd.get('loyaltyEarnPer100')) || 1); s.loyaltyPointValue = Math.max(0, Number(fd.get('loyaltyPointValue')) || 1); s.complianceAlerts = { ewayBill50k: fd.get('alertEway50k') === 'on', salesSec269st2L: fd.get('alertSales269st') === 'on', salesCash10k: fd.get('alertSalesCash10k') === 'on', purCash10k: fd.get('alertPurCash10k') === 'on', expCash10k: fd.get('alertExpCash10k') === 'on', vouchPayCash10k: fd.get('alertVouchPay10k') === 'on', vouchRecCash2L: fd.get('alertVouchRec2L') === 'on', msme43bh45d: fd.get('alertMsme45d') === 'on' }; prodState.codeType = s.defaultCodeType;
           savePlatform(biz.id); showToast('Settings saved'); renderRoot();
+        });
+        const webUpdBtn = document.getElementById('app-check-web-update-btn');
+        if (webUpdBtn) webUpdBtn.addEventListener('click', async () => {
+          showToast('Checking for latest update & refreshing...', 'info');
+          try {
+            if ('caches' in window) {
+              const keys = await caches.keys();
+              await Promise.all(keys.filter(k => k !== 'freshbooks-shared-bills').map(k => caches.delete(k)));
+            }
+            if ('serviceWorker' in navigator) {
+              const regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map(r => r.update().catch(() => {})));
+            }
+          } catch (e) {}
+          const sep = window.location.search ? '&' : '?';
+          window.location.href = window.location.pathname + window.location.search.replace(/([?&])v=\d+/g, '') + sep + 'v=' + Date.now() + window.location.hash;
         });
         document.getElementById('backup-json-btn').addEventListener('click', () => {
           const blob = new Blob([JSON.stringify(biz, null, 2)], { type: 'application/json' });
