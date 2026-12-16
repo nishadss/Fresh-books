@@ -1384,6 +1384,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
 
       function pushPlatformToCloud(specificBizId = null) {
         if (!isCloudEnabled()) return Promise.resolve();
+        if (specificBizId === 'biz_demo_sandbox') return Promise.resolve();
         cloudSyncQueue = cloudSyncQueue.then(async () => {
           if (!isCloudEnabled()) return;
           cloudStatus = 'syncing';
@@ -1391,11 +1392,17 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           try {
             if (specificBizId) {
               const biz = platform.businesses.find(b => b.id === specificBizId);
-              if (biz) await pushSingleBizMerged(biz);
+              if (biz && biz.id !== 'biz_demo_sandbox') await pushSingleBizMerged(biz);
             } else {
-              await supabaseUpsertRow('platform_meta', { superAdmin: platform.superAdmin });
-              for (const biz of platform.businesses) {
-                await pushSingleBizMerged(biz);
+              await supabaseUpsertRow('platform_meta', {
+                superAdmin: platform.superAdmin,
+                accessRequests: Array.isArray(platform.accessRequests) ? platform.accessRequests : []
+              });
+              if (!isDemoModeActive) {
+                for (const biz of platform.businesses) {
+                  if (!biz || biz.id === 'biz_demo_sandbox') continue;
+                  await pushSingleBizMerged(biz);
+                }
               }
             }
             cloudStatus = 'synced';
@@ -1415,9 +1422,20 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
           const rows = await supabaseFetchAllRows();
           if (Array.isArray(rows) && rows.length > 0) {
             const metaRow = rows.find(r => r.id === 'platform_meta');
-            const bizRows = rows.filter(r => r.id.startsWith('biz_') && r.data && r.data.id);
-            if (metaRow && metaRow.data && metaRow.data.superAdmin) {
-              platform.superAdmin = metaRow.data.superAdmin;
+            const bizRows = rows.filter(r => r.id.startsWith('biz_') && r.id !== 'biz_demo_sandbox' && r.data && r.data.id && r.data.id !== 'biz_demo_sandbox');
+            if (metaRow && metaRow.data) {
+              if (metaRow.data.superAdmin) platform.superAdmin = metaRow.data.superAdmin;
+              if (Array.isArray(metaRow.data.accessRequests)) {
+                const reqMap = new Map();
+                const rank = (st) => st === 'dismissed' ? 3 : (st === 'approved' ? 2 : 1);
+                (Array.isArray(platform.accessRequests) ? platform.accessRequests : []).forEach(r => { if (r && r.id) reqMap.set(r.id, r); });
+                metaRow.data.accessRequests.forEach(r => {
+                  if (!r || !r.id) return;
+                  const ex = reqMap.get(r.id);
+                  if (!ex || rank(r.status) >= rank(ex.status)) reqMap.set(r.id, r);
+                });
+                platform.accessRequests = Array.from(reqMap.values());
+              }
             }
             if (bizRows.length > 0) {
               const getOwnerUser = (b) => {
@@ -17855,6 +17873,12 @@ STRICT RULES:
           document.querySelectorAll('[data-pick-plan]').forEach(x => x.classList.remove('ring-2', 'ring-emerald-600'));
           b.classList.add('ring-2', 'ring-emerald-600');
         }));
+        if (isExpired) {
+          const xBtn = document.getElementById('modal-close-btn');
+          if (xBtn) xBtn.classList.add('hidden');
+          const backdrop = document.getElementById('app-modal');
+          if (backdrop) backdrop.onclick = (ev) => { if (ev.target === backdrop) ev.stopPropagation(); };
+        }
         document.getElementById('cancel-req-acc')?.addEventListener('click', closeModal);
         document.getElementById('req-back-login')?.addEventListener('click', () => { closeModal(); exitDemoToLogin(); });
         document.getElementById('req-access-form').addEventListener('submit', e => {
@@ -17909,7 +17933,7 @@ STRICT RULES:
         }
         // Build clean sandbox demo store
         platform.businesses = platform.businesses.filter(b => b.id !== 'biz_demo_sandbox');
-        const demoBiz = createEmptyBusiness('FreshBooks Demo Mart', 'Demo Guest', 'demo', 'demo');
+        const demoBiz = createEmptyBusiness({ storeName: 'FreshBooks Demo Mart', ownerName: 'Demo Guest', ownerUsername: 'demo', ownerPassword: 'demo' });
         demoBiz.id = 'biz_demo_sandbox';
         demoBiz.settings.gstin = '32AABCD1234E1Z5';
         demoBiz.settings.address = 'MG Road, Kochi, Kerala';
@@ -17943,6 +17967,7 @@ STRICT RULES:
           if (tEl) tEl.textContent = `${m}:${s}`;
           if (rem <= 0) {
             clearInterval(demoTimerInterval);
+            exitDemoToLogin();
             openRequestAccessModal(true);
           }
         };
@@ -17954,6 +17979,31 @@ STRICT RULES:
       document.getElementById('start-5min-demo-btn')?.addEventListener('click', startFiveMinuteDemo);
       document.getElementById('open-request-access-btn')?.addEventListener('click', () => openRequestAccessModal(false));
       document.getElementById('header-demo-pill')?.addEventListener('click', () => openRequestAccessModal(false));
+      // Enforce 5-minute demo expiry even across page reloads
+      if (platform.session && platform.session.businessId === 'biz_demo_sandbox') {
+        const st = Number(localStorage.getItem('fb_demo_started_at') || 0);
+        const elap = st ? Math.floor((Date.now() - st) / 1000) : DEMO_DURATION_SEC;
+        if (elap >= DEMO_DURATION_SEC) {
+          exitDemoToLogin();
+          setTimeout(() => openRequestAccessModal(true), 150);
+        } else {
+          isDemoModeActive = true;
+          const pill = document.getElementById('header-demo-pill');
+          const tEl = document.getElementById('header-demo-timer');
+          if (pill) pill.classList.remove('hidden');
+          if (demoTimerInterval) clearInterval(demoTimerInterval);
+          demoTimerInterval = setInterval(() => {
+            if (!isDemoModeActive) { clearInterval(demoTimerInterval); return; }
+            const rem = Math.max(0, DEMO_DURATION_SEC - Math.floor((Date.now() - st) / 1000));
+            if (tEl) tEl.textContent = `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`;
+            if (rem <= 0) {
+              clearInterval(demoTimerInterval);
+              exitDemoToLogin();
+              openRequestAccessModal(true);
+            }
+          }, 1000);
+        }
+      }
       if (new URLSearchParams(window.location.search).get('demo') === '1' && !platform.session) {
         setTimeout(startFiveMinuteDemo, 300);
       }
