@@ -2800,8 +2800,51 @@ STRICT RULES:
       }
 
       function openLiveCameraScannerModal(el, biz, existingPages = []) {
+        const openNativeCameraFallback = (reasonMsg) => {
+          openModal('Camera Bill Scanner', `
+            <div class="space-y-4 text-xs sm:text-sm">
+              <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1.5">
+                <div class="font-extrabold text-sm">📷 Use Phone's Built-in Camera</div>
+                <p class="text-xs text-amber-900">${escapeHtml(reasonMsg || 'Live browser camera permission was blocked on this device. Tap below to capture directly with your phone camera (works on all Android phones!).')}</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer shadow-sm text-center">
+                  <span>📷 Open Phone Camera</span>
+                  <input id="native-cam-capture-inp" type="file" accept="image/*" capture="environment" class="hidden" />
+                </label>
+                <label class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer shadow-sm text-center">
+                  <span>🖼️ Pick Photo / PDF</span>
+                  <input id="native-gal-capture-inp" type="file" accept="image/*,.pdf,application/pdf" class="hidden" />
+                </label>
+              </div>
+              <div class="flex justify-end pt-1">
+                <button type="button" id="native-cam-cancel" class="px-4 py-2 rounded-lg border text-xs font-semibold text-slate-600">Cancel</button>
+              </div>
+            </div>
+          `, 'max-w-md');
+          const cBtn = document.getElementById('native-cam-cancel');
+          if (cBtn) cBtn.addEventListener('click', closeModal);
+          const handleFile = (f) => {
+            if (!f) return;
+            closeModal();
+            if (f.type === 'application/pdf' || String(f.name || '').toLowerCase().endsWith('.pdf')) {
+              processPurchaseBillFile(f, el, biz);
+            } else {
+              const r = new FileReader();
+              r.onload = () => {
+                const nextPages = [...(Array.isArray(existingPages) ? existingPages : []), String(r.result)];
+                openBillPhotoEditorModal(nextPages, el, biz);
+              };
+              r.readAsDataURL(f);
+            }
+          };
+          const camInp = document.getElementById('native-cam-capture-inp');
+          if (camInp) camInp.addEventListener('change', (e) => handleFile(e.target.files && e.target.files[0]));
+          const galInp = document.getElementById('native-gal-capture-inp');
+          if (galInp) galInp.addEventListener('change', (e) => handleFile(e.target.files && e.target.files[0]));
+        };
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          showToast('Camera access not supported here — use Upload PDF / Photo', 'info');
+          openNativeCameraFallback('Live browser camera is not available in this WebView. Tap "Open Phone Camera" below to scan directly!');
           return;
         }
         const pages = Array.isArray(existingPages) ? [...existingPages] : [];
@@ -2934,10 +2977,21 @@ STRICT RULES:
 
         (async () => {
           try {
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
-              audio: false
-            });
+            const tryConstraints = [
+              { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+              { video: { facingMode: 'environment' }, audio: false },
+              { video: true, audio: false }
+            ];
+            let lastErr = null;
+            for (const c of tryConstraints) {
+              try {
+                stream = await navigator.mediaDevices.getUserMedia(c);
+                if (stream) break;
+              } catch (e) {
+                lastErr = e;
+              }
+            }
+            if (!stream) throw (lastErr || new Error('Camera unavailable'));
             const vid = document.getElementById('live-cam-video');
             if (vid) vid.srcObject = stream;
             videoTrack = stream.getVideoTracks()[0] || null;
@@ -2960,7 +3014,7 @@ STRICT RULES:
             }
           } catch (err) {
             stopCam(); closeModal();
-            showToast('Camera permission denied — please select photo from Gallery instead', 'error');
+            openNativeCameraFallback('Live browser camera permission was not granted on this device. Tap "Open Phone Camera" below to capture directly with your Android Camera app!');
           }
         })();
 
@@ -19229,28 +19283,36 @@ STRICT RULES:
           try { history.replaceState({}, '', window.location.pathname + window.location.hash); } catch (e) {}
 
           if (!files.length && !meta.text) { __sharedBillBusy = false; return; }
+          promptImportSharedFiles(files, meta.text || '');
+        } catch (err) {
+          __sharedBillBusy = false;
+        }
+      }
 
-          const fileListHtml = files.length
-            ? files.map(f => `<div class="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900 flex items-center justify-between gap-2"><span class="truncate">${escapeHtml(f.name)}</span><span class="shrink-0 text-[10px] uppercase px-1.5 py-0.5 rounded bg-blue-600 text-white">${f.type.includes('pdf') || f.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Photo'}</span></div>`).join('')
-            : `<div class="px-3 py-2 rounded-lg bg-slate-50 border text-xs text-slate-700">${escapeHtml(meta.text.slice(0, 140))}</div>`;
+      function promptImportSharedFiles(files, sharedText) {
+        if ((!files || !files.length) && !sharedText) { __sharedBillBusy = false; return; }
+        __sharedBillBusy = true;
+        const fileListHtml = (files && files.length)
+          ? files.map(f => `<div class="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900 flex items-center justify-between gap-2"><span class="truncate">${escapeHtml(f.name)}</span><span class="shrink-0 text-[10px] uppercase px-1.5 py-0.5 rounded bg-blue-600 text-white">${f.type.includes('pdf') || f.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Photo'}</span></div>`).join('')
+          : `<div class="px-3 py-2 rounded-lg bg-slate-50 border text-xs text-slate-700">${escapeHtml(String(sharedText || '').slice(0, 140))}</div>`;
 
-          openModal('Shared Purchase Bill Received', `
-            <div class="space-y-4">
-              <p class="text-xs sm:text-sm text-slate-600">You shared <strong>${files.length || 1} bill file(s)</strong> from WhatsApp / another app. Import directly into <strong>Purchase Entry</strong> and scan items now?</p>
-              <div class="space-y-1.5">${fileListHtml}</div>
-              <div class="flex justify-end gap-2 pt-3 border-t">
-                <button type="button" id="shared-bill-cancel-btn" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-600">Cancel</button>
-                <button type="button" id="shared-bill-import-btn" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">Import to Purchase Entry</button>
-              </div>
+        openModal('Shared Purchase Bill Received', `
+          <div class="space-y-4">
+            <p class="text-xs sm:text-sm text-slate-600">You shared <strong>${(files && files.length) || 1} bill file(s)</strong> from WhatsApp / another app. Import directly into <strong>Purchase Entry</strong> and scan items now?</p>
+            <div class="space-y-1.5">${fileListHtml}</div>
+            <div class="flex justify-end gap-2 pt-3 border-t">
+              <button type="button" id="shared-bill-cancel-btn" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-600">Cancel</button>
+              <button type="button" id="shared-bill-import-btn" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm">Import to Purchase Entry</button>
             </div>
-          `, 'max-w-md');
+          </div>
+        `, 'max-w-md');
 
-          document.getElementById('shared-bill-cancel-btn').addEventListener('click', () => {
-            closeModal();
-            __sharedBillBusy = false;
-          });
-          document.getElementById('shared-bill-import-btn').addEventListener('click', async () => {
-            try {
+        document.getElementById('shared-bill-cancel-btn').addEventListener('click', () => {
+          closeModal();
+          __sharedBillBusy = false;
+        });
+        document.getElementById('shared-bill-import-btn').addEventListener('click', async () => {
+          try {
             closeModal();
             currentView = 'purchase';
             purchaseForm.subTab = 'entry';
@@ -19260,9 +19322,9 @@ STRICT RULES:
             const contentEl = document.getElementById('app-content');
             if (!biz || !contentEl) { __sharedBillBusy = false; return; }
 
-            if (files.length === 1) {
+            if (files && files.length === 1) {
               await processPurchaseBillFile(files[0], contentEl, biz);
-            } else if (files.length > 1) {
+            } else if (files && files.length > 1) {
               const pdfFile = files.find(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
               if (pdfFile) {
                 await processPurchaseBillFile(pdfFile, contentEl, biz);
@@ -19276,25 +19338,61 @@ STRICT RULES:
                 const validUrls = dataUrls.filter(Boolean);
                 if (validUrls.length) openBillPhotoEditorModal(validUrls, contentEl, biz);
               }
-            } else if (meta.text) {
-              purchaseForm.pasteText = meta.text;
-              const parsed = parseBillText(meta.text, biz.settings.gstin);
+            } else if (sharedText) {
+              purchaseForm.pasteText = sharedText;
+              const parsed = parseBillText(sharedText, biz.settings.gstin);
               const cnt = applyParsedBillToPurchaseForm(parsed, biz);
               purchaseForm.scanStatus = `Imported shared bill text (${cnt} item(s)). Review & set ESP.`;
               showToast(`Imported shared bill text (${cnt} items)!`, 'success');
               renderPurchase(contentEl, biz);
               if (window.lucide) lucide.createIcons();
             }
-            } catch (impErr) {
-              showToast('Could not import shared bill: ' + (impErr && impErr.message ? impErr.message : 'Unknown error'), 'error');
-            } finally {
-              __sharedBillBusy = false;
+          } catch (impErr) {
+            showToast('Could not import shared bill: ' + (impErr && impErr.message ? impErr.message : 'Unknown error'), 'error');
+          } finally {
+            __sharedBillBusy = false;
+          }
+        });
+      }
+
+      // Native Android APK Share Intent Receiver (called by MainActivity.java on ACTION_SEND)
+      window.__receiveNativeSharedBill = function(payload) {
+        try {
+          if (!payload) return false;
+          if (!platform || !platform.session) {
+            window.__pendingNativeSharedBill = payload;
+            return false;
+          }
+          if (__sharedBillBusy) return true;
+          const items = Array.isArray(payload) ? payload : [payload];
+          const files = [];
+          let textPart = '';
+          items.forEach((p, idx) => {
+            if (p && p.text) textPart = String(p.text);
+            if (p && p.base64) {
+              const binStr = atob(String(p.base64).replace(/^data:[^;]+;base64,/, ''));
+              const bytes = new Uint8Array(binStr.length);
+              for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+              const mime = p.type || (String(p.name || '').toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+              const fname = p.name || (`shared_bill_${idx + 1}` + (mime.includes('pdf') ? '.pdf' : '.jpg'));
+              files.push(new File([bytes], fname, { type: mime }));
             }
           });
-        } catch (err) {
-          __sharedBillBusy = false;
+          if (files.length || textPart) {
+            window.__pendingNativeSharedBill = null;
+            promptImportSharedFiles(files, textPart);
+            return true;
+          }
+        } catch (e) {}
+        return false;
+      };
+      setInterval(() => {
+        if (window.__pendingNativeSharedBill && platform && platform.session && !__sharedBillBusy) {
+          const p = window.__pendingNativeSharedBill;
+          window.__pendingNativeSharedBill = null;
+          window.__receiveNativeSharedBill(p);
         }
-      }
+      }, 1200);
 
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', (ev) => {
