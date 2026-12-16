@@ -1538,7 +1538,19 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       let ledgerViewState = { partyType: 'all', selectedName: '', search: '' };
       let purchaseCart = [];
       const AI_KEY_STORAGE = 'freshbooks_gemini_api_key_v1';
-      function getGeminiKey() { try { return localStorage.getItem(AI_KEY_STORAGE) || ''; } catch (e) { return ''; } }
+      function getLocalGeminiKey() { try { return (localStorage.getItem(AI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; } }
+      function getAdminAssignedGeminiKey(biz) {
+        try {
+          const b = biz || (platform && platform.session && platform.session.businessId && Array.isArray(platform.businesses)
+            ? platform.businesses.find(x => x.id === platform.session.businessId) : null);
+          return (b && b.settings && b.settings.geminiApiKey) ? String(b.settings.geminiApiKey).trim() : '';
+        } catch (e) { return ''; }
+      }
+      function getGeminiKey(biz) {
+        const adminKey = getAdminAssignedGeminiKey(biz);
+        if (adminKey) return adminKey;
+        return getLocalGeminiKey();
+      }
       function saveGeminiKey(k) { try { localStorage.setItem(AI_KEY_STORAGE, (k || '').trim()); } catch (e) {} }
 
       let purchaseForm = {
@@ -4716,6 +4728,7 @@ STRICT RULES:
                         <span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">${(biz.purchases || []).length} Purchases</span>
                         <span class="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">${(biz.products || []).length} Products</span>
                         <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">${fmtBytes((st.perShop.find(x => x.id === biz.id) || {}).bytes || 0)}</span>
+                        ${(biz.settings && biz.settings.geminiApiKey) ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">✨ AI OCR Active</span>` : ''}
                       </div>
                       <div class="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 gap-2 text-xs">
                         <div><span class="text-slate-400 block text-[10px] uppercase font-semibold">Owner Login ID</span><span class="font-mono font-bold text-slate-800">${escapeHtml(owner.username)}</span></div>
@@ -4844,10 +4857,23 @@ STRICT RULES:
                   <option value="Free" ${biz.planType === 'Free' ? 'selected' : ''}>🎁 Free / Complimentary (Super Admin Approved)</option>
                 </select>
               </div>
+              <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-xs font-bold text-emerald-950">✨ AI Bill Scanner Key (Auto-Syncs to All Shop Devices)</label>
+                  ${getLocalGeminiKey() ? `<button type="button" id="sa-fill-my-ai-key" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">Use My Key</button>` : ''}
+                </div>
+                <input id="sa-biz-ai-key-inp" name="geminiApiKey" value="${escapeHtml((biz.settings && biz.settings.geminiApiKey) || '')}" placeholder="Leave blank to disable · Paste Gemini API Key to enable silently" class="w-full px-3 py-2 text-xs font-mono border border-emerald-300 rounded-lg bg-white" />
+                <p class="text-[11px] text-emerald-800">When set, every phone &amp; PC logged into this shop gets AI OCR automatically without seeing the key.</p>
+              </div>
               <div class="flex justify-end gap-2 pt-2 border-t"><button type="button" id="cancel-sa-ctrl" class="px-4 py-2 border rounded-xl text-xs font-semibold">Cancel</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold">Save Controls &amp; Sync</button></div>
             </form>
           `, 'max-w-md');
           document.getElementById('cancel-sa-ctrl').addEventListener('click', closeModal);
+          const fillMyKeyBtn = document.getElementById('sa-fill-my-ai-key');
+          if (fillMyKeyBtn) fillMyKeyBtn.addEventListener('click', () => {
+            const inp = document.getElementById('sa-biz-ai-key-inp');
+            if (inp) inp.value = getLocalGeminiKey();
+          });
           document.getElementById('sa-controls-form').addEventListener('submit', e => {
             e.preventDefault();
             const fd = new FormData(e.target);
@@ -4855,6 +4881,8 @@ STRICT RULES:
             if (fd.get('planType')) biz.planType = fd.get('planType');
             biz.allowedModules = {};
             modDefs.forEach(([k]) => { biz.allowedModules[k] = fd.get('mod_' + k) === 'on'; });
+            if (!biz.settings) biz.settings = {};
+            biz.settings.geminiApiKey = (fd.get('geminiApiKey') || '').trim();
             savePlatform(biz.id);
             closeModal();
             showToast('Customer module controls saved & synced!', 'success');
@@ -8635,12 +8663,28 @@ STRICT RULES:
           showToast(purCash10kEl.checked ? 'Purchase Cash > ₹10,000 alert ON' : 'Purchase Cash > ₹10,000 alert OFF', 'info');
         });
         document.getElementById('open-ai-key-btn').addEventListener('click', () => {
+          const isManagedByAdmin = !!getAdminAssignedGeminiKey(biz);
+          const isSuperAdminSession = !!(platform && platform.session && (platform.session.type === 'superadmin' || platform.session.impersonating));
+          if (isManagedByAdmin && !isSuperAdminSession) {
+            openModal('AI Bill Reader Active', `
+              <div class="space-y-4">
+                <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
+                  <div class="font-extrabold text-sm text-emerald-800">✨ AI OCR Connected Automatically</div>
+                  <p>AI Bill Scanning is enabled and managed automatically for this shop by your Super Admin. You can scan any purchase bill directly—no setup needed!</p>
+                </div>
+                <div class="flex justify-end"><button type="button" id="close-managed-ai-btn" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold">OK</button></div>
+              </div>
+            `, 'max-w-md');
+            document.getElementById('close-managed-ai-btn').addEventListener('click', closeModal);
+            return;
+          }
           openModal('AI Bill Reader (Optional Gemini API Key)', `
             <form id="ai-key-form" class="space-y-4">
-              <p class="text-xs text-slate-600">Standard digital PDFs (GST Tax Invoices & Bills) are read automatically for free without any API key. For handwritten or complex scanned bills, you can optionally paste your free Google AI Studio Gemini API Key here (saved only on this device).</p>
+              <p class="text-xs text-slate-600">Standard digital PDFs (GST Tax Invoices &amp; Bills) are read automatically for free without any API key. For handwritten or complex scanned bills, you can optionally paste your free Google AI Studio Gemini API Key here (saved on this device).</p>
+              ${isManagedByAdmin ? `<div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-semibold">✨ Super Admin has already assigned an auto-synced AI key to this shop (manage it from Super Admin → Controls).</div>` : ''}
               <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Gemini API Key</label>
-                <input name="apiKey" value="${escapeHtml(getGeminiKey())}" placeholder="AIzaSy..." class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Device Gemini API Key</label>
+                <input name="apiKey" value="${escapeHtml(getLocalGeminiKey())}" placeholder="AIzaSy... or AQ..." class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
               </div>
               <div class="flex justify-between gap-2 pt-2">
                 <button type="button" id="clear-ai-key-btn" class="px-3 py-2 rounded-lg border text-xs font-semibold text-slate-600">Remove Key</button>
@@ -8648,7 +8692,7 @@ STRICT RULES:
               </div>
             </form>
           `, 'max-w-md');
-          document.getElementById('clear-ai-key-btn').addEventListener('click', () => { saveGeminiKey(''); closeModal(); showToast('AI key removed', 'info'); renderRoot(); });
+          document.getElementById('clear-ai-key-btn').addEventListener('click', () => { saveGeminiKey(''); closeModal(); showToast('Device AI key removed', 'info'); renderRoot(); });
           document.getElementById('ai-key-form').addEventListener('submit', e => {
             e.preventDefault();
             saveGeminiKey(new FormData(e.target).get('apiKey'));
