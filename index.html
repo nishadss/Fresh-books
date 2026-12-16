@@ -610,7 +610,7 @@ create policy "Allow public access to erp_store"
         '₹10 Notes': '₹10 നോട്ടുകൾ',
         'Coins / Loose Cash (₹)': 'നാണയങ്ങൾ / ചില്ലറ (₹)',
         'Actual Cash Counted in Counter': 'കൗണ്ടറിൽ എണ്ണിയ ആകെ ക്യാഷ്',
-        'Cash Drawer Tally': 'ക്യാഷ് ബോക്സ് ടാലി',
+        'Cash Drawer Check': 'ക്യാഷ് ബോക്സ് കണക്ക്',
         'Opening Cash': 'ഓപ്പണിങ് ക്യാഷ്',
         '(+) Cash Sales + Credit Receipts': '(+) ക്യാഷ് സെയിൽസ് + ക്രെഡിറ്റ് വരവ്',
         '(-) Cash Purchases + Expenses + Sup Pay': '(-) ക്യാഷ് പർച്ചേസ് + ചെലവ് + സപ്ലയർ പേയ്മെന്റ്',
@@ -1344,18 +1344,34 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         base.salaryPayments = mergeArr('salaryPayments', idKey);
         base.auditLogs = mergeArr('auditLogs', idKey).slice(-500);
         base.quotes = mergeArr('quotes', idKey);
+        base.quotations = mergeArr('quotations', idKey);
+        base.salesOrders = mergeArr('salesOrders', idKey);
         base.purchaseOrders = mergeArr('purchaseOrders', idKey);
+        base.salesEditHistory = mergeArr('salesEditHistory', idKey);
+        base.stockAdjustments = mergeArr('stockAdjustments', idKey);
         base.productionLogs = mergeArr('productionLogs', idKey);
-          base.damageEntries = mergeArr('damageEntries', idKey);
-          base.dailyClosings = mergeArr('dailyClosings', idKey);
-          base.consumableEntries = mergeArr('consumableEntries', idKey);
-          base.reminders = mergeArr('reminders', idKey);
+        base.damageEntries = mergeArr('damageEntries', idKey);
+        base.dailyClosings = mergeArr('dailyClosings', idKey);
+        base.consumableEntries = mergeArr('consumableEntries', idKey);
+        base.reminders = mergeArr('reminders', idKey);
         base.products = mergeArr('products', x => x.id || (x.name || '').toLowerCase());
         base.users = mergeArr('users', x => x.id || (x.username || '').toLowerCase());
+
+        // Prevent duplicate invoice numbers across multi-device sync
+        base.nextInvoiceSeq = Math.max(Number(localBiz.nextInvoiceSeq) || 1, Number(cloudBiz.nextInvoiceSeq) || 1);
+        base.nextB2bInvoiceSeq = Math.max(Number(localBiz.nextB2bInvoiceSeq) || 1, Number(cloudBiz.nextB2bInvoiceSeq) || 1);
 
         base.settings = priority === 'localWins'
           ? { ...(cloudBiz.settings || {}), ...(localBiz.settings || {}) }
           : { ...(localBiz.settings || {}), ...(cloudBiz.settings || {}) };
+        // Deep-merge complianceAlerts & never accidentally wipe Super Admin's assigned geminiApiKey with empty string
+        const cAlerts = (cloudBiz.settings && cloudBiz.settings.complianceAlerts) || {};
+        const lAlerts = (localBiz.settings && localBiz.settings.complianceAlerts) || {};
+        base.settings.complianceAlerts = priority === 'localWins' ? { ...cAlerts, ...lAlerts } : { ...lAlerts, ...cAlerts };
+        if (!base.settings.geminiApiKey) {
+          const fallbackKey = (cloudBiz.settings && cloudBiz.settings.geminiApiKey) || (localBiz.settings && localBiz.settings.geminiApiKey) || '';
+          if (fallbackKey) base.settings.geminiApiKey = fallbackKey;
+        }
         base.hrConfig = priority === 'localWins'
           ? { ...(cloudBiz.hrConfig || {}), ...(localBiz.hrConfig || {}) }
           : { ...(localBiz.hrConfig || {}), ...(cloudBiz.hrConfig || {}) };
@@ -1852,6 +1868,9 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       function openModal(title, bodyHtml, maxWidthClass = 'max-w-2xl') {
         const root = document.getElementById('modal-root');
         const panel = document.getElementById('modal-panel');
+        root.dataset.locked = '0';
+        const xBtn = document.getElementById('modal-close-btn');
+        if (xBtn) xBtn.classList.remove('hidden');
         panel.className = `bg-white rounded-2xl shadow-xl border border-slate-200 w-full ${maxWidthClass} max-h-[90vh] flex flex-col overflow-hidden`;
         document.getElementById('modal-title').textContent = title;
         document.getElementById('modal-body').innerHTML = bodyHtml;
@@ -1859,9 +1878,13 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         if (window.lucide) lucide.createIcons({ nodes: [panel] });
       }
 
-      function closeModal() {
+      function closeModal(force = false) {
         const root = document.getElementById('modal-root');
-        root.classList.add('hidden'); root.classList.remove('flex');
+        if (!force && root && root.dataset.locked === '1') return;
+        if (root) {
+          root.dataset.locked = '0';
+          root.classList.add('hidden'); root.classList.remove('flex');
+        }
       }
 
       function destroyCharts() {
@@ -3825,7 +3848,7 @@ STRICT RULES:
             `, 'max-w-md');
             document.getElementById('lc-close-btn').addEventListener('click', closeModal);
             document.getElementById('lc-enhance-btn').addEventListener('click', () => { closeModal(); openBillPhotoEditorModal(pages, el, biz, 'bw'); });
-            document.getElementById('lc-retake-btn').addEventListener('click', () => { closeModal(); const camBtn = document.getElementById('pur-camera-scan-btn'); if (camBtn) camBtn.click(); });
+            document.getElementById('lc-retake-btn').addEventListener('click', () => { closeModal(); const camBtn = document.getElementById('open-camera-scan-btn'); if (camBtn) camBtn.click(); });
           }
         });
 
@@ -6084,7 +6107,7 @@ STRICT RULES:
 
                 <div class="lg:col-span-5 space-y-4">
                   <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2.5 text-xs sm:text-sm">
-                    <h3 class="text-sm font-extrabold text-slate-900">Cash Drawer Tally</h3>
+                    <h3 class="text-sm font-extrabold text-slate-900">Cash Drawer Check</h3>
                     <div class="flex justify-between"><span class="text-slate-500">Opening Cash</span><span id="dc-sum-open" class="font-semibold">${fmtINR(openCash)}</span></div>
                     <div class="flex justify-between"><span class="text-slate-500">(+) Cash Sales + Credit Receipts</span><span class="font-semibold text-emerald-700">${fmtINR(st.cashInflow)}</span></div>
                     <div class="flex justify-between"><span class="text-slate-500">(-) Cash Purchases + Expenses + Sup Pay</span><span class="font-semibold text-rose-600">${fmtINR(st.cashOutflow)}</span></div>
@@ -7183,10 +7206,17 @@ STRICT RULES:
             document.getElementById('zr-print-btn')?.addEventListener('click', () => {
               const box = document.getElementById('zreport-print-box');
               if (!box) return;
-              const w = window.open('', '_blank', 'width=420,height=650');
-              if (!w) { window.print(); return; }
-              w.document.write(`<html><head><title>Z-Report ${targetDate}</title><style>body{font-family:monospace;font-size:12px;padding:12px;color:#0f172a}.no-print{display:none!important}input{border:none;font-weight:bold;width:90px}</style></head><body>${box.innerHTML}</body></html>`);
-              w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+              const htmlDoc = `<!DOCTYPE html><html><head><title>Z-Report ${targetDate}</title><style>body{font-family:monospace;font-size:12px;padding:12px;color:#0f172a}.no-print{display:none!important}input{border:none;font-weight:bold;width:90px}</style></head><body>${box.innerHTML}</body></html>`;
+              const oldFr = document.getElementById('fb-inline-print-frame');
+              if (oldFr) oldFr.remove();
+              const fr = document.createElement('iframe');
+              fr.id = 'fb-inline-print-frame';
+              fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+              document.body.appendChild(fr);
+              fr.contentDocument.open();
+              fr.contentDocument.write(htmlDoc);
+              fr.contentDocument.close();
+              setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (_) { window.print(); } }, 250);
             });
           };
           openZModal(todayISO(0));
@@ -8667,7 +8697,7 @@ STRICT RULES:
           taxableTotal += calc.taxable; cgstTotal += calc.cgst; sgstTotal += calc.sgst; igstTotal += calc.igst; grandTotal += calc.total;
           return { ...item, ...calc };
         });
-        const hasAiKey = !!getGeminiKey();
+        const hasAiKey = !!getGeminiKey(biz);
 
         el.innerHTML = `
           <div class="space-y-4">
@@ -18005,11 +18035,11 @@ STRICT RULES:
         if (isExpired) {
           const xBtn = document.getElementById('modal-close-btn');
           if (xBtn) xBtn.classList.add('hidden');
-          const backdrop = document.getElementById('app-modal');
-          if (backdrop) backdrop.onclick = (ev) => { if (ev.target === backdrop) ev.stopPropagation(); };
+          const rootEl = document.getElementById('modal-root');
+          if (rootEl) rootEl.dataset.locked = '1';
         }
         document.getElementById('cancel-req-acc')?.addEventListener('click', closeModal);
-        document.getElementById('req-back-login')?.addEventListener('click', () => { closeModal(); exitDemoToLogin(); });
+        document.getElementById('req-back-login')?.addEventListener('click', () => { closeModal(true); exitDemoToLogin(); });
         document.getElementById('req-access-form').addEventListener('submit', e => {
           e.preventDefault(); const fd = new FormData(e.target);
           if (!Array.isArray(platform.accessRequests)) platform.accessRequests = [];
@@ -18033,7 +18063,7 @@ STRICT RULES:
               <div><button type="button" id="req-done-ok" class="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Done</button></div>
             </div>
           `, 'max-w-sm');
-          document.getElementById('req-done-ok')?.addEventListener('click', () => { closeModal(); if (isExpired) exitDemoToLogin(); });
+          document.getElementById('req-done-ok')?.addEventListener('click', () => { closeModal(true); if (isExpired) exitDemoToLogin(); });
         });
       }
 
@@ -19476,7 +19506,7 @@ STRICT RULES:
         if (!file || !el || !biz) return;
         const isPdf = file.type === 'application/pdf' || String(file.name || '').toLowerCase().endsWith('.pdf');
         const isImg = String(file.type || '').startsWith('image/') || /\.(jpg|jpeg|png|webp|heic)$/i.test(String(file.name || ''));
-        const apiKey = getGeminiKey();
+        const apiKey = getGeminiKey(biz);
 
         purchaseCart = [];
         purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
