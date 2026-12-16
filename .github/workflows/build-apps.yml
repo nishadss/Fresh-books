@@ -103,7 +103,8 @@ jobs:
           cd android-app
           npm install
           npx cap add android
-          npx cap sync android
+          npx cap sync android 
+          python3 ../patch-android.py
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
