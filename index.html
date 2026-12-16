@@ -2364,6 +2364,24 @@ STRICT RULES:
           rows.sort((a, b) => a.y - b.y);
           rows.forEach(r => {
             r.tokens.sort((a, b) => a.x - b.x);
+            // Merge kerning-split PDF glyph fragments (e.g. "Ta" + "x" -> "Tax", "I" + "nvoi" + "ce" -> "Invoice")
+            const merged = [];
+            r.tokens.forEach(t => {
+              const s = t.str;
+              if (!s || !s.trim()) return;
+              const prev = merged.length ? merged[merged.length - 1] : null;
+              if (prev) {
+                const gap = t.x - prev.x1;
+                if (gap >= -2.5 && gap <= 1.8) {
+                  prev.str = prev.str + s;
+                  prev.x1 = Math.max(prev.x1, t.x1);
+                  prev.w = prev.x1 - prev.x;
+                  return;
+                }
+              }
+              merged.push({ ...t });
+            });
+            r.tokens = merged;
             plainLines.push(r.tokens.map(t => t.str).join(' '));
           });
           allPagesData.push({ width: vp.width, height: vp.height, rows });
