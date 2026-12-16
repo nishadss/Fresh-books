@@ -2321,19 +2321,69 @@ STRICT RULES:
 8. On thermal / van-sales bills where an item spans 2-3 lines (e.g. Sl + HSN + Item Name + Qty on line 1, wrapped name on line 2, and weight/(K/L)PER + U Amt like "28.56/EA" + Taxable Amt + Tax% + Total on line 3), merge the full wrapped item name into one item, use QTY(No.) as qty, U Amt as rate (strip "/EA" etc.), and ignore the (K/L)PER weight column.
 9. For supplierName, prefer the full registered company name (e.g. "ARRIKAR FOODS PVT LIMITED") over a short 1-word logo above it.`;
 
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: base64 } }] }],
-            generationConfig: { response_mime_type: 'application/json' }
-          })
-        });
-        if (!res.ok) throw new Error('Gemini API HTTP ' + res.status);
-        const json = await res.json();
-        const rawText = json && json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] ? json.candidates[0].content.parts[0].text : '';
-        const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-        const parsed = JSON.parse(cleaned);
+        const callGeminiModel = async (model, mType, b64Data) => {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mType, data: b64Data } }] }],
+              generationConfig: { response_mime_type: 'application/json' }
+            })
+          });
+          if (!res.ok) {
+            let errDetail = 'HTTP ' + res.status;
+            try {
+              const ej = await res.json();
+              if (ej && ej.error && ej.error.message) errDetail += ' (' + ej.error.message.slice(0, 60) + ')';
+            } catch (_) {}
+            throw new Error(errDetail);
+          }
+          const json = await res.json();
+          const parts = (json && json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts) || [];
+          const rawText = parts.filter(p => !p.thought && p.text).map(p => p.text).join('\n') || (parts[0] && parts[0].text) || '';
+          let cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+          const firstBrace = cleaned.indexOf('{');
+          const lastBrace = cleaned.lastIndexOf('}');
+          if (firstBrace !== -1 && lastBrace > firstBrace) cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+          return { parsed: JSON.parse(cleaned), cleaned };
+        };
+
+        let result = null;
+        let lastErr = null;
+        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+          try {
+            result = await callGeminiModel(model, mimeType, base64);
+            break;
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        // If PDF inline_data failed, render PDF page 1 as crisp JPEG and send to Gemini Vision
+        if (!result && mimeType === 'application/pdf' && window.pdfjsLib) {
+          try {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            const buf = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buf.slice(0), disableWorker: true }).promise;
+            const pg = await pdf.getPage(1);
+            const vp = pg.getViewport({ scale: 2.0 });
+            const cv = document.createElement('canvas');
+            cv.width = vp.width; cv.height = vp.height;
+            await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+            const imgB64 = cv.toDataURL('image/jpeg', 0.92).split(',')[1] || '';
+            cv.width = 0; cv.height = 0;
+            if (imgB64) {
+              for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+                try {
+                  result = await callGeminiModel(model, 'image/jpeg', imgB64);
+                  break;
+                } catch (e) { lastErr = e; }
+              }
+            }
+          } catch (_) {}
+        }
+        if (!result) throw (lastErr || new Error('Gemini AI unavailable'));
+        const parsed = result.parsed;
+        const cleaned = result.cleaned;
         parsed.items = (parsed.items || []).map(it => ({
           name: cleanPdfLigatures(it.name || ''),
           hsn: String(it.hsn || '0000').trim(),
@@ -2480,12 +2530,11 @@ STRICT RULES:
           const hasFarLeft = r.tokens.some(t => t.x < p1.width * 0.22);
           if (!hasFarLeft) {
             const centerTxt = r.tokens
-              .filter(t => t.x < p1.width * 0.78)
               .map(t => t.str).join(' ')
-              .replace(/(?:GSTIN|PAN|FSSAI)(?:\/UIN)?\s*[:#-]?\s*[0-9A-Z]+/gi, '')
-              .replace(/^[\s,:-]+|[\s,:-]+$/g, '').trim();
-            if (centerTxt.length >= 3 && !/^(tax\s*invoice|bill\s*of\s*supply|original|duplicate|invoice\s*no|dated)/i.test(centerTxt)) {
-              if (!supplierName) supplierName = centerTxt;
+              .replace(/(?:GSTIN|PAN|FSSAI)(?:\/UIN)?(?:\s*Lic\.?\s*No\.?)?\s*[:#.-]?\s*[0-9A-Z]+/gi, '')
+              .replace(/^[\s,.:-]+|[\s,:-]+$/g, '').trim();
+            if (centerTxt.length >= 3 && !/^(tax\s*invoice|bill\s*of\s*supply|original|duplicate|invoice\s*no|dated|state\s*:|place\s*of\s*supply)/i.test(centerTxt)) {
+              if (!supplierName && !/^(phone|ph|mob|email|www\.|\d{1,3}\/\d)/i.test(centerTxt)) supplierName = centerTxt;
               else addrParts.push(centerTxt);
             }
             continue;
@@ -2733,13 +2782,20 @@ STRICT RULES:
             let rate = numVal((buckets.rate || []).join(' ')) || 0;
             const taxable = numVal((buckets.taxable || []).join(' '));
             const disc = numVal((buckets.disc || []).join(' ')) || 0;
-            if (disc > 0 && taxable && qty > 0) {
+            const amtCheck = numVal((buckets.amt || []).join(' ')) || 0;
+            if (taxable && taxable > 0 && qty > 0 && amtCheck > 0 && Math.abs(taxable * qty - amtCheck) > Math.max(2, amtCheck * 0.02)) {
+              // Check if "Taxable Price/Unit" is a per-unit excl. price (e.g. 34.29 * 26 * 1.05 ≈ 936)
+              if (rate > taxable && Math.abs(taxable * (1 + (defaultGst || 5) / 100) - rate) <= 1.5) {
+                rate = taxable;
+              } else if (disc > 0) {
+                rate = Math.round((taxable / qty) * 100) / 100;
+              }
+            } else if (disc > 0 && taxable && qty > 0) {
               rate = Math.round((taxable / qty) * 100) / 100;
             } else if (rate === 0 && taxable && qty > 0) {
               rate = Math.round((taxable / qty) * 100) / 100;
-            } else if (rate === 0 && buckets.amt) {
-              const amtV = numVal(buckets.amt.join(' ')) || 0;
-              if (amtV > 0 && qty > 0) rate = Math.round((amtV / qty) * 100) / 100;
+            } else if (rate === 0 && amtCheck > 0 && qty > 0) {
+              rate = Math.round((amtCheck / qty) * 100) / 100;
             }
 
             let gst = null;
@@ -4263,7 +4319,7 @@ STRICT RULES:
           const l = lines[idx];
           if (/^(bill\s*to|billed\s*to|ship\s*to|buyer|consignee|cust\.?\s*name|customer\s*name|invoice\s*(?:no|ref)|bill\s*print|payment\s*mode)/i.test(l)) break;
           if (/^(tax\s*invoice|invoice|gst\s*invoice|cash\s*memo|bill\s*of\s*supply|bill\s*print|original|duplicate|triplicate|estimate)/i.test(l)) continue;
-          if (/^(gstin|gst\s*:|fssai|cin\s*:|invoice\s*no|date\s*:)/i.test(l)) continue;
+          if (/^(gstin|gst\s*:|fssai|cin\s*:|invoice\s*no|date\s*:|phone|ph\s*:|mob)/i.test(l)) continue;
           if (/[A-Za-z]{3,}/.test(l) && l.replace(/[^A-Za-z]/g, '').length >= 4) {
             if (!supplierName) {
               supplierName = l;
@@ -4499,7 +4555,7 @@ STRICT RULES:
             // Clean leading serial number / pen-tick OCR artifacts ("3<]", "Z ", "g ", "i 5-7", "% /")
             let itemName = descPart
               .replace(/^\(?\s*\d{1,3}\s*[.):|\-<>]?\s+/, '')
-              .replace(/^(?:[A-Za-z0-9%<>=\/\-]{1,3}\s+){1,2}(?=[A-Z]{2,}|M\.R\b|MM\b|DH\b)/, '')
+              .replace(/^(?:[A-Za-z0-9%<>=\/\-]{1,2}\s+){1,2}(?=[A-Z]{2,}|M\.R\b|MM\b|DH\b)/, '')
               .replace(/^[^A-Za-z0-9]+/, '')
               .replace(/\s+/g, ' ')
               .trim();
@@ -4528,45 +4584,72 @@ STRICT RULES:
 
             if (nums.length < 1 && !unitQtyM) continue;
 
-            let qty = unitQtyM ? parseFloat(unitQtyM[1]) : (nums.length >= 1 && nums[0] > 0 && nums[0] < 100000 ? nums[0] : 1);
-            let afterQtyNums = nums;
-            if (unitQtyM) {
-              const qIdx = nums.findIndex(n => Math.abs(n - qty) < 0.001);
-              if (qIdx > -1) afterQtyNums = nums.slice(qIdx + 1);
-            } else {
-              afterQtyNums = nums.slice(1);
+            let qty = 1, mrp = 0, rate = 0;
+            const mult = 1 + gst / 100;
+            const nearEq = (calc, target) => target > 0 && Math.abs(calc - target) <= Math.max(3, target * 0.035);
+            const totalAmt = nums[nums.length - 1];
+            const anchoredQty = unitQtyM ? parseFloat(unitQtyM[1]) : 0;
+
+            let solvedPbt = false;
+            if (nums.length >= 3) {
+              const candList = [
+                // [Qty, MRP, ExclRate, ...Amt] (e.g. NANMA AGENCIES)
+                { q: nums[0], m: nums[1], r: nums[2], targets: nums.slice(3), prio: 1 },
+                // [MRP, Qty, ExclRate, ...Amt] (e.g. KEYOWN / Vyapar with MRP first)
+                { q: nums[1], m: nums[0], r: nums[2], targets: nums.slice(3), prio: 2 },
+                // [MRP, ExclRate, Qty, ...Amt] (e.g. Wholesale Dist.)
+                { q: nums[2], m: nums[0], r: nums[1], targets: nums.slice(3), prio: 3 },
+                // [Qty, ExclRate, ...Amt] (no MRP column)
+                { q: nums[0], m: 0, r: nums[1], targets: nums.slice(2), prio: 4 }
+              ];
+              let best = null;
+              for (const c of candList) {
+                if (!(c.q > 0 && c.q <= 50000 && c.r > 0)) continue;
+                if (c.m > 0 && c.m < c.r * 0.95) continue;
+                const matchExclTotal = nearEq(c.q * c.r * mult, totalAmt);
+                const matchInclTotal = nearEq(c.q * c.r, totalAmt);
+                const matchTarget = c.targets.some(t => nearEq(c.q * c.r, t) || nearEq(c.q * c.r * mult, t));
+                if (!matchExclTotal && !matchInclTotal && !matchTarget) continue;
+                let score = (matchExclTotal ? 120 : (matchInclTotal ? 105 : 65)) - c.prio * 2;
+                if (anchoredQty > 0 && Math.abs(c.q - anchoredQty) < 0.001) score += 60;
+                if (Number.isInteger(c.q)) score += 15;
+                if (c.m > 0 && c.m > c.r) score += 10;
+                if (!best || score > best.score) best = { ...c, score };
+              }
+              if (best) {
+                qty = best.q;
+                mrp = best.m;
+                rate = best.r;
+                solvedPbt = true;
+              }
             }
 
-            // Smart MRP vs Buy Rate deduction using mathematical cross-check (qty * rate ≈ gross OR qty * rate * (1+gst) ≈ net!)
-            let mrp = 0, rate = 0;
-            if (afterQtyNums.length >= 2) {
-              const a = afterQtyNums[0], b = afterQtyNums[1], rest = afterQtyNums.slice(2);
-              const mult = 1 + gst / 100;
-              const matchesB = rest.some(x => x > 0 && (Math.abs(qty * b - x) <= Math.max(3, x * 0.04) || Math.abs(qty * b * mult - x) <= Math.max(4, x * 0.05)));
-              const matchesA = rest.some(x => x > 0 && (Math.abs(qty * a - x) <= Math.max(3, x * 0.04) || Math.abs(qty * a * mult - x) <= Math.max(4, x * 0.05)));
-              if (matchesB && !matchesA && a >= b) {
-                // Column order is [MRP, Buy Rate, ...Amt] (e.g. Samudra Logistics, M.R Homemade Foods!)
-                mrp = a;
-                rate = b;
-              } else if (matchesA) {
-                // Column order is [Buy Rate, Gross, ...] (e.g. Essar Trading!)
-                rate = a;
-              } else if (a > b && b > 0 && rest.length >= 1 && rest[rest.length - 1] > b) {
-                // Likely [MRP, Rate, ...Total]
-                mrp = a;
-                rate = b;
+            if (!solvedPbt) {
+              qty = anchoredQty > 0 ? anchoredQty : (nums.length >= 1 && nums[0] > 0 && nums[0] < 100000 ? nums[0] : 1);
+              let afterQtyNums = nums;
+              if (unitQtyM) {
+                const qIdx = nums.findIndex(n => Math.abs(n - qty) < 0.001);
+                if (qIdx > -1) afterQtyNums = nums.slice(qIdx + 1);
               } else {
-                rate = a;
-                // Self-correct single-digit OCR slip in Rate from Gross / Qty (e.g. 1383 / 12 = 115.25 vs OCR 116.26)
-                if (qty > 0 && b > 0) {
-                  const derived = Math.round((b / qty) * 100) / 100;
-                  if (Math.abs(qty * rate - b) > Math.max(1.5, b * 0.005) && Math.abs(derived - rate) / Math.max(rate, 1) < 0.20) {
-                    rate = derived;
+                afterQtyNums = nums.slice(1);
+              }
+              if (afterQtyNums.length >= 2) {
+                const a = afterQtyNums[0], b = afterQtyNums[1], rest = afterQtyNums.slice(2);
+                const matchesB = rest.some(x => x > 0 && (Math.abs(qty * b - x) <= Math.max(3, x * 0.04) || Math.abs(qty * b * mult - x) <= Math.max(4, x * 0.05)));
+                const matchesA = rest.some(x => x > 0 && (Math.abs(qty * a - x) <= Math.max(3, x * 0.04) || Math.abs(qty * a * mult - x) <= Math.max(4, x * 0.05)));
+                if (matchesB && !matchesA && a >= b) { mrp = a; rate = b; }
+                else if (matchesA) { rate = a; }
+                else if (a > b && b > 0 && rest.length >= 1 && rest[rest.length - 1] > b) { mrp = a; rate = b; }
+                else {
+                  rate = a;
+                  if (qty > 0 && b > 0) {
+                    const derived = Math.round((b / qty) * 100) / 100;
+                    if (Math.abs(qty * rate - b) > Math.max(1.5, b * 0.005) && Math.abs(derived - rate) / Math.max(rate, 1) < 0.20) rate = derived;
                   }
                 }
+              } else if (afterQtyNums.length === 1) {
+                rate = afterQtyNums[0];
               }
-            } else if (afterQtyNums.length === 1) {
-              rate = afterQtyNums[0];
             }
 
             if (mrp <= 0) {
@@ -7339,7 +7422,11 @@ STRICT RULES:
               badge.classList.toggle('hidden', !isB2b);
               if (isB2b) {
                 const nextB2bNo = ((biz.settings && biz.settings.b2bInvoicePrefix) || 'B2B-26-') + String(biz.nextB2bInvoiceSeq || 1).padStart(4, '0');
-                badge.textContent = `🏛️ B2B Series (${nextB2bNo}) · POS: ${getPlaceOfSupplyLabel(val, biz.settings && biz.settings.gstin)}`;
+                const d = decodeGstinDetails(val);
+                const chkHtml = d.valid
+                  ? `<span class="text-emerald-700">✅ Valid</span>`
+                  : `<span class="text-red-600 font-bold">❌ Checksum Typo!</span>`;
+                badge.innerHTML = `🏛️ B2B (${nextB2bNo}) · ${chkHtml} · ${escapeHtml(getPlaceOfSupplyLabel(val, biz.settings && biz.settings.gstin))} · <a href="https://services.gst.gov.in/services/searchtp" target="_blank" rel="noopener noreferrer" onclick="try{navigator.clipboard?.writeText('${escapeHtml(String(val || '').trim().toUpperCase())}');}catch(_){}" class="underline text-blue-700">GST Portal ↗</a>`;
               }
             }
             if (isB2b) {
@@ -8662,7 +8749,14 @@ STRICT RULES:
                     <input id="pur-supplier" autocomplete="off" type="text" value="${escapeHtml(purchaseForm.supplierName)}" placeholder="Type or tap to pick saved supplier..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-medium" />
                     <div id="pur-supplier-dropdown" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-40 max-h-64 overflow-y-auto"></div>
                   </div>
-                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier GSTIN</label><input id="pur-gstin" type="text" value="${escapeHtml(purchaseForm.supplierGstin)}" placeholder="Enter Supplier GSTIN" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-mono" /></div>
+                  <div>
+                    <div class="flex items-center justify-between mb-1">
+                      <label class="block text-xs font-semibold text-slate-600">Supplier GSTIN</label>
+                      <button type="button" id="pur-verify-gstin-btn" class="text-[10px] font-bold text-blue-600 hover:underline">🔍 Check on GST Portal ↗</button>
+                    </div>
+                    <input id="pur-gstin" type="text" maxlength="15" value="${escapeHtml(purchaseForm.supplierGstin)}" placeholder="Enter 15-digit Supplier GSTIN" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-mono" />
+                    <div id="pur-gstin-status" class="mt-1 text-[10px] font-semibold"></div>
+                  </div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Invoice No *</label><input id="pur-billno" type="text" value="${escapeHtml(purchaseForm.billNo)}" placeholder="Enter Invoice Number" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Address &amp; Contact</label><input id="pur-address" type="text" value="${escapeHtml(purchaseForm.supplierAddress)}" placeholder="Auto-filled from bill or enter manually" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Bill Date</label><input id="pur-date" type="date" value="${purchaseForm.date}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
@@ -8921,7 +9015,42 @@ STRICT RULES:
             purSupInp.focus();
             if (refreshPurPartyDrop) refreshPurPartyDrop();
           });
-          document.getElementById('pur-gstin').addEventListener('input', e => { purchaseForm.supplierGstin = e.target.value; });
+          const updatePurGstinStatus = (val) => {
+            const stEl = document.getElementById('pur-gstin-status');
+            if (!stEl) return;
+            const g = String(val || '').trim().toUpperCase();
+            if (!g) { stEl.innerHTML = ''; return; }
+            if (g.length < 15) {
+              stEl.innerHTML = `<span class="text-slate-500">${g.length}/15 chars</span>`;
+              return;
+            }
+            const d = decodeGstinDetails(g);
+            const matchedParty = (biz.parties || []).find(p => String(p.gstin || '').trim().toUpperCase() === g);
+            if (d.valid) {
+              stEl.innerHTML = `<span class="text-emerald-700">✅ Valid · ${escapeHtml(d.stateName)} (${d.stateCode}) · ${escapeHtml(d.entityType)}${matchedParty ? ` · Saved: <strong>${escapeHtml(matchedParty.name)}</strong>` : ''}</span>`;
+              if (matchedParty && !(purchaseForm.supplierName || '').trim()) {
+                purchaseForm.supplierName = matchedParty.name;
+                const supInp = document.getElementById('pur-supplier');
+                if (supInp) supInp.value = matchedParty.name;
+              }
+            } else {
+              stEl.innerHTML = `<span class="text-red-600">❌ ${escapeHtml(d.reason || 'Invalid GSTIN Checksum — check 0/O or 1/I typo!')}</span>`;
+            }
+          };
+          updatePurGstinStatus(purchaseForm.supplierGstin);
+          document.getElementById('pur-gstin').addEventListener('input', e => {
+            purchaseForm.supplierGstin = e.target.value.toUpperCase();
+            updatePurGstinStatus(purchaseForm.supplierGstin);
+          });
+          document.getElementById('pur-verify-gstin-btn')?.addEventListener('click', () => {
+            const g = String(purchaseForm.supplierGstin || '').trim().toUpperCase();
+            if (!g) { showToast('Enter a 15-digit GSTIN first', 'error'); return; }
+            const d = decodeGstinDetails(g);
+            if (!d.valid) showToast('⚠️ ' + (d.reason || 'Invalid GSTIN checksum!'), 'error');
+            else showToast(`✅ Valid Checksum (${d.stateName} · ${d.entityType}) — GSTIN copied! Paste on GST Portal.`, 'success');
+            try { navigator.clipboard?.writeText(g); } catch (_) {}
+            window.open('https://services.gst.gov.in/services/searchtp', '_blank', 'noopener,noreferrer');
+          });
           document.getElementById('pur-address').addEventListener('input', e => { purchaseForm.supplierAddress = e.target.value; });
           document.getElementById('pur-billno').addEventListener('input', e => { purchaseForm.billNo = e.target.value; });
           document.getElementById('pur-date').addEventListener('change', e => { purchaseForm.date = e.target.value; });
@@ -19364,7 +19493,8 @@ STRICT RULES:
             renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
             return;
           } catch (err) {
-            showToast('AI scan failed — falling back to built-in PDF parser', 'info');
+            window.__lastAiScanErr = (err && err.message) ? err.message : 'Error';
+            showToast('AI fallback (' + window.__lastAiScanErr + ') — using built-in PDF parser', 'info');
           }
         }
 
