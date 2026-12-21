@@ -2371,14 +2371,50 @@ STRICT RULES:
           return { parsed: JSON.parse(cleaned), cleaned };
         };
 
+        const preferredModels = ['gemini-helium', 'gemini-3.6-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+        const discoverActiveModels = async () => {
+          try {
+            const lr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+            if (!lr.ok) return [];
+            const lj = await lr.json();
+            const list = (lj && Array.isArray(lj.models)) ? lj.models : [];
+            return list
+              .filter(m => m && m.name && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+              .map(m => String(m.name).replace(/^models\//, ''))
+              .filter(n => /gemini/i.test(n) && !/embedding|tts|imagen|veo|live|audio|robotics|computer/i.test(n))
+              .sort((a, b) => {
+                const sc = (s) => (/helium/i.test(s) ? 40 : /flash/i.test(s) ? 30 : /neon/i.test(s) ? 20 : 10) + (/lite/i.test(s) ? 2 : 5);
+                return sc(b) - sc(a);
+              })
+              .slice(0, 4);
+          } catch (_) { return []; }
+        };
+
         let result = null;
         let lastErr = null;
-        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
-          try {
-            result = await callGeminiModel(model, mimeType, base64);
-            break;
-          } catch (e) {
-            lastErr = e;
+        const tried = new Set();
+        const tryModelList = async (models, mType, b64Data) => {
+          for (const model of models) {
+            const key = model + '|' + mType;
+            if (tried.has(key)) continue;
+            tried.add(key);
+            try {
+              const r = await callGeminiModel(model, mType, b64Data);
+              if (r) return r;
+            } catch (e) {
+              lastErr = e;
+            }
+          }
+          return null;
+        };
+
+        result = await tryModelList(preferredModels, mimeType, base64);
+        // Auto-discover latest active Gemini models for this API key if preferred models returned 404/error
+        let dynamicModels = [];
+        if (!result) {
+          dynamicModels = await discoverActiveModels();
+          if (dynamicModels.length) {
+            result = await tryModelList(dynamicModels, mimeType, base64);
           }
         }
         // If PDF inline_data failed, render PDF page 1 as crisp JPEG and send to Gemini Vision
@@ -2395,12 +2431,7 @@ STRICT RULES:
             const imgB64 = cv.toDataURL('image/jpeg', 0.92).split(',')[1] || '';
             cv.width = 0; cv.height = 0;
             if (imgB64) {
-              for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
-                try {
-                  result = await callGeminiModel(model, 'image/jpeg', imgB64);
-                  break;
-                } catch (e) { lastErr = e; }
-              }
+              result = await tryModelList([...dynamicModels, ...preferredModels], 'image/jpeg', imgB64);
             }
           } catch (_) {}
         }
@@ -19540,8 +19571,9 @@ STRICT RULES:
               : `PDF "${file.name}" read — Supplier detected (${parsed.supplierName || 'None'}), please verify or add item rows below.`;
             showToast(count ? `Detected ${count} item(s)! Verify & set ESP.` : 'PDF read — please verify fields', count ? 'success' : 'info');
           } catch (err) {
-            purchaseForm.scanStatus = `Could not read PDF "${file.name}". Try Paste Text or connect AI OCR.`;
-            showToast('PDF read failed', 'error');
+            const pdfMsg = (err && err.message) ? err.message : 'Unreadable PDF';
+            purchaseForm.scanStatus = `Could not read PDF "${file.name}" (${pdfMsg}). Try Camera Scan or Paste Text.`;
+            showToast('PDF read failed: ' + pdfMsg, 'error');
           }
           renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
         } else if (isImg) {
