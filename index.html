@@ -1015,6 +1015,7 @@ create policy "Allow public access to erp_store"
             { key: 'dashboard', label: 'Home / Quick Entry Screen' },
             { key: 'reports', label: 'General Reports (Sales, Pur, Stock, P&L)' },
             { key: 'gstReports', label: 'GST Filings (GSTR-1, 2A/2B, 3B)' },
+            { key: 'activityLog', label: 'Daily Activity / Day Book (All Entries)' },
             { key: 'users', label: 'Staff Logins & Permissions' }
           ]
         }
@@ -1024,6 +1025,7 @@ create policy "Allow public access to erp_store"
 
       const TENANT_NAV_ITEMS = [
         { id: 'dashboard', label: 'Home (Quick Entry)', icon: 'home', perm: 'dashboard', kbd: 'Alt+H', subtitle: 'Select an action below to start recording entries' },
+        { id: 'activity_log', label: 'Daily Activity / Day Book', icon: 'activity', perm: 'activityLog', kbd: 'Alt+Y', subtitle: 'All sales, purchases, payments, receipts & expenses in one live timeline' },
         { id: 'sales', label: 'Sales / New Bill', icon: 'receipt', perm: 'sales', kbd: 'F8', subtitle: 'Fast GST billing with automatic CGST/SGST & IGST' },
         { id: 'purchase', label: 'Purchase Entry', icon: 'truck', perm: 'purchase', kbd: 'F9', subtitle: 'Upload a purchase bill to auto-read items & GST, or enter manually' },
         { id: 'inventory', label: 'Stock Entry', icon: 'package-plus', perm: 'inventory', kbd: 'Alt+K', subtitle: 'Add new items with barcode, HSN, GST & opening stock' },
@@ -1126,7 +1128,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
               isOwner: true,
               mustChangePassword: !!opts.mustChangePassword,
               active: true,
-              permissions: { dashboard: true, sales: true, purchase: true, inventory: true, accounts: true, reports: true, editBills: true, users: true }
+              permissions: { dashboard: true, sales: true, purchase: true, inventory: true, accounts: true, reports: true, editBills: true, activityLog: true, users: true }
             }
           ],
           products: [],
@@ -1644,8 +1646,9 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         roundOff: 0, cashTendered: '', notes: '',
         date: todayISO(0), search: '', subTab: 'pos'
       };
-      let salesHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentMode: 'ALL' };
-      let purchaseHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentStatus: 'ALL' };
+      let salesHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentMode: 'ALL', open: false };
+      let purchaseHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentStatus: 'ALL', open: false };
+      let activityLogFilter = { fromDate: todayISO(0), toDate: todayISO(0), type: 'ALL', search: '' };
       let pmSearch = '';
       let oqState = { tab: 'quote', partyName: '', partyPhone: '', partyAddress: '', date: todayISO(0), notes: '', items: [] };
       let retState = { tab: 'sales_ret', billSearch: '', selectedBillId: '', billItems: [] };
@@ -1673,7 +1676,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         date: todayISO(0), taxType: 'INTRA', paymentStatus: 'Bank / UPI',
         billDiscount: 0, billDiscountPct: 0,
         freightCharge: 0, otherCharges: 0, otherChargesLabel: 'Loading / Others',
-        roundOff: 0, vehicleNo: '',
+        roundOff: 0, vehicleNo: '', notes: '',
         subTab: 'entry', scanStatus: '', scanNeedsReview: false, uploadedImagePreview: '', pasteText: ''
       };
 
@@ -1701,6 +1704,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
             otherChargesLabel: purchaseForm.otherChargesLabel || 'Loading / Others',
             roundOff: Number(purchaseForm.roundOff) || 0,
             vehicleNo: purchaseForm.vehicleNo || '',
+            notes: purchaseForm.notes || '',
             subTab: purchaseForm.subTab || 'entry',
             scanStatus: purchaseForm.scanStatus || '',
             pasteText: (purchaseForm.pasteText || '').slice(0, 20000)
@@ -1762,7 +1766,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         savePosDraft();
         try { if (platform.session && currentView) localStorage.setItem(LAST_VIEW_KEY, currentView); } catch (e) {}
       });
-      let accountsFilter = { book: 'ALL', search: '', viewTab: 'ledger', formType: 'Payment', selectedParty: '', prefillAmount: '' };
+      let accountsFilter = { book: 'ALL', search: '', viewTab: 'ledger', voucherFilter: 'ALL', formType: 'Payment', selectedParty: '', prefillAmount: '', splitModes: [{ account: 'Cash Counter', amount: '', refNo: '' }] };
       let inventorySearch = '';
       let reportTab = 'sales';
       let reportState = {
@@ -1791,6 +1795,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
               parsed.businesses.forEach(b => {
                 (b.users || []).forEach(u => {
                   if (u.isOwner && u.permissions && u.permissions.editBills === undefined) u.permissions.editBills = true;
+                  if (u.isOwner && u.permissions && u.permissions.activityLog === undefined) u.permissions.activityLog = true;
                 });
                 if (!Array.isArray(b.expenses)) b.expenses = [];
                 if (!Array.isArray(b.quotations)) b.quotations = [];
@@ -5619,6 +5624,7 @@ STRICT RULES:
         else if (currentView === 'gst_filings') renderGstFilings(container, biz);
         else if (currentView === 'accounting_pro') renderAccountingPro(container, biz);
         else if (currentView === 'staff_hr') renderStaffHR(container, biz);
+        else if (currentView === 'activity_log') renderActivityLog(container, biz);
         else if (currentView === 'reports') renderReports(container, biz);
         else if (currentView === 'users') renderUsers(container, biz);
         else if (currentView === 'settings') renderSettings(container, biz);
@@ -6563,6 +6569,276 @@ STRICT RULES:
         if (backdrop) backdrop.onclick = closeMobileMoreSheet;
       }
 
+      // ================= DAILY ACTIVITY / DAY BOOK (UNIFIED LIVE TIMELINE) =================
+      function renderActivityLog(el, biz) {
+        const af = activityLogFilter;
+        const td = todayISO(0);
+        const q = (af.search || '').trim().toLowerCase();
+
+        // Collect all activities across Sales, Purchases, Ledger (Receipts/Payments), Expenses, Returns & Edits
+        const entries = [];
+
+        (biz.sales || []).forEach(s => {
+          entries.push({
+            date: s.date || '', time: s.createdAtTime || '', type: 'Sales',
+            ref: s.invoiceNo || '', party: s.customerName || 'Walk-in Customer',
+            mode: s.paymentMode || 'Cash', amount: Number(s.grandTotal) || 0,
+            flow: 'in', user: s.createdBy || 'Staff',
+            note: `${(s.items || []).length} item(s)${s.notes ? ' · ' + s.notes : ''}`,
+            viewId: 'sales', itemId: s.id, actionAttr: `data-act-view-sale="${s.id}"`
+          });
+        });
+
+        (biz.purchases || []).forEach(p => {
+          entries.push({
+            date: p.date || '', time: p.createdAtTime || '', type: 'Purchase',
+            ref: p.billNo || '', party: p.supplierName || 'Supplier',
+            mode: p.paymentStatus || 'Credit', amount: Number(p.grandTotal) || 0,
+            flow: 'out', user: p.createdBy || 'Staff',
+            note: `${(p.items || []).length} item(s)${p.vehicleNo ? ' · ' + p.vehicleNo : ''}`,
+            viewId: 'purchase', itemId: p.id, actionAttr: `data-act-view-pur="${p.id}"`
+          });
+        });
+
+        (biz.ledger || []).forEach(l => {
+          const cat = (l.category || '').toLowerCase();
+          // Skip auto-generated Sales / Purchase mirror entries so Day Book doesn't double-list them
+          if (cat === 'sales' || cat.startsWith('sales (partial') || cat === 'purchase') return;
+          const isIn = l.type === 'Receipt' || l.type === 'Income';
+          entries.push({
+            date: l.date || '', time: l.createdAtTime || '', type: isIn ? 'Receipt' : 'Payment',
+            ref: l.ref || l.category || '', party: l.partyName || l.narration || l.category || 'General',
+            mode: l.account || 'Cash Counter', amount: Number(l.amount) || 0,
+            flow: isIn ? 'in' : 'out', user: l.createdBy || 'Staff',
+            note: l.narration || l.category || '',
+            viewId: 'accounts', itemId: l.id, actionAttr: ''
+          });
+        });
+
+        (biz.expenses || []).forEach(ex => {
+          entries.push({
+            date: ex.date || '', time: ex.createdAtTime || '', type: 'Expense',
+            ref: ex.billNo || ex.expType || 'Expense', party: ex.vendorName || ex.category || 'Shop Expense',
+            mode: ex.account || ex.paymentMode || 'Cash Counter', amount: Number(ex.netAmount || ex.total || ex.amount) || 0,
+            flow: 'out', user: ex.createdBy || 'Staff',
+            note: ex.notes || ex.note || ex.category || ex.expType || '',
+            viewId: 'expenses', itemId: ex.id, actionAttr: ''
+          });
+        });
+
+        (biz.salesReturns || []).forEach(r => {
+          entries.push({
+            date: r.date || '', time: r.createdAtTime || '', type: 'Return',
+            ref: r.creditNoteNo || r.origInvoiceNo || 'Sales Return', party: r.customerName || 'Customer',
+            mode: r.refundMode || 'Cash', amount: Number(r.total) || 0,
+            flow: 'out', user: r.createdBy || 'Staff',
+            note: 'Sales Return (Credit Note)', viewId: 'returns', itemId: r.id, actionAttr: ''
+          });
+        });
+
+        (biz.salesEditHistory || []).forEach(eh => {
+          entries.push({
+            date: eh.date || '', time: eh.time || '', type: 'Edit/Audit',
+            ref: eh.invoiceNo || 'Audit', party: eh.action || 'Edited',
+            mode: eh.counterName || 'Counter', amount: Number(eh.newTotal) || 0,
+            flow: 'neutral', user: eh.editedBy || 'Staff',
+            note: eh.changes || 'Bill modified', viewId: 'sales', itemId: eh.id, actionAttr: ''
+          });
+        });
+
+        // Sort newest first by date + time
+        entries.sort((a, b) => {
+          const dc = (b.date || '').localeCompare(a.date || '');
+          if (dc !== 0) return dc;
+          return (b.time || '').localeCompare(a.time || '');
+        });
+
+        const filtered = entries.filter(e => {
+          if (af.fromDate && e.date < af.fromDate) return false;
+          if (af.toDate && e.date > af.toDate) return false;
+          if (af.type && af.type !== 'ALL' && e.type !== af.type) return false;
+          if (q && !(
+            (e.party || '').toLowerCase().includes(q) ||
+            (e.ref || '').toLowerCase().includes(q) ||
+            (e.user || '').toLowerCase().includes(q) ||
+            (e.note || '').toLowerCase().includes(q) ||
+            (e.mode || '').toLowerCase().includes(q)
+          )) return false;
+          return true;
+        });
+
+        const sumBy = t => filtered.filter(x => x.type === t).reduce((s, x) => s + x.amount, 0);
+        const totSales = sumBy('Sales');
+        const totPur = sumBy('Purchase');
+        const totRec = sumBy('Receipt');
+        const totPay = sumBy('Payment');
+        const totExp = sumBy('Expense');
+
+        const badgeCls = {
+          'Sales': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          'Purchase': 'bg-blue-100 text-blue-800 border-blue-200',
+          'Receipt': 'bg-teal-100 text-teal-800 border-teal-200',
+          'Payment': 'bg-rose-100 text-rose-800 border-rose-200',
+          'Expense': 'bg-amber-100 text-amber-800 border-amber-200',
+          'Return': 'bg-orange-100 text-orange-800 border-orange-200',
+          'Edit/Audit': 'bg-slate-200 text-slate-700 border-slate-300'
+        };
+
+        const presetAct = (af.fromDate === td && af.toDate === td) ? 'today'
+          : (af.fromDate === todayISO(-1) && af.toDate === todayISO(-1)) ? 'yesterday'
+          : (af.fromDate === todayISO(-6) && af.toDate === td) ? '7d'
+          : (!af.fromDate && !af.toDate) ? 'all' : 'custom';
+
+        el.innerHTML = `
+          <div class="space-y-4">
+            <!-- Header & Quick Date Bar -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="activity" class="w-5 h-5 text-emerald-600"></i>Daily Activity / Day Book</h2>
+                  <p class="text-xs text-slate-500">All bills, purchases, receipts, payments &amp; expenses with staff names in one place.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                  <button type="button" data-act-preset="today" class="px-2.5 py-1.5 rounded-lg border font-bold ${presetAct === 'today' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 text-slate-700'}">Today</button>
+                  <button type="button" data-act-preset="yesterday" class="px-2.5 py-1.5 rounded-lg border font-bold ${presetAct === 'yesterday' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 text-slate-700'}">Yesterday</button>
+                  <button type="button" data-act-preset="7d" class="px-2.5 py-1.5 rounded-lg border font-bold ${presetAct === '7d' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 text-slate-700'}">7 Days</button>
+                  <button type="button" data-act-preset="all" class="px-2.5 py-1.5 rounded-lg border font-bold ${presetAct === 'all' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 text-slate-700'}">All</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+                <div class="sm:col-span-5">
+                  <input id="act-search" type="text" value="${escapeHtml(af.search)}" placeholder="Search party, staff name, bill #, payment mode..." class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-xs" />
+                </div>
+                <div class="grid grid-cols-2 sm:col-span-4 gap-2">
+                  <input id="act-from" type="date" value="${escapeHtml(af.fromDate)}" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white text-xs" />
+                  <input id="act-to" type="date" value="${escapeHtml(af.toDate)}" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white text-xs" />
+                </div>
+                <div class="sm:col-span-3">
+                  <select id="act-type" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white text-xs font-bold">
+                    ${['ALL', 'Sales', 'Purchase', 'Receipt', 'Payment', 'Expense', 'Return', 'Edit/Audit'].map(t => `<option value="${t}" ${af.type === t ? 'selected' : ''}>${t === 'ALL' ? 'All Activities (' + filtered.length + ')' : t}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Summary KPI Strip -->
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div class="bg-white rounded-2xl border border-emerald-200 p-3 shadow-sm">
+                <div class="text-[10px] font-bold uppercase text-emerald-700">Sales</div>
+                <div class="text-sm sm:text-base font-extrabold text-emerald-800 mt-0.5 truncate">${fmtINR(totSales)}</div>
+              </div>
+              <div class="bg-white rounded-2xl border border-blue-200 p-3 shadow-sm">
+                <div class="text-[10px] font-bold uppercase text-blue-700">Purchases</div>
+                <div class="text-sm sm:text-base font-extrabold text-blue-800 mt-0.5 truncate">${fmtINR(totPur)}</div>
+              </div>
+              <div class="bg-white rounded-2xl border border-teal-200 p-3 shadow-sm">
+                <div class="text-[10px] font-bold uppercase text-teal-700">Receipts In</div>
+                <div class="text-sm sm:text-base font-extrabold text-teal-800 mt-0.5 truncate">${fmtINR(totRec)}</div>
+              </div>
+              <div class="bg-white rounded-2xl border border-rose-200 p-3 shadow-sm">
+                <div class="text-[10px] font-bold uppercase text-rose-700">Payments Out</div>
+                <div class="text-sm sm:text-base font-extrabold text-rose-800 mt-0.5 truncate">${fmtINR(totPay)}</div>
+              </div>
+              <div class="col-span-2 sm:col-span-1 bg-white rounded-2xl border border-amber-200 p-3 shadow-sm">
+                <div class="text-[10px] font-bold uppercase text-amber-800">Expenses</div>
+                <div class="text-sm sm:text-base font-extrabold text-amber-900 mt-0.5 truncate">${fmtINR(totExp)}</div>
+              </div>
+            </div>
+
+            <!-- Activity Feed: Mobile Card List (< 768px) + Desktop Table (>= 768px) -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs">
+                <span class="font-bold text-slate-800">Activity Timeline (${filtered.length} entries)</span>
+                <span class="text-slate-500">Newest first</span>
+              </div>
+              ${filtered.length ? `
+                <!-- Mobile Card Feed -->
+                <div class="md:hidden divide-y divide-slate-100">
+                  ${filtered.map(item => `
+                    <div class="p-3.5 space-y-1.5">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold shrink-0 ${badgeCls[item.type] || 'bg-slate-100 text-slate-700'}">${item.type}</span>
+                          <span class="text-xs font-bold text-slate-900 truncate">${escapeHtml(item.party)}</span>
+                        </div>
+                        <span class="text-sm font-extrabold shrink-0 ${item.flow === 'in' ? 'text-emerald-700' : item.flow === 'out' ? 'text-rose-700' : 'text-slate-700'}">${item.flow === 'in' ? '+' : item.flow === 'out' ? '-' : ''}${fmtINR(item.amount)}</span>
+                      </div>
+                      <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
+                        <span>${escapeHtml(item.ref)} · ${escapeHtml(item.mode)}</span>
+                        <span>${escapeHtml(item.date)}${item.time ? ' · ' + escapeHtml(item.time) : ''}</span>
+                      </div>
+                      <div class="flex items-center justify-between gap-2 text-[11px]">
+                        <span class="text-slate-500 truncate">👤 <strong>${escapeHtml(item.user)}</strong>${item.note ? ' · ' + escapeHtml(item.note) : ''}</span>
+                        ${item.actionAttr ? `<button type="button" ${item.actionAttr} class="shrink-0 text-emerald-700 font-bold underline">View</button>` : ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+                <!-- Desktop Table -->
+                <div class="hidden md:block overflow-x-auto">
+                  <table class="w-full text-left text-xs sm:text-sm">
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+                      <tr>
+                        <th class="px-4 py-3">Date &amp; Time</th>
+                        <th class="px-4 py-3">Type</th>
+                        <th class="px-4 py-3">Ref / Bill #</th>
+                        <th class="px-4 py-3">Party / Details</th>
+                        <th class="px-4 py-3">Mode</th>
+                        <th class="px-4 py-3">Staff</th>
+                        <th class="px-4 py-3 text-right">Amount</th>
+                        <th class="px-4 py-3 text-right">Open</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${filtered.map(item => `
+                        <tr class="hover:bg-slate-50/70">
+                          <td class="px-4 py-2.5 whitespace-nowrap text-xs"><div class="font-semibold text-slate-800">${escapeHtml(item.date)}</div><div class="text-[10px] text-slate-400">${escapeHtml(item.time || '-')}</div></td>
+                          <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full border text-[11px] font-bold ${badgeCls[item.type] || 'bg-slate-100 text-slate-700'}">${item.type}</span></td>
+                          <td class="px-4 py-2.5 font-mono text-xs font-semibold text-slate-700">${escapeHtml(item.ref || '-')}</td>
+                          <td class="px-4 py-2.5"><div class="font-semibold text-slate-900">${escapeHtml(item.party)}</div>${item.note ? `<div class="text-[11px] text-slate-400 truncate max-w-[260px]">${escapeHtml(item.note)}</div>` : ''}</td>
+                          <td class="px-4 py-2.5 text-xs text-slate-600">${escapeHtml(item.mode)}</td>
+                          <td class="px-4 py-2.5 text-xs font-semibold text-slate-700">${escapeHtml(item.user)}</td>
+                          <td class="px-4 py-2.5 text-right font-extrabold whitespace-nowrap ${item.flow === 'in' ? 'text-emerald-700' : item.flow === 'out' ? 'text-rose-700' : 'text-slate-700'}">${item.flow === 'in' ? '+' : item.flow === 'out' ? '-' : ''}${fmtINR(item.amount)}</td>
+                          <td class="px-4 py-2.5 text-right whitespace-nowrap">${item.actionAttr ? `<button type="button" ${item.actionAttr} class="text-xs font-bold text-emerald-700 hover:underline">Print / View</button>` : `<span class="text-[11px] text-slate-400">—</span>`}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : `<div class="p-10 text-center text-sm text-slate-500">No activities found for this date/filter.</div>`}
+            </div>
+          </div>
+        `;
+
+        const rerenderAct = (focusId, selPos) => {
+          renderActivityLog(el, biz); if (window.lucide) lucide.createIcons();
+          if (focusId) {
+            const fEl = document.getElementById(focusId);
+            if (fEl) { fEl.focus(); if (typeof selPos === 'number' && fEl.setSelectionRange) { try { fEl.setSelectionRange(selPos, selPos); } catch (e) {} } }
+          }
+        };
+        document.getElementById('act-search')?.addEventListener('input', e => { activityLogFilter.search = e.target.value; rerenderAct('act-search', e.target.selectionStart); });
+        document.getElementById('act-from')?.addEventListener('change', e => { activityLogFilter.fromDate = e.target.value; rerenderAct(); });
+        document.getElementById('act-to')?.addEventListener('change', e => { activityLogFilter.toDate = e.target.value; rerenderAct(); });
+        document.getElementById('act-type')?.addEventListener('change', e => { activityLogFilter.type = e.target.value; rerenderAct(); });
+        el.querySelectorAll('[data-act-preset]').forEach(btn => btn.addEventListener('click', () => {
+          const p = btn.dataset.actPreset;
+          if (p === 'today') { activityLogFilter.fromDate = td; activityLogFilter.toDate = td; }
+          else if (p === 'yesterday') { activityLogFilter.fromDate = todayISO(-1); activityLogFilter.toDate = todayISO(-1); }
+          else if (p === '7d') { activityLogFilter.fromDate = todayISO(-6); activityLogFilter.toDate = td; }
+          else { activityLogFilter.fromDate = ''; activityLogFilter.toDate = ''; }
+          rerenderAct();
+        }));
+        el.querySelectorAll('[data-act-view-sale]').forEach(btn => btn.addEventListener('click', () => {
+          const s = (biz.sales || []).find(x => x.id === btn.dataset.actViewSale);
+          if (s) openInvoiceModal(s, biz);
+        }));
+        el.querySelectorAll('[data-act-view-pur]').forEach(btn => btn.addEventListener('click', () => {
+          const p = (biz.purchases || []).find(x => x.id === btn.dataset.actViewPur);
+          if (p) openPurchaseBillModal(p, biz);
+        }));
+      }
+
       function renderHomeActionHub(el, biz) {
         const boxes = [
           { id: 'sales', perm: 'sales', title: 'Sales / New Bill Entry', subtitle: 'Create customer GST bills (CGST/SGST or IGST) & print receipts', cta: 'Open Sales Billing', icon: 'receipt', bg: 'bg-emerald-50', iconBg: 'bg-emerald-600 text-white', border: 'border-emerald-200 hover:border-emerald-400', badgeText: biz.sales.length ? `${biz.sales.length} bills recorded` : 'Start billing', ctaColor: 'text-emerald-700' },
@@ -6593,8 +6869,8 @@ STRICT RULES:
         ];
 
         const mobileSecondaryTiles = [
+          { label: 'Daily Activity', icon: 'activity', perm: 'activityLog', view: 'activity_log', badge: 'Live' },
           { label: 'Expenses', icon: 'receipt-text', perm: 'accounts', view: 'expenses', badge: (biz.expenses && biz.expenses.length) ? biz.expenses.length : '' },
-          { label: 'Item Lookup', icon: 'search-code', perm: 'inventory', view: 'item_details', badge: '' },
           { label: 'Counter Close', icon: 'calculator', perm: 'daily_closing', view: 'daily_closing', badge: '' },
           { label: 'GST & Reports', icon: 'bar-chart-3', perm: 'reports', view: 'reports', badge: '' }
         ].filter(t => hasPerm(t.perm));
@@ -7241,13 +7517,23 @@ STRICT RULES:
                       <select id="pos-tax-mode" class="w-1/2 px-1.5 py-2 text-[11px] font-semibold border border-slate-300 rounded-lg bg-white"><option value="INCLUSIVE" ${posForm.taxMode === 'INCLUSIVE' ? 'selected' : ''}>Incl.</option><option value="EXCLUSIVE" ${posForm.taxMode === 'EXCLUSIVE' ? 'selected' : ''}>Excl.</option></select>
                     </div>
                   </div>
-                  <div>
+                  <div class="col-span-2 sm:col-span-1">
                     <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Payment Mode</label>
+                    <div class="grid grid-cols-5 gap-1 mb-1.5 sm:hidden p-1 rounded-xl bg-slate-100 border border-slate-200">
+                      ${[
+                        { v: 'Cash', l: 'Cash' },
+                        { v: 'UPI', l: 'UPI' },
+                        { v: 'Card', l: 'Card' },
+                        { v: 'Credit', l: 'Credit' },
+                        { v: 'Partial', l: 'Split' }
+                      ].map(m => `<button type="button" data-pos-qpay="${m.v}" class="py-1.5 px-1 rounded-lg text-[11px] font-bold text-center transition truncate ${posForm.paymentMode === m.v ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700'}">${m.l}</button>`).join('')}
+                    </div>
                     <select id="pos-payment" class="w-full px-2.5 py-2 text-xs font-bold border border-slate-300 rounded-lg bg-white">
-                      <option value="Cash" ${posForm.paymentMode === 'Cash' ? 'selected' : ''}>Cash Counter</option>
-                      <option value="UPI" ${posForm.paymentMode === 'UPI' ? 'selected' : ''}>UPI / GPay</option>
+                      <option value="Cash" ${posForm.paymentMode === 'Cash' ? 'selected' : ''}>Cash</option>
+                      <option value="UPI" ${posForm.paymentMode === 'UPI' ? 'selected' : ''}>UPI</option>
                       <option value="Card" ${posForm.paymentMode === 'Card' ? 'selected' : ''}>Card</option>
-                      <option value="Cheque" ${posForm.paymentMode === 'Cheque' ? 'selected' : ''}>Cheque / Bank</option>
+                      <option value="Cheque" ${posForm.paymentMode === 'Cheque' ? 'selected' : ''}>Cheque</option>
+                      ${getCustomBankCashAccounts(biz).map(a => `<option value="${escapeHtml(a.name)}" ${posForm.paymentMode === a.name ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
                       <option value="Credit" ${posForm.paymentMode === 'Credit' ? 'selected' : ''}>Credit Bill</option>
                       <option value="Partial" ${posForm.paymentMode === 'Partial' ? 'selected' : ''}>Partial / Split</option>
                     </select>
@@ -7255,7 +7541,7 @@ STRICT RULES:
                 </div>
 
                 <!-- Fast Hint Strip -->
-                <div class="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 bg-emerald-50/60 border border-emerald-100 rounded-xl px-3 py-2">
+                <div class="hidden lg:flex text-[11px] text-slate-500 flex-wrap items-center justify-between gap-2 bg-emerald-50/60 border border-emerald-100 rounded-xl px-3 py-2">
                   <span><strong>Fast Billing:</strong> Type item name or barcode (e.g. <code>comfort 40</code>) → Pick item → Cursor jumps to <strong>Qty</strong> → Press <strong>Enter</strong> (or tap <strong>+ Add Next Item</strong>) for the next row!</span>
                 </div>
 
@@ -7553,57 +7839,92 @@ STRICT RULES:
                   return true;
                 });
                 const filtTotal = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
-                const hasActiveFilter = !!(q || sf.fromDate || sf.toDate || sf.minAmt !== '' || sf.maxAmt !== '' || (sf.paymentMode && sf.paymentMode !== 'ALL'));
+                const activeFilterCount = (q ? 1 : 0) + ((sf.fromDate || sf.toDate) ? 1 : 0) + ((sf.minAmt !== '' || sf.maxAmt !== '') ? 1 : 0) + ((sf.paymentMode && sf.paymentMode !== 'ALL') ? 1 : 0);
+                const hasActiveFilter = activeFilterCount > 0;
+                const tdNow = todayISO(0);
+                const shPresetAct = (!sf.fromDate && !sf.toDate) ? 'all' : (sf.fromDate === tdNow && sf.toDate === tdNow) ? 'today' : (sf.fromDate === todayISO(-6) && sf.toDate === tdNow) ? '7d' : (sf.fromDate === tdNow.slice(0, 8) + '01' && sf.toDate === tdNow) ? 'month' : '';
                 return `
                   <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                     <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div class="text-sm font-bold text-slate-900">Saved Sales Invoices</div>
-                        <div class="text-xs text-slate-500">Showing <strong>${filteredSales.length}</strong> of ${biz.sales.length} bills · Filtered Total: <strong class="text-emerald-700">${fmtINR(filtTotal)}</strong></div>
+                        <div class="text-xs text-slate-500">Showing <strong>${filteredSales.length}</strong> of ${biz.sales.length} bills · Total: <strong class="text-emerald-700">${fmtINR(filtTotal)}</strong></div>
                       </div>
-                      <div class="flex items-center gap-1.5">
-                        ${hasActiveFilter ? `<button type="button" id="sales-hist-reset" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">✕ Clear Filters</button>` : ''}
-                        <button id="export-sales-csv" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Export / Save As</button>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" id="sales-hist-toggle-filter" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition ${sf.open || hasActiveFilter ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'}">
+                          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                          <span>Filters${activeFilterCount ? ` (${activeFilterCount})` : ''}</span>
+                          <i data-lucide="${sf.open ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
+                        </button>
+                        ${hasActiveFilter ? `<button type="button" id="sales-hist-reset" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">✕ Clear</button>` : ''}
+                        <button id="export-sales-csv" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Export</button>
                       </div>
                     </div>
-                    <!-- Advanced Filter Bar -->
-                    <div class="p-3.5 bg-slate-50/80 border-b border-slate-200 space-y-2.5">
-                      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs">
-                        <div class="sm:col-span-2">
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Search Party / Invoice # / Phone</label>
-                          <input id="sh-search" type="text" value="${escapeHtml(sf.search)}" placeholder="Type customer name or invoice no..." class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
-                        </div>
-                        <div>
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">From Date</label>
-                          <input id="sh-from-date" type="date" value="${escapeHtml(sf.fromDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
-                        </div>
-                        <div>
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">To Date</label>
-                          <input id="sh-to-date" type="date" value="${escapeHtml(sf.toDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
-                        </div>
-                        <div>
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Amount Range (₹)</label>
-                          <div class="flex items-center gap-1">
-                            <input id="sh-min-amt" type="number" min="0" value="${escapeHtml(sf.minAmt)}" placeholder="Min" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
-                            <input id="sh-max-amt" type="number" min="0" value="${escapeHtml(sf.maxAmt)}" placeholder="Max" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                    <!-- Always-Visible Quick Date Strip -->
+                    <div class="px-4 sm:px-5 py-2 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span class="text-slate-400 font-semibold mr-0.5">Quick Date:</span>
+                      <button type="button" data-sh-preset="today" class="px-2.5 py-1 rounded-lg border font-semibold transition ${shPresetAct === 'today' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 hover:border-emerald-400 text-slate-700'}">Today</button>
+                      <button type="button" data-sh-preset="7d" class="px-2.5 py-1 rounded-lg border font-semibold transition ${shPresetAct === '7d' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 hover:border-emerald-400 text-slate-700'}">Last 7 Days</button>
+                      <button type="button" data-sh-preset="month" class="px-2.5 py-1 rounded-lg border font-semibold transition ${shPresetAct === 'month' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 hover:border-emerald-400 text-slate-700'}">This Month</button>
+                      <button type="button" data-sh-preset="all" class="px-2.5 py-1 rounded-lg border font-semibold transition ${shPresetAct === 'all' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 hover:border-emerald-400 text-slate-700'}">All Dates</button>
+                    </div>
+                    <!-- Collapsible Advanced Filter Drawer -->
+                    ${sf.open ? `
+                      <div class="p-3.5 bg-slate-50 border-b border-slate-200">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+                          <div class="sm:col-span-2">
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Search Party / Invoice # / Phone</label>
+                            <input id="sh-search" type="text" value="${escapeHtml(sf.search)}" placeholder="Type customer name or invoice no..." class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">From Date</label>
+                            <input id="sh-from-date" type="date" value="${escapeHtml(sf.fromDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">To Date</label>
+                            <input id="sh-to-date" type="date" value="${escapeHtml(sf.toDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Amount Range (₹)</label>
+                            <div class="flex items-center gap-1">
+                              <input id="sh-min-amt" type="number" min="0" value="${escapeHtml(sf.minAmt)}" placeholder="Min" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                              <input id="sh-max-amt" type="number" min="0" value="${escapeHtml(sf.maxAmt)}" placeholder="Max" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                            </div>
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Payment Mode</label>
+                            <select id="sh-pay-mode" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold">
+                              ${['ALL', 'Cash', 'UPI', 'Bank / Card', 'Credit', 'Partial'].map(m => `<option value="${m}" ${sf.paymentMode === m ? 'selected' : ''}>${m === 'ALL' ? 'All Modes' : m}</option>`).join('')}
+                            </select>
                           </div>
                         </div>
-                        <div>
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Payment Mode</label>
-                          <select id="sh-pay-mode" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold">
-                            ${['ALL', 'Cash', 'UPI', 'Bank / Card', 'Credit', 'Partial'].map(m => `<option value="${m}" ${sf.paymentMode === m ? 'selected' : ''}>${m === 'ALL' ? 'All Modes' : m}</option>`).join('')}
-                          </select>
-                        </div>
                       </div>
-                      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span class="text-slate-400 font-semibold">Quick Date:</span>
-                        <button type="button" data-sh-preset="today" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700">Today</button>
-                        <button type="button" data-sh-preset="7d" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700">Last 7 Days</button>
-                        <button type="button" data-sh-preset="month" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700">This Month</button>
-                        <button type="button" data-sh-preset="all" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700">All Dates</button>
+                    ` : ''}
+                    ${filteredSales.length ? `
+                      <!-- Mobile Native Card List (< 768px) -->
+                      <div class="md:hidden divide-y divide-slate-100">
+                        ${filteredSales.map(s => `
+                          <div class="p-3.5 space-y-2">
+                            <div class="flex items-start justify-between gap-2">
+                              <div class="min-w-0">
+                                <div class="text-xs font-extrabold text-emerald-700">${escapeHtml(s.invoiceNo)} <span class="text-[11px] font-normal text-slate-400">· ${s.date}</span></div>
+                                <div class="text-sm font-bold text-slate-900 truncate mt-0.5">${escapeHtml(s.customerName)}</div>
+                              </div>
+                              <div class="text-right shrink-0">
+                                <div class="text-sm font-extrabold text-slate-900">${fmtINR(s.grandTotal)}</div>
+                                <span class="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">${escapeHtml(s.paymentMode)}</span>
+                              </div>
+                            </div>
+                            <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
+                              <button data-view-invoice="${s.id}" class="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">Print / Save</button>
+                              ${hasPerm('editBills') ? `<button data-edit-sale="${s.id}" class="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold">Edit</button><button data-del-sale="${s.id}" class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">Del</button>` : ''}
+                            </div>
+                          </div>
+                        `).join('')}
                       </div>
-                    </div>
-                    ${filteredSales.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Invoice #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Mode</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Action</th></tr></thead><tbody class="divide-y divide-slate-100">${filteredSales.map(s => `<tr><td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(s.invoiceNo)}</td><td class="px-4 py-3 whitespace-nowrap">${s.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(s.customerName)}</div>${(s.freightCharge || s.otherCharges || s.billDiscount) ? `<div class="text-[10px] text-slate-400">${s.billDiscount ? `Disc -${fmtINR(s.billDiscount)} ` : ''}${s.freightCharge ? `Freight +${fmtINR(s.freightCharge)} ` : ''}${s.otherCharges ? `${escapeHtml(s.otherChargesLabel || 'Others')} +${fmtINR(s.otherCharges)}` : ''}</div>` : ''}</td><td class="px-4 py-3">${escapeHtml(s.paymentMode)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(s.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-view-invoice="${s.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-sale="${s.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-sale="${s.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">${biz.sales.length ? 'No sales bills match your current filters.' : 'No sales bills recorded yet.'}</div>`}
+                      <!-- Desktop Table (>= 768px) -->
+                      <div class="hidden md:block overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Invoice #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Mode</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Action</th></tr></thead><tbody class="divide-y divide-slate-100">${filteredSales.map(s => `<tr><td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(s.invoiceNo)}</td><td class="px-4 py-3 whitespace-nowrap">${s.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(s.customerName)}</div>${(s.freightCharge || s.otherCharges || s.billDiscount) ? `<div class="text-[10px] text-slate-400">${s.billDiscount ? `Disc -${fmtINR(s.billDiscount)} ` : ''}${s.freightCharge ? `Freight +${fmtINR(s.freightCharge)} ` : ''}${s.otherCharges ? `${escapeHtml(s.otherChargesLabel || 'Others')} +${fmtINR(s.otherCharges)}` : ''}</div>` : ''}</td><td class="px-4 py-3">${escapeHtml(s.paymentMode)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(s.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-view-invoice="${s.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-sale="${s.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-sale="${s.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+                    ` : `<div class="p-10 text-center text-sm text-slate-500">${biz.sales.length ? 'No sales bills match your current filters.' : 'No sales bills recorded yet.'}</div>`}
                   </div>
                 `;
               })()}
@@ -8027,6 +8348,7 @@ STRICT RULES:
           document.getElementById('pos-tax-type').addEventListener('change', e => { posForm.taxType = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pos-tax-mode').addEventListener('change', e => { posForm.taxMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pos-payment').addEventListener('change', e => { posForm.paymentMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
+          el.querySelectorAll('[data-pos-qpay]').forEach(btn => btn.addEventListener('click', () => { posForm.paymentMode = btn.dataset.posQpay; renderSales(el, biz); if (window.lucide) lucide.createIcons(); }));
           const updatePosLiveGrandTotal = () => {
             const pre = Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0) + (Number(posForm.freightCharge) || 0) + (Number(posForm.otherCharges) || 0));
             const net = Math.max(0, Number((pre + (Number(posForm.roundOff) || 0)).toFixed(2)));
@@ -8502,8 +8824,10 @@ STRICT RULES:
             if (sMin) sMin.addEventListener('change', e => { salesHistoryFilter.minAmt = e.target.value; rerenderSH(); });
             if (sMax) sMax.addEventListener('change', e => { salesHistoryFilter.maxAmt = e.target.value; rerenderSH(); });
             if (sPay) sPay.addEventListener('change', e => { salesHistoryFilter.paymentMode = e.target.value; rerenderSH(); });
+            const sToggle = document.getElementById('sales-hist-toggle-filter');
+            if (sToggle) sToggle.addEventListener('click', () => { salesHistoryFilter.open = !salesHistoryFilter.open; rerenderSH(); });
             if (sReset) sReset.addEventListener('click', () => {
-              salesHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentMode: 'ALL' };
+              salesHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentMode: 'ALL', open: salesHistoryFilter.open };
               rerenderSH();
             });
             el.querySelectorAll('[data-sh-preset]').forEach(btn => btn.addEventListener('click', () => {
@@ -9309,7 +9633,7 @@ STRICT RULES:
               <div class="text-right"><div><strong>Bill #:</strong> ${escapeHtml(pur.billNo)}</div><div>Date: ${pur.date}</div><div>${escapeHtml(pur.paymentStatus)}</div></div>
             </div>
             <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Total</th></tr></thead><tbody class="divide-y">${(pur.items || []).map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)}${it.isRsp ? `<div class="text-[10px] text-purple-700 font-semibold">RSP on MRP ${fmtINR(it.mrp)} · Tax ${fmtINR((it.cgst||0)+(it.sgst||0)+(it.igst||0))}</div>` : ''}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%${it.isRsp ? ' (RSP)' : ''}</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
-            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable</span><span>${fmtINR(pur.taxableTotal)}</span></div><div class="flex justify-between"><span>Input GST (ITC)</span><span>${fmtINR(pur.cgstTotal + pur.sgstTotal + pur.igstTotal)}</span></div>${pur.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount${pur.billDiscountPct ? ` (${pur.billDiscountPct}%)` : ''}</span><span>-${fmtINR(pur.billDiscount)}</span></div>` : ''}${pur.freightCharge ? `<div class="flex justify-between text-slate-700"><span>Lorry / Vehicle Freight</span><span>+${fmtINR(pur.freightCharge)}</span></div>` : ''}${pur.otherCharges ? `<div class="flex justify-between text-slate-700"><span>${escapeHtml(pur.otherChargesLabel || 'Loading / Others')}</span><span>+${fmtINR(pur.otherCharges)}</span></div>` : ''}${pur.roundOff ? `<div class="flex justify-between text-slate-500"><span>Round Off</span><span>${pur.roundOff > 0 ? '+' : ''}${fmtINR(pur.roundOff)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Net Purchase Total</span><span>${fmtINR(pur.grandTotal)}</span></div></div>${pur.vehicleNo ? `<div class="text-[10px] text-slate-600 pt-1"><strong>Vehicle / LR / Note:</strong> ${escapeHtml(pur.vehicleNo)}</div>` : ''}
+            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable</span><span>${fmtINR(pur.taxableTotal)}</span></div><div class="flex justify-between"><span>Input GST (ITC)</span><span>${fmtINR(pur.cgstTotal + pur.sgstTotal + pur.igstTotal)}</span></div>${pur.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount${pur.billDiscountPct ? ` (${pur.billDiscountPct}%)` : ''}</span><span>-${fmtINR(pur.billDiscount)}</span></div>` : ''}${pur.freightCharge ? `<div class="flex justify-between text-slate-700"><span>Lorry / Vehicle Freight</span><span>+${fmtINR(pur.freightCharge)}</span></div>` : ''}${pur.otherCharges ? `<div class="flex justify-between text-slate-700"><span>${escapeHtml(pur.otherChargesLabel || 'Loading / Others')}</span><span>+${fmtINR(pur.otherCharges)}</span></div>` : ''}${pur.roundOff ? `<div class="flex justify-between text-slate-500"><span>Round Off</span><span>${pur.roundOff > 0 ? '+' : ''}${fmtINR(pur.roundOff)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Net Purchase Total</span><span>${fmtINR(pur.grandTotal)}</span></div></div>${pur.vehicleNo ? `<div class="text-[10px] text-slate-600 pt-1"><strong>Vehicle / LR:</strong> ${escapeHtml(pur.vehicleNo)}</div>` : ''}${pur.notes ? `<div class="text-[10px] text-slate-600 pt-0.5"><strong>Narration / Remarks:</strong> ${escapeHtml(pur.notes)}</div>` : ''}
           </div>
           ${DOC_EXPORT_BAR_HTML}
         `;
@@ -9339,6 +9663,113 @@ STRICT RULES:
       }
 
       // ================= 3. PURCHASE ENTRY =================
+      function getProductPurchaseRateStats(biz, prodName, prodId, currentRate, currentGst, currentMrp, editingPurId) {
+        const nm = String(prodName || '').trim().toLowerCase();
+        if (!nm && !prodId) return null;
+        const history = [];
+        (biz.purchases || []).forEach(p => {
+          if (editingPurId && p.id === editingPurId) return;
+          (p.items || []).forEach(it => {
+            const itNm = String(it.name || '').trim().toLowerCase();
+            if ((prodId && it.productId && it.productId === prodId) || (nm && itNm === nm)) {
+              const r = Number(it.rate) || 0;
+              const g = Number(it.gst) || 0;
+              const q = Number(it.qty) || 1;
+              const lc = it.total && q > 0 ? Number((Number(it.total) / q).toFixed(2)) : Number((r * (1 + g / 100)).toFixed(2));
+              history.push({
+                date: p.date || '',
+                billNo: p.billNo || '',
+                supplierName: p.supplierName || 'Supplier',
+                mrp: Number(it.mrp) || 0,
+                rate: r,
+                gst: g,
+                landingCost: lc,
+                qty: q
+              });
+            }
+          });
+        });
+        history.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        const curMrp = Number(currentMrp) || 0;
+        const curRate = Number(currentRate) || 0;
+        const curGst = Number(currentGst) || 0;
+        const curLc = Number((curRate * (1 + curGst / 100)).toFixed(2));
+        let ref = null;
+        let sameMrpMatch = false;
+        if (curMrp > 0) {
+          const sm = history.find(h => h.mrp > 0 && Math.abs(h.mrp - curMrp) <= 0.01);
+          if (sm) { ref = sm; sameMrpMatch = true; }
+        }
+        if (!ref && history.length) ref = history[0];
+        if (!ref) {
+          const prod = (biz.products || []).find(p => (prodId && p.id === prodId) || (nm && (p.name || '').trim().toLowerCase() === nm));
+          if (prod && (Number(prod.landingCost) > 0 || Number(prod.purchaseRate) > 0)) {
+            const pLc = Number(prod.landingCost) || Number(((Number(prod.purchaseRate) || 0) * (1 + (Number(prod.gst) || 0) / 100)).toFixed(2));
+            ref = { date: 'Master', billNo: '-', supplierName: prod.lastSupplier || 'Last Cost', mrp: Number(prod.mrp) || 0, rate: Number(prod.purchaseRate) || 0, gst: Number(prod.gst) || 0, landingCost: pLc, qty: 0 };
+            if (curMrp > 0 && ref.mrp > 0 && Math.abs(ref.mrp - curMrp) <= 0.01) sameMrpMatch = true;
+          }
+        }
+        if (!ref) return null;
+        const diff = curLc > 0 ? Number((curLc - ref.landingCost).toFixed(2)) : 0;
+        const diffPct = (curLc > 0 && ref.landingCost > 0) ? Number(((diff * 100) / ref.landingCost).toFixed(1)) : 0;
+        return { history, ref, sameMrpMatch, curLc, diff, diffPct };
+      }
+
+      function renderPurRateCompareHtml(biz, line, idx) {
+        const st = getProductPurchaseRateStats(biz, line.name, line.productId, line.rate, line.gst, line.mrp, purchaseForm.editingId);
+        if (!st) return '';
+        const refLc = st.ref.landingCost;
+        const mrpNote = st.sameMrpMatch ? ` · Same MRP ₹${st.ref.mrp}` : (st.ref.mrp > 0 ? ` · Prev MRP ₹${st.ref.mrp}` : '');
+        let cls = 'bg-slate-100 border-slate-200 text-slate-700';
+        let msg = `Last Cost: ${fmtINR(refLc)}${mrpNote}`;
+        if (st.curLc > 0 && st.diff > 0.05) {
+          cls = 'bg-rose-50 border-rose-300 text-rose-800';
+          msg = `🔺 Rate Increased +${fmtINR(st.diff)} (+${st.diffPct}%) · Prev ${fmtINR(refLc)}${mrpNote}`;
+        } else if (st.curLc > 0 && st.diff < -0.05) {
+          cls = 'bg-emerald-50 border-emerald-300 text-emerald-800';
+          msg = `🔻 Rate Dropped ${fmtINR(st.diff)} (${st.diffPct}%) · Prev ${fmtINR(refLc)}${mrpNote}`;
+        } else if (st.curLc > 0) {
+          cls = 'bg-slate-50 border-slate-200 text-slate-600';
+          msg = `✓ Same Cost as Prev (${fmtINR(refLc)})${mrpNote}`;
+        }
+        const histBtn = st.history.length ? `<button type="button" data-pur-rate-hist="${idx}" class="ml-1.5 underline font-extrabold text-blue-700 shrink-0">📊 History (${st.history.length})</button>` : '';
+        return `<div class="mt-1 px-2 py-1 rounded-lg border text-[10px] font-bold flex flex-wrap items-center justify-between gap-1 ${cls}"><span>${msg}</span>${histBtn}</div>`;
+      }
+
+      function openProductPurchaseHistoryModal(biz, prodName, prodId) {
+        const st = getProductPurchaseRateStats(biz, prodName, prodId, 0, 0, 0, null);
+        const rows = st ? st.history : [];
+        openModal(`Purchase Cost History — ${prodName || 'Item'}`, `
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900">
+              Showing <strong>${rows.length}</strong> recorded purchase(s) from newest to oldest. Compare Buy Rate, Landing Cost &amp; MRP across suppliers.
+            </div>
+            ${rows.length ? `
+              <div class="overflow-x-auto border rounded-xl">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                    <tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Supplier / Bill</th><th class="px-2 py-2 text-right">MRP</th><th class="px-2 py-2 text-right">Buy Rate</th><th class="px-2 py-2 text-right">Landing/Pc</th><th class="px-2 py-2 text-right">Change</th></tr>
+                  </thead>
+                  <tbody class="divide-y">
+                    ${rows.map((r, i) => {
+                      const prev = rows[i + 1];
+                      const d = prev ? Number((r.landingCost - prev.landingCost).toFixed(2)) : 0;
+                      const badge = !prev ? '<span class="text-slate-400">First</span>'
+                        : d > 0.05 ? `<span class="text-rose-700 font-bold">▲ +${fmtINR(d)}</span>`
+                        : d < -0.05 ? `<span class="text-emerald-700 font-bold">▼ ${fmtINR(d)}</span>`
+                        : '<span class="text-slate-500">Same</span>';
+                      return `<tr><td class="px-3 py-2 whitespace-nowrap">${escapeHtml(r.date)}</td><td class="px-3 py-2"><div class="font-semibold text-slate-900">${escapeHtml(r.supplierName)}</div><div class="text-[10px] text-slate-400">${escapeHtml(r.billNo)} · Qty ${r.qty}</div></td><td class="px-2 py-2 text-right">${r.mrp > 0 ? fmtINR(r.mrp) : '-'}</td><td class="px-2 py-2 text-right">${fmtINR(r.rate)} (${r.gst}%)</td><td class="px-2 py-2 text-right font-bold text-blue-700">${fmtINR(r.landingCost)}</td><td class="px-2 py-2 text-right whitespace-nowrap">${badge}</td></tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="p-6 text-center text-slate-500">No previous purchases found for this item yet.</div>`}
+            <div class="flex justify-end"><button type="button" id="close-pur-hist-modal" class="px-4 py-2 rounded-lg bg-slate-900 text-white font-bold">Close</button></div>
+          </div>
+        `, 'max-w-2xl');
+        document.getElementById('close-pur-hist-modal')?.addEventListener('click', closeModal);
+      }
+
       function renderPurchase(el, biz, focusTarget = null) {
         savePurchaseDraft();
         if (purchaseForm.subTab === 'entry' && purchaseCart.length === 0) {
@@ -9444,10 +9875,27 @@ STRICT RULES:
                   <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs font-semibold text-slate-600 mb-1">Supplier Address &amp; Contact</label><input id="pur-address" type="text" value="${escapeHtml(purchaseForm.supplierAddress)}" placeholder="Auto-filled from bill or enter manually" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">Bill Date</label><input id="pur-date" type="date" value="${purchaseForm.date}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" /></div>
                   <div><label class="block text-xs font-semibold text-slate-600 mb-1">GST Type</label><select id="pur-tax-type" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"><option value="INTRA" ${purchaseForm.taxType === 'INTRA' ? 'selected' : ''}>Intra-State (CGST + SGST)</option><option value="INTER" ${purchaseForm.taxType === 'INTER' ? 'selected' : ''}>Inter-State (IGST)</option></select></div>
-                  <div><label class="block text-xs font-semibold text-slate-600 mb-1">Payment Mode</label><select id="pur-payment" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"><option value="Bank / UPI" ${purchaseForm.paymentStatus === 'Bank / UPI' ? 'selected' : ''}>Paid — Bank / UPI</option><option value="Cash Counter" ${purchaseForm.paymentStatus === 'Cash Counter' ? 'selected' : ''}>Paid — Cash Counter</option><option value="Credit (Payable)" ${purchaseForm.paymentStatus === 'Credit (Payable)' ? 'selected' : ''}>Credit (Payable Later)</option></select></div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Payment Mode</label>
+                    <div class="grid grid-cols-4 gap-1 mb-1.5 sm:hidden p-1 rounded-xl bg-slate-100 border border-slate-200">
+                      ${[
+                        { v: 'Cash Counter', l: 'Cash' },
+                        { v: 'Bank / UPI', l: 'UPI' },
+                        { v: 'Cheque (Bank)', l: 'Cheque' },
+                        { v: 'Credit (Payable)', l: 'Credit' }
+                      ].map(m => `<button type="button" data-pur-qpay="${m.v}" class="py-1.5 px-1 rounded-lg text-[11px] font-bold text-center transition truncate ${purchaseForm.paymentStatus === m.v ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-700'}">${m.l}</button>`).join('')}
+                    </div>
+                    <select id="pur-payment" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-semibold">
+                      <option value="Cash Counter" ${purchaseForm.paymentStatus === 'Cash Counter' ? 'selected' : ''}>Cash</option>
+                      <option value="Bank / UPI" ${purchaseForm.paymentStatus === 'Bank / UPI' ? 'selected' : ''}>UPI</option>
+                      <option value="Cheque (Bank)" ${purchaseForm.paymentStatus === 'Cheque (Bank)' ? 'selected' : ''}>Cheque</option>
+                      ${getCustomBankCashAccounts(biz).map(a => `<option value="${escapeHtml(a.name)}" ${purchaseForm.paymentStatus === a.name ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
+                      <option value="Credit (Payable)" ${purchaseForm.paymentStatus === 'Credit (Payable)' ? 'selected' : ''}>Credit (Payable Later)</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div class="text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 rounded-xl px-3 py-2">
+                <div class="hidden lg:block text-[11px] text-slate-500 bg-blue-50/60 border border-blue-100 rounded-xl px-3 py-2">
                   <strong>Fast Keyboard Entry:</strong> Type Item Name → press <strong>Enter</strong> (jumps to <strong>Qty</strong>) → <strong>Enter</strong> (jumps to <strong>Buy Rate</strong>) → <strong>Enter</strong> (jumps to <strong>ESP</strong>) → <strong>Enter</strong> (adds next row!).
                 </div>
 
@@ -9465,6 +9913,7 @@ STRICT RULES:
                                 <div data-pur-dd="${idx}" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-40 max-h-60 overflow-y-auto divide-y divide-slate-100"></div>
                               </div>
                               <div data-pur-hist="${idx}" class="${l.historyText ? '' : 'hidden '}text-[11px] px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 font-medium">${escapeHtml(l.historyText || '')}</div>
+                              <div data-pur-ratecmp="${idx}">${renderPurRateCompareHtml(biz, l, idx)}</div>
                               <div class="grid grid-cols-2 gap-2">
                                 <input data-pur-idx="${idx}" data-field="barcode" enterkeyhint="next" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s)" class="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-lg text-xs font-mono text-slate-600" />
                                 <input data-pur-idx="${idx}" data-field="hsn" enterkeyhint="next" value="${escapeHtml(l.hsn)}" placeholder="HSN" class="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-lg text-xs font-mono" />
@@ -9536,7 +9985,7 @@ STRICT RULES:
                           ${computedLines.map((l, idx) => `
                             <tr>
                               <td class="px-2 py-2 text-center font-extrabold text-slate-500">${idx + 1}</td>
-                              <td class="px-2 py-2 space-y-1"><div class="relative"><input data-pur-idx="${idx}" data-field="name" autocomplete="off" value="${escapeHtml(l.name)}" placeholder="Type Item Name / Code..." class="w-full min-w-[180px] px-2 py-1 border border-slate-300 rounded font-medium" /><div data-pur-dd="${idx}" class="hidden absolute left-0 top-full mt-1 w-80 bg-white border border-slate-300 rounded-xl shadow-xl z-40 max-h-64 overflow-y-auto divide-y divide-slate-100"></div></div><div data-pur-hist="${idx}" class="${l.historyText ? '' : 'hidden '}text-[10px] px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900 font-medium leading-tight">${escapeHtml(l.historyText || '')}</div><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
+                              <td class="px-2 py-2 space-y-1"><div class="relative"><input data-pur-idx="${idx}" data-field="name" autocomplete="off" value="${escapeHtml(l.name)}" placeholder="Type Item Name / Code..." class="w-full min-w-[180px] px-2 py-1 border border-slate-300 rounded font-medium" /><div data-pur-dd="${idx}" class="hidden absolute left-0 top-full mt-1 w-80 bg-white border border-slate-300 rounded-xl shadow-xl z-40 max-h-64 overflow-y-auto divide-y divide-slate-100"></div></div><div data-pur-hist="${idx}" class="${l.historyText ? '' : 'hidden '}text-[10px] px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900 font-medium leading-tight">${escapeHtml(l.historyText || '')}</div><div data-pur-ratecmp="${idx}">${renderPurRateCompareHtml(biz, l, idx)}</div><input data-pur-idx="${idx}" data-field="barcode" value="${escapeHtml(l.barcode || '')}" placeholder="Barcode(s) — comma for multiple" class="w-full px-2 py-0.5 border border-slate-200 rounded text-[11px] font-mono text-slate-600" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="hsn" value="${escapeHtml(l.hsn)}" class="w-22 px-1.5 py-1 border border-slate-300 rounded font-mono text-xs" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="qty" type="number" step="any" min="0.01" value="${l.qty}" class="w-20 min-w-[76px] px-2 py-1.5 border border-slate-300 rounded-lg text-center font-bold" /></td>
                               <td class="px-2 py-2"><input data-pur-idx="${idx}" data-field="mrp" type="number" step="0.01" value="${l.mrp || ''}" placeholder="MRP" class="w-24 min-w-[84px] px-2 py-1.5 border border-purple-200 rounded-lg text-right font-semibold text-purple-900" /></td>
@@ -9565,9 +10014,15 @@ STRICT RULES:
                   return `
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-slate-200 items-start">
                   <div class="lg:col-span-5 space-y-2.5 text-xs">
-                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">🚚 Lorry / Vehicle No · LR No · Remarks (Optional)</label>
-                      <input id="pur-vehicle-no" type="text" value="${escapeHtml(purchaseForm.vehicleNo || '')}" placeholder="e.g., KL-07-AB-1234 / Transport Name / Notes" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                      <div>
+                        <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">🚚 Lorry / Vehicle No · LR No (Optional)</label>
+                        <input id="pur-vehicle-no" type="text" value="${escapeHtml(purchaseForm.vehicleNo || '')}" placeholder="e.g., KL-07-AB-1234 / Transport Name" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                      </div>
+                      <div>
+                        <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">📝 Purchase Narration / Remarks (Rate Hike / Scheme Note)</label>
+                        <input id="pur-notes" type="text" value="${escapeHtml(purchaseForm.notes || '')}" placeholder="e.g., Rate increased on same MRP, credit note pending..." class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                      </div>
                     </div>
                     <div class="flex flex-wrap gap-2 pt-1">
                       <button id="pur-clear-btn" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50">Clear</button>
@@ -9650,57 +10105,93 @@ STRICT RULES:
                 });
                 const filtPurTotal = filteredPur.reduce((acc, p) => acc + (Number(p.grandTotal) || 0), 0);
                 const filtPurItc = filteredPur.reduce((acc, p) => acc + (Number(p.cgstTotal) || 0) + (Number(p.sgstTotal) || 0) + (Number(p.igstTotal) || 0), 0);
-                const hasActivePurFilter = !!(q || pf.fromDate || pf.toDate || pf.minAmt !== '' || pf.maxAmt !== '' || (pf.paymentStatus && pf.paymentStatus !== 'ALL'));
+                const activePurFilterCount = (q ? 1 : 0) + ((pf.fromDate || pf.toDate) ? 1 : 0) + ((pf.minAmt !== '' || pf.maxAmt !== '') ? 1 : 0) + ((pf.paymentStatus && pf.paymentStatus !== 'ALL') ? 1 : 0);
+                const hasActivePurFilter = activePurFilterCount > 0;
+                const tdPurNow = todayISO(0);
+                const phPresetAct = (!pf.fromDate && !pf.toDate) ? 'all' : (pf.fromDate === tdPurNow && pf.toDate === tdPurNow) ? 'today' : (pf.fromDate === todayISO(-6) && pf.toDate === tdPurNow) ? '7d' : (pf.fromDate === tdPurNow.slice(0, 8) + '01' && pf.toDate === tdPurNow) ? 'month' : '';
                 return `
                   <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                     <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div class="text-sm font-bold text-slate-900">Saved Purchases</div>
-                        <div class="text-xs text-slate-500">Showing <strong>${filteredPur.length}</strong> of ${biz.purchases.length} bills · ITC: <strong class="text-blue-700">${fmtINR(filtPurItc)}</strong> · Filtered Total: <strong class="text-slate-900">${fmtINR(filtPurTotal)}</strong></div>
+                        <div class="text-xs text-slate-500">Showing <strong>${filteredPur.length}</strong> of ${biz.purchases.length} bills · ITC: <strong class="text-blue-700">${fmtINR(filtPurItc)}</strong> · Total: <strong class="text-slate-900">${fmtINR(filtPurTotal)}</strong></div>
                       </div>
-                      <div class="flex items-center gap-1.5">
-                        ${hasActivePurFilter ? `<button type="button" id="pur-hist-reset" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">✕ Clear Filters</button>` : ''}
-                        <button id="export-pur-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export / Save As</button>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" id="pur-hist-toggle-filter" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition ${pf.open || hasActivePurFilter ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'}">
+                          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                          <span>Filters${activePurFilterCount ? ` (${activePurFilterCount})` : ''}</span>
+                          <i data-lucide="${pf.open ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
+                        </button>
+                        ${hasActivePurFilter ? `<button type="button" id="pur-hist-reset" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">✕ Clear</button>` : ''}
+                        <button id="export-pur-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export</button>
                       </div>
                     </div>
-                    <!-- Advanced Filter Bar -->
-                    <div class="p-3.5 bg-slate-50/80 border-b border-slate-200 space-y-2.5">
-                      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs">
-                        <div class="sm:col-span-2">
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Search Supplier / Bill # / GSTIN</label>
-                          <input id="ph-search" type="text" value="${escapeHtml(pf.search)}" placeholder="Type supplier name, bill no or GSTIN..." class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
-                        </div>
-                        <div>
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">From Date</label>
-                          <input id="ph-from-date" type="date" value="${escapeHtml(pf.fromDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
-                        </div>
-                        <div>
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">To Date</label>
-                          <input id="ph-to-date" type="date" value="${escapeHtml(pf.toDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
-                        </div>
-                        <div>
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Amount Range (₹)</label>
-                          <div class="flex items-center gap-1">
-                            <input id="ph-min-amt" type="number" min="0" value="${escapeHtml(pf.minAmt)}" placeholder="Min" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
-                            <input id="ph-max-amt" type="number" min="0" value="${escapeHtml(pf.maxAmt)}" placeholder="Max" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                    <!-- Always-Visible Quick Date Strip -->
+                    <div class="px-4 sm:px-5 py-2 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span class="text-slate-400 font-semibold mr-0.5">Quick Date:</span>
+                      <button type="button" data-ph-preset="today" class="px-2.5 py-1 rounded-lg border font-semibold transition ${phPresetAct === 'today' ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 hover:border-blue-400 text-slate-700'}">Today</button>
+                      <button type="button" data-ph-preset="7d" class="px-2.5 py-1 rounded-lg border font-semibold transition ${phPresetAct === '7d' ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 hover:border-blue-400 text-slate-700'}">Last 7 Days</button>
+                      <button type="button" data-ph-preset="month" class="px-2.5 py-1 rounded-lg border font-semibold transition ${phPresetAct === 'month' ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 hover:border-blue-400 text-slate-700'}">This Month</button>
+                      <button type="button" data-ph-preset="all" class="px-2.5 py-1 rounded-lg border font-semibold transition ${phPresetAct === 'all' ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 hover:border-blue-400 text-slate-700'}">All Dates</button>
+                    </div>
+                    <!-- Collapsible Advanced Filter Drawer -->
+                    ${pf.open ? `
+                      <div class="p-3.5 bg-slate-50 border-b border-slate-200">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+                          <div class="sm:col-span-2">
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Search Supplier / Bill # / GSTIN</label>
+                            <input id="ph-search" type="text" value="${escapeHtml(pf.search)}" placeholder="Type supplier name, bill no or GSTIN..." class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">From Date</label>
+                            <input id="ph-from-date" type="date" value="${escapeHtml(pf.fromDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">To Date</label>
+                            <input id="ph-to-date" type="date" value="${escapeHtml(pf.toDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Amount Range (₹)</label>
+                            <div class="flex items-center gap-1">
+                              <input id="ph-min-amt" type="number" min="0" value="${escapeHtml(pf.minAmt)}" placeholder="Min" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                              <input id="ph-max-amt" type="number" min="0" value="${escapeHtml(pf.maxAmt)}" placeholder="Max" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                            </div>
+                          </div>
+                          <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Payment Status</label>
+                            <select id="ph-pay-status" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold">
+                              ${['ALL', 'Bank / UPI', 'Cash', 'Credit'].map(m => `<option value="${m}" ${pf.paymentStatus === m ? 'selected' : ''}>${m === 'ALL' ? 'All Modes' : m}</option>`).join('')}
+                            </select>
                           </div>
                         </div>
-                        <div>
-                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Payment Status</label>
-                          <select id="ph-pay-status" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold">
-                            ${['ALL', 'Bank / UPI', 'Cash', 'Credit'].map(m => `<option value="${m}" ${pf.paymentStatus === m ? 'selected' : ''}>${m === 'ALL' ? 'All Modes' : m}</option>`).join('')}
-                          </select>
-                        </div>
                       </div>
-                      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span class="text-slate-400 font-semibold">Quick Date:</span>
-                        <button type="button" data-ph-preset="today" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-blue-400 font-semibold text-slate-700">Today</button>
-                        <button type="button" data-ph-preset="7d" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-blue-400 font-semibold text-slate-700">Last 7 Days</button>
-                        <button type="button" data-ph-preset="month" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-blue-400 font-semibold text-slate-700">This Month</button>
-                        <button type="button" data-ph-preset="all" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-blue-400 font-semibold text-slate-700">All Dates</button>
+                    ` : ''}
+                    ${filteredPur.length ? `
+                      <!-- Mobile Native Card List (< 768px) -->
+                      <div class="md:hidden divide-y divide-slate-100">
+                        ${filteredPur.map(p => `
+                          <div class="p-3.5 space-y-2">
+                            <div class="flex items-start justify-between gap-2">
+                              <div class="min-w-0">
+                                <div class="text-xs font-extrabold text-blue-700">${escapeHtml(p.billNo)} <span class="text-[11px] font-normal text-slate-400">· ${p.date}</span></div>
+                                <div class="text-sm font-bold text-slate-900 truncate mt-0.5">${escapeHtml(p.supplierName)}</div>
+                                ${p.supplierGstin ? `<div class="text-[10px] font-mono text-slate-400">${escapeHtml(p.supplierGstin)}</div>` : ''}
+                              </div>
+                              <div class="text-right shrink-0">
+                                <div class="text-sm font-extrabold text-slate-900">${fmtINR(p.grandTotal)}</div>
+                                <div class="text-[10px] font-bold text-blue-700">ITC ${fmtINR(p.cgstTotal + p.sgstTotal + p.igstTotal)}</div>
+                              </div>
+                            </div>
+                            <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
+                              <button data-print-pur="${p.id}" class="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">Print / Save</button>
+                              ${hasPerm('editBills') ? `<button data-edit-pur="${p.id}" class="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold">Edit</button><button data-del-pur="${p.id}" class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">Del</button>` : `<span class="text-[11px] text-slate-400">Locked</span>`}
+                            </div>
+                          </div>
+                        `).join('')}
                       </div>
-                    </div>
-                    ${filteredPur.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Bill No</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Supplier</th><th class="px-4 py-3 text-right">ITC</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-slate-100">${filteredPur.map(p => `<tr><td class="px-4 py-3 font-semibold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-4 py-3 whitespace-nowrap">${p.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(p.supplierName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(p.supplierGstin || '')}${(p.freightCharge || p.otherCharges || p.billDiscount) ? ` · ${p.billDiscount ? `Disc -${fmtINR(p.billDiscount)} ` : ''}${p.freightCharge ? `Freight +${fmtINR(p.freightCharge)} ` : ''}${p.otherCharges ? `${escapeHtml(p.otherChargesLabel || 'Others')} +${fmtINR(p.otherCharges)}` : ''}` : ''}</div></td><td class="px-4 py-3 text-right text-blue-700">${fmtINR(p.cgstTotal + p.sgstTotal + p.igstTotal)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(p.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-print-pur="${p.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-pur="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-pur="${p.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : `<span class="text-[11px] text-slate-400">Locked</span>`}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">${biz.purchases.length ? 'No purchase bills match your current filters.' : 'No purchases recorded yet.'}</div>`}
+                      <!-- Desktop Table (>= 768px) -->
+                      <div class="hidden md:block overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Bill No</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Supplier</th><th class="px-4 py-3 text-right">ITC</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-slate-100">${filteredPur.map(p => `<tr><td class="px-4 py-3 font-semibold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-4 py-3 whitespace-nowrap">${p.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(p.supplierName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(p.supplierGstin || '')}${(p.freightCharge || p.otherCharges || p.billDiscount) ? ` · ${p.billDiscount ? `Disc -${fmtINR(p.billDiscount)} ` : ''}${p.freightCharge ? `Freight +${fmtINR(p.freightCharge)} ` : ''}${p.otherCharges ? `${escapeHtml(p.otherChargesLabel || 'Others')} +${fmtINR(p.otherCharges)}` : ''}` : ''}</div></td><td class="px-4 py-3 text-right text-blue-700">${fmtINR(p.cgstTotal + p.sgstTotal + p.igstTotal)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(p.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-print-pur="${p.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-pur="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-pur="${p.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : `<span class="text-[11px] text-slate-400">Locked</span>`}</td></tr>`).join('')}</tbody></table></div>
+                    ` : `<div class="p-10 text-center text-sm text-slate-500">${biz.purchases.length ? 'No purchase bills match your current filters.' : 'No purchases recorded yet.'}</div>`}
                   </div>
                 `;
               })()}
@@ -9859,6 +10350,7 @@ STRICT RULES:
           document.getElementById('pur-date').addEventListener('change', e => { purchaseForm.date = e.target.value; });
           document.getElementById('pur-tax-type').addEventListener('change', e => { purchaseForm.taxType = e.target.value; renderPurchase(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pur-payment').addEventListener('change', e => { purchaseForm.paymentStatus = e.target.value; });
+          el.querySelectorAll('[data-pur-qpay]').forEach(btn => btn.addEventListener('click', () => { purchaseForm.paymentStatus = btn.dataset.purQpay; const sel = document.getElementById('pur-payment'); if (sel) sel.value = btn.dataset.purQpay; el.querySelectorAll('[data-pur-qpay]').forEach(b => { const active = b.dataset.purQpay === purchaseForm.paymentStatus; b.className = 'py-1.5 px-1 rounded-lg text-[11px] font-bold text-center transition truncate ' + (active ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-700'); }); }));
           const addPurchaseRowAndFocus = () => {
             purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, mrp: 0, rate: 0, gst: 5, esp: 0, priceTiers: [] });
             renderPurchase(el, biz, { idx: purchaseCart.length - 1, field: 'name' });
@@ -9905,6 +10397,14 @@ STRICT RULES:
             }
             const netLivePur = Math.max(0, Number((grandSum - (Number(purchaseForm.billDiscount) || 0) + (Number(purchaseForm.freightCharge) || 0) + (Number(purchaseForm.otherCharges) || 0) + (Number(purchaseForm.roundOff) || 0)).toFixed(2)));
             if (grEl) grEl.textContent = fmtINR(netLivePur);
+            purchaseCart.forEach((l, i) => {
+              el.querySelectorAll(`[data-pur-ratecmp="${i}"]`).forEach(n => {
+                n.innerHTML = renderPurRateCompareHtml(biz, l, i);
+                n.querySelectorAll('[data-pur-rate-hist]').forEach(btn => {
+                  btn.onclick = () => openProductPurchaseHistoryModal(biz, l.name, l.productId);
+                });
+              });
+            });
             savePurchaseDraft();
           };
 
@@ -10151,12 +10651,17 @@ STRICT RULES:
             if (gtEl) gtEl.textContent = fmtINR(net);
             return { base, pre, net };
           };
+          el.querySelectorAll('[data-pur-rate-hist]').forEach(btn => btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.purRateHist);
+            const row = purchaseCart[idx];
+            if (row) openProductPurchaseHistoryModal(biz, row.name, row.productId);
+          }));
           document.getElementById('pur-clear-btn').addEventListener('click', () => {
             clearPurchaseDraft();
             purchaseCart = []; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
             purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
             purchaseForm.billDiscount = 0; purchaseForm.billDiscountPct = 0; purchaseForm.freightCharge = 0;
-            purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = '';
+            purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = ''; purchaseForm.notes = '';
             renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
           });
 
@@ -10186,6 +10691,8 @@ STRICT RULES:
           if (purOtherLblEl) purOtherLblEl.addEventListener('input', e => { purchaseForm.otherChargesLabel = e.target.value; });
           const purVehEl = document.getElementById('pur-vehicle-no');
           if (purVehEl) purVehEl.addEventListener('input', e => { purchaseForm.vehicleNo = e.target.value; });
+          const purNotesEl = document.getElementById('pur-notes');
+          if (purNotesEl) purNotesEl.addEventListener('input', e => { purchaseForm.notes = e.target.value; });
 
           // CONFIRMATION MODAL BEFORE FINAL SAVE TO STOCK!
           const roInp = document.getElementById('pur-roundoff-inp');
@@ -10315,7 +10822,7 @@ STRICT RULES:
                 sgstTotal: Number(sgstTotal.toFixed(2)), igstTotal: Number(igstTotal.toFixed(2)),
                 billDiscount: purBillDisc, billDiscountPct: purBillDiscPct,
                 freightCharge: purFreight, otherCharges: purOtherChg, otherChargesLabel: purOtherLbl,
-                vehicleNo: (purchaseForm.vehicleNo || '').trim(),
+                vehicleNo: (purchaseForm.vehicleNo || '').trim(), notes: (purchaseForm.notes || '').trim(),
                 roundOff: purRoundOff, grandTotal: Number(grandTotal.toFixed(2))
               };
               validLines.forEach(line => {
@@ -10397,7 +10904,7 @@ STRICT RULES:
               savePlatform(biz.id);
               closeModal();
               clearPurchaseDraft();
-              purchaseCart = []; purchaseForm.editingId = null; purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = ''; purchaseForm.billDiscount = 0; purchaseForm.billDiscountPct = 0; purchaseForm.freightCharge = 0; purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = ''; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
+              purchaseCart = []; purchaseForm.editingId = null; purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = ''; purchaseForm.billDiscount = 0; purchaseForm.billDiscountPct = 0; purchaseForm.freightCharge = 0; purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = ''; purchaseForm.notes = ''; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
               showToast(isEdit ? `Purchase ${record.billNo} updated!` : `Purchase ${record.billNo} confirmed & stock updated with ESP!`);
               if (getComplianceAlerts(biz).purCash10k && (record.paymentStatus || '').toLowerCase().includes('cash') && (Number(record.grandTotal) || 0) > 10000) {
                 setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash purchase exceeds ₹10,000! Cash payments above ₹10,000/day may be disallowed under Income Tax.', 'error'), 900);
@@ -10427,8 +10934,10 @@ STRICT RULES:
             if (pMin) pMin.addEventListener('change', e => { purchaseHistoryFilter.minAmt = e.target.value; rerenderPH(); });
             if (pMax) pMax.addEventListener('change', e => { purchaseHistoryFilter.maxAmt = e.target.value; rerenderPH(); });
             if (pPay) pPay.addEventListener('change', e => { purchaseHistoryFilter.paymentStatus = e.target.value; rerenderPH(); });
+            const pToggle = document.getElementById('pur-hist-toggle-filter');
+            if (pToggle) pToggle.addEventListener('click', () => { purchaseHistoryFilter.open = !purchaseHistoryFilter.open; rerenderPH(); });
             if (pReset) pReset.addEventListener('click', () => {
-              purchaseHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentStatus: 'ALL' };
+              purchaseHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentStatus: 'ALL', open: purchaseHistoryFilter.open };
               rerenderPH();
             });
             el.querySelectorAll('[data-ph-preset]').forEach(btn => btn.addEventListener('click', () => {
@@ -10450,7 +10959,7 @@ STRICT RULES:
             const p = biz.purchases.find(x => x.id === btn.dataset.editPur); if (!p) return;
             purchaseForm.editingId = p.id; purchaseForm.supplierName = p.supplierName; purchaseForm.supplierGstin = p.supplierGstin || '';
             purchaseForm.supplierAddress = p.supplierAddress || ''; purchaseForm.billNo = p.billNo; purchaseForm.date = p.date;
-            purchaseForm.taxType = p.taxType || 'INTRA'; purchaseForm.paymentStatus = p.paymentStatus || 'Bank / UPI'; purchaseForm.billDiscount = p.billDiscount || 0; purchaseForm.billDiscountPct = p.billDiscountPct || 0; purchaseForm.freightCharge = p.freightCharge || 0; purchaseForm.otherCharges = p.otherCharges || 0; purchaseForm.otherChargesLabel = p.otherChargesLabel || 'Loading / Others'; purchaseForm.roundOff = p.roundOff || 0; purchaseForm.vehicleNo = p.vehicleNo || '';
+            purchaseForm.taxType = p.taxType || 'INTRA'; purchaseForm.paymentStatus = p.paymentStatus || 'Bank / UPI'; purchaseForm.billDiscount = p.billDiscount || 0; purchaseForm.billDiscountPct = p.billDiscountPct || 0; purchaseForm.freightCharge = p.freightCharge || 0; purchaseForm.otherCharges = p.otherCharges || 0; purchaseForm.otherChargesLabel = p.otherChargesLabel || 'Loading / Others'; purchaseForm.roundOff = p.roundOff || 0; purchaseForm.vehicleNo = p.vehicleNo || ''; purchaseForm.notes = p.notes || '';
             purchaseCart = (p.items || []).map(it => ({ productId: it.productId, isNewProduct: false, name: it.name, hsn: it.hsn, mrp: it.mrp || 0, qty: it.qty, rate: it.rate, gst: it.gst, esp: it.esp || Number((it.rate * (1 + (it.gst || 0) / 100) * 1.10).toFixed(2)) }));
             purchaseForm.subTab = 'entry'; renderRoot();
           }));
@@ -11239,15 +11748,23 @@ STRICT RULES:
 
       function getCustomBankCashAccounts(biz) {
         ensureAccountingProData(biz);
-        const bankGroups = new Set(['Bank Accounts', 'Cash-in-Hand', 'Cash & Bank', 'Bank OD A/c']);
-        const seen = new Set(['cash counter', 'bank / upi', 'cheque (bank)', 'other (neft/rtgs/bank)']);
+        const bankGroups = new Set(['Bank Accounts', 'Cash & Bank', 'Bank OD A/c']);
+        const builtInIds = new Set(['coa_cash', 'coa_bank']);
+        const seen = new Set([
+          'cash', 'cash counter', 'cash counter a/c', 'cash-in-hand', 'cash in hand', 'petty cash',
+          'upi', 'upi / gpay', 'gpay', 'google pay', 'phonepe', 'bank / upi', 'bank/upi',
+          'primary bank account', 'bank', 'bank account', 'cheque', 'cheque (bank)',
+          'other (neft/rtgs/bank)', 'card', 'credit', 'partial'
+        ]);
         const list = [];
         [...(biz.coaAccounts || []), ...(biz.accountHeads || [])].forEach(a => {
           if (!a || !a.name || !bankGroups.has(a.group)) return;
-          const k = a.name.trim().toLowerCase();
-          if (seen.has(k)) return;
+          if (a.id && builtInIds.has(a.id)) return;
+          const rawName = a.name.trim();
+          const k = rawName.toLowerCase();
+          if (seen.has(k) || k.includes('cash-in-hand') || k.includes('cash in hand') || k === 'upi account') return;
           seen.add(k);
-          list.push({ name: a.name.trim(), group: a.group });
+          list.push({ name: rawName, group: a.group });
         });
         return list;
       }
@@ -11453,10 +11970,31 @@ STRICT RULES:
         const partyList = isPay ? suppliers : customers;
         const selectedPartyObj = partyList.find(p => p.name === accountsFilter.selectedParty) || null;
 
-        const filtered = biz.ledger.filter(item =>
-          (accountsFilter.book === 'ALL' || item.book === accountsFilter.book) &&
-          (!accountsFilter.search.trim() || (item.narration || '').toLowerCase().includes(accountsFilter.search.toLowerCase()) || (item.partyName || '').toLowerCase().includes(accountsFilter.search.toLowerCase()) || (item.category || '').toLowerCase().includes(accountsFilter.search.toLowerCase()))
-        ).slice().reverse();
+        const isManualVoucher = (item) => {
+          if (!item) return false;
+          const cat = (item.category || '').trim().toLowerCase();
+          if (cat === 'sales' || cat.startsWith('sales (partial') || cat === 'purchase' || cat === 'sales return' || cat === 'purchase return') return false;
+          if (cat.startsWith('expense') || cat === 'daily expense' || cat === 'petty cash' || cat === 'gst bill expense') return false;
+          if (String(item.ref || '').toUpperCase().startsWith('EXP')) return false;
+          return true;
+        };
+        const allManualVouchers = biz.ledger.filter(isManualVoucher);
+        const filtered = allManualVouchers.filter(item => {
+          const isIn = item.type === 'Receipt' || item.type === 'Income';
+          if (accountsFilter.voucherFilter === 'Payment' && isIn) return false;
+          if (accountsFilter.voucherFilter === 'Receipt' && !isIn) return false;
+          if (accountsFilter.book !== 'ALL' && item.book !== accountsFilter.book) return false;
+          if (accountsFilter.search.trim()) {
+            const q = accountsFilter.search.toLowerCase();
+            if (!((item.narration || '').toLowerCase().includes(q) || (item.partyName || '').toLowerCase().includes(q) || (item.category || '').toLowerCase().includes(q) || (item.ref || '').toLowerCase().includes(q))) return false;
+          }
+          return true;
+        }).slice().reverse();
+        if (!Array.isArray(accountsFilter.splitModes) || !accountsFilter.splitModes.length) {
+          accountsFilter.splitModes = [{ account: 'Cash Counter', amount: accountsFilter.prefillAmount || '', refNo: '' }];
+        }
+        const customBanksAcc = getCustomBankCashAccounts(biz);
+        const splitTotalAmt = accountsFilter.splitModes.reduce((s, r) => s + (Number(r.amount) || 0), 0);
 
         el.innerHTML = `
           <div class="space-y-5">
@@ -11513,24 +12051,57 @@ STRICT RULES:
                 </div>
 
                 <div>
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Payment Mode</label>
-                  <select name="account" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-                    <option value="Cash Counter">Cash</option>
-                    <option value="Bank / UPI">UPI</option>
-                    <option value="Cheque (Bank)">Cheque</option>
-                    <option value="Other (NEFT/RTGS/Bank)">Other (NEFT / RTGS / Bank)</option>
-                    ${getCustomBankCashAccounts(biz).map(a => `<option value="${escapeHtml(a.name)}">${escapeHtml(a.name)} (${escapeHtml(a.group)})</option>`).join('')}
-                  </select>
-                </div>
-
-                <div>
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Amount (₹) *</label>
-                  <input id="acc-amount-inp" name="amount" type="number" step="0.01" min="0.5" required value="${escapeHtml(accountsFilter.prefillAmount)}" placeholder="0.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-bold" />
-                </div>
-
-                <div>
                   <label class="block text-xs font-semibold text-slate-600 mb-1">Date</label>
                   <input name="date" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+
+                <!-- Multi-Mode Payment / Receipt Rows (+ Add Split Mode + Cheque/UTR Ref) -->
+                <div class="sm:col-span-2 lg:col-span-6 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold text-slate-800">${isPay ? 'Payment Mode(s) &amp; Amount' : 'Receipt Mode(s) &amp; Amount'} <span class="font-normal text-slate-500">(Cash + UPI + Cheque supported)</span></span>
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-extrabold ${isPay ? 'text-rose-700' : 'text-emerald-700'}">Total: <span id="acc-split-total">${fmtINR(splitTotalAmt)}</span></span>
+                      <button type="button" id="acc-add-mode-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shadow-sm">+ Add Mode</button>
+                    </div>
+                  </div>
+                  <div class="space-y-2">
+                    ${accountsFilter.splitModes.map((row, rIdx) => `
+                      <div class="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded-xl border border-slate-200">
+                        <div class="col-span-12 sm:col-span-4">
+                          ${rIdx === 0 ? `
+                            <div class="grid grid-cols-3 gap-1 mb-1.5 sm:hidden p-1 rounded-lg bg-slate-100 border border-slate-200">
+                              <button type="button" data-acc-quick-mode="Cash Counter" class="py-1 px-1 rounded text-[11px] font-bold text-center ${row.account === 'Cash Counter' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}">Cash</button>
+                              <button type="button" data-acc-quick-mode="Bank / UPI" class="py-1 px-1 rounded text-[11px] font-bold text-center ${row.account === 'Bank / UPI' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}">UPI</button>
+                              <button type="button" data-acc-quick-mode="Cheque (Bank)" class="py-1 px-1 rounded text-[11px] font-bold text-center ${row.account === 'Cheque (Bank)' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}">Cheque</button>
+                            </div>
+                          ` : ''}
+                          <select data-acc-mode-idx="${rIdx}" ${rIdx === 0 ? 'id="acc-account-select"' : ''} class="w-full px-2.5 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white font-semibold">
+                            <option value="Cash Counter" ${row.account === 'Cash Counter' ? 'selected' : ''}>Cash</option>
+                            <option value="Bank / UPI" ${row.account === 'Bank / UPI' ? 'selected' : ''}>UPI</option>
+                            <option value="Cheque (Bank)" ${row.account === 'Cheque (Bank)' ? 'selected' : ''}>Cheque</option>
+                            ${customBanksAcc.map(a => `<option value="${escapeHtml(a.name)}" ${row.account === a.name ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
+                          </select>
+                        </div>
+                        <div class="col-span-6 sm:col-span-3">
+                          <input data-acc-amt-idx="${rIdx}" ${rIdx === 0 ? 'id="acc-amount-inp"' : ''} type="number" step="0.01" min="0" value="${escapeHtml(row.amount)}" placeholder="Amount ₹ *" class="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg font-bold" />
+                        </div>
+                        <div class="${accountsFilter.splitModes.length > 1 ? 'col-span-5 sm:col-span-4' : 'col-span-6 sm:col-span-5'}">
+                          <input data-acc-ref-idx="${rIdx}" type="text" value="${escapeHtml(row.refNo || '')}" placeholder="Cheque No / UTR / Ref (Optional)" class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50/50" />
+                        </div>
+                        ${accountsFilter.splitModes.length > 1 ? `
+                          <div class="col-span-1 flex justify-end">
+                            <button type="button" data-acc-del-mode="${rIdx}" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 font-bold text-xs" title="Remove mode">✕</button>
+                          </div>
+                        ` : ''}
+                      </div>
+                    `).join('')}
+                  </div>
+                  ${selectedPartyObj && selectedPartyObj.balance > 0 ? `
+                    <div class="flex items-center justify-between text-[11px] pt-1 text-slate-600">
+                      <span>Remaining Due after this ${isPay ? 'Payment' : 'Receipt'}:</span>
+                      <strong id="acc-rem-due" class="${Math.max(0, selectedPartyObj.balance - splitTotalAmt) > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtINR(Math.max(0, selectedPartyObj.balance - splitTotalAmt))}</strong>
+                    </div>
+                  ` : ''}
                 </div>
 
                 ${selectedPartyObj ? `
@@ -11574,7 +12145,14 @@ STRICT RULES:
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex flex-wrap gap-1.5">
-                  <button data-acc-view="ledger" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'ledger' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">All Entries (${biz.ledger.length})</button>
+                  <button data-acc-view="ledger" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'ledger' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Payment &amp; Receipt History (${allManualVouchers.length})</button>
+                  ${accountsFilter.viewTab === 'ledger' ? `
+                    <div class="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold">
+                      <button type="button" data-acc-vfilt="ALL" class="px-2.5 py-1 rounded-lg ${accountsFilter.voucherFilter === 'ALL' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">All</button>
+                      <button type="button" data-acc-vfilt="Payment" class="px-2.5 py-1 rounded-lg ${accountsFilter.voucherFilter === 'Payment' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600'}">Payments</button>
+                      <button type="button" data-acc-vfilt="Receipt" class="px-2.5 py-1 rounded-lg ${accountsFilter.voucherFilter === 'Receipt' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600'}">Receipts</button>
+                    </div>
+                  ` : ''}
                   <button data-acc-view="suppliers" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'suppliers' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Supplier View (${suppliers.length})</button>
                   <button data-acc-view="customers" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'customers' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Customer View (${customers.length})</button>
                 </div>
@@ -11634,7 +12212,31 @@ STRICT RULES:
                 ` : `<div class="p-10 text-center text-sm text-slate-500">No customers yet. Save a Sales Bill and the customer will automatically appear here!</div>`}
               ` : `
                 ${filtered.length ? `
-                  <div class="overflow-x-auto">
+                  <!-- Mobile Card View (< 768px) -->
+                  <div class="md:hidden divide-y divide-slate-100">
+                    ${filtered.map(l => {
+                      const isIn = l.type === 'Receipt' || l.type === 'Income';
+                      return `
+                        <div class="p-3.5 space-y-1.5">
+                          <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                              <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(l.partyName || l.category)}</div>
+                              <div class="text-[11px] text-slate-500">${l.date} · ${escapeHtml(l.account)}</div>
+                            </div>
+                            <div class="text-sm font-extrabold shrink-0 ${isIn ? 'text-emerald-700' : 'text-rose-600'}">${isIn ? '+' : '-'}${fmtINR(l.amount)}</div>
+                          </div>
+                          ${l.narration ? `<div class="text-xs text-slate-500 truncate">${escapeHtml(l.narration)}</div>` : ''}
+                          ${hasPerm('editBills') ? `
+                            <div class="flex justify-end gap-2 pt-1 border-t border-slate-100">
+                              <button type="button" data-edit-led="${l.id}" class="px-3 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold">Edit</button>
+                              <button type="button" data-del-led="${l.id}" class="px-3 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">Delete</button>
+                            </div>
+                          ` : ''}
+                        </div>`;
+                    }).join('')}
+                  </div>
+                  <!-- Desktop Table (>= 768px) -->
+                  <div class="hidden md:block overflow-x-auto">
                     <table class="w-full text-left text-xs sm:text-sm">
                       <thead class="bg-slate-50 text-xs uppercase"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Party / Category</th><th class="px-4 py-3">Description</th><th class="px-4 py-3">Account</th><th class="px-4 py-3 text-right">Amount</th><th class="px-4 py-3 text-right">Action</th></tr></thead>
                       <tbody class="divide-y">
@@ -11664,6 +12266,7 @@ STRICT RULES:
           accountsFilter.formType = btn.dataset.accFormType;
           accountsFilter.selectedParty = '';
           accountsFilter.prefillAmount = '';
+          accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '' }];
           renderAccounts(el, biz);
           if (window.lucide) lucide.createIcons();
         }));
@@ -11672,6 +12275,7 @@ STRICT RULES:
           accountsFilter.selectedParty = e.target.value;
           const obj = partyList.find(p => p.name === e.target.value);
           accountsFilter.prefillAmount = (obj && obj.balance > 0) ? String(obj.balance) : '';
+          accountsFilter.splitModes = [{ account: (accountsFilter.splitModes[0]?.account || 'Cash Counter'), amount: accountsFilter.prefillAmount, refNo: '' }];
           renderAccounts(el, biz);
           if (window.lucide) lucide.createIcons();
         });
@@ -11679,7 +12283,15 @@ STRICT RULES:
         const fillDueBtn = document.getElementById('fill-due-amt-btn');
         if (fillDueBtn && selectedPartyObj) {
           fillDueBtn.addEventListener('click', () => {
-            document.getElementById('acc-amount-inp').value = selectedPartyObj.balance;
+            const otherSum = accountsFilter.splitModes.slice(1).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+            const rem = Math.max(0, Number((selectedPartyObj.balance - otherSum).toFixed(2)));
+            accountsFilter.splitModes[0].amount = String(rem);
+            const inp0 = document.getElementById('acc-amount-inp');
+            if (inp0) inp0.value = rem;
+            const totEl = document.getElementById('acc-split-total');
+            if (totEl) totEl.textContent = fmtINR(rem + otherSum);
+            const remEl = document.getElementById('acc-rem-due');
+            if (remEl) remEl.textContent = fmtINR(Math.max(0, selectedPartyObj.balance - (rem + otherSum)));
           });
         }
 
@@ -11716,6 +12328,57 @@ STRICT RULES:
           currentView = 'ledger_view';
           renderRoot();
         }));
+        el.querySelectorAll('[data-acc-vfilt]').forEach(btn => btn.addEventListener('click', () => {
+          accountsFilter.voucherFilter = btn.dataset.accVfilt;
+          renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        const updateAccSplitSummary = () => {
+          const tot = accountsFilter.splitModes.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+          const totEl = document.getElementById('acc-split-total');
+          if (totEl) totEl.textContent = fmtINR(tot);
+          const remEl = document.getElementById('acc-rem-due');
+          if (remEl && selectedPartyObj) {
+            const rem = Math.max(0, selectedPartyObj.balance - tot);
+            remEl.textContent = fmtINR(rem);
+            remEl.className = rem > 0 ? 'text-amber-700' : 'text-emerald-700';
+          }
+        };
+        document.getElementById('acc-add-mode-btn')?.addEventListener('click', () => {
+          const used = new Set(accountsFilter.splitModes.map(r => r.account));
+          const nextAcc = !used.has('Bank / UPI') ? 'Bank / UPI' : (!used.has('Cheque (Bank)') ? 'Cheque (Bank)' : 'Cash Counter');
+          const curSum = accountsFilter.splitModes.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+          const autoRem = (selectedPartyObj && selectedPartyObj.balance > curSum) ? String(Number((selectedPartyObj.balance - curSum).toFixed(2))) : '';
+          accountsFilter.splitModes.push({ account: nextAcc, amount: autoRem, refNo: '' });
+          renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        el.querySelectorAll('[data-acc-del-mode]').forEach(btn => btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.accDelMode);
+          if (accountsFilter.splitModes.length > 1) accountsFilter.splitModes.splice(idx, 1);
+          renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+        }));
+        el.querySelectorAll('[data-acc-mode-idx]').forEach(sel => sel.addEventListener('change', e => {
+          const idx = Number(sel.dataset.accModeIdx);
+          if (accountsFilter.splitModes[idx]) accountsFilter.splitModes[idx].account = e.target.value;
+        }));
+        el.querySelectorAll('[data-acc-amt-idx]').forEach(inp => inp.addEventListener('input', e => {
+          const idx = Number(inp.dataset.accAmtIdx);
+          if (accountsFilter.splitModes[idx]) accountsFilter.splitModes[idx].amount = e.target.value;
+          updateAccSplitSummary();
+        }));
+        el.querySelectorAll('[data-acc-ref-idx]').forEach(inp => inp.addEventListener('input', e => {
+          const idx = Number(inp.dataset.accRefIdx);
+          if (accountsFilter.splitModes[idx]) accountsFilter.splitModes[idx].refNo = e.target.value;
+        }));
+        el.querySelectorAll('[data-acc-quick-mode]').forEach(btn => btn.addEventListener('click', () => {
+          const sel = document.getElementById('acc-account-select');
+          if (sel) sel.value = btn.dataset.accQuickMode;
+          if (accountsFilter.splitModes[0]) accountsFilter.splitModes[0].account = btn.dataset.accQuickMode;
+          el.querySelectorAll('[data-acc-quick-mode]').forEach(b => {
+            const act = b.dataset.accQuickMode === btn.dataset.accQuickMode;
+            b.className = 'py-1 px-1 rounded text-[11px] font-bold text-center ' + (act ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700');
+          });
+          document.getElementById('acc-amount-inp')?.focus();
+        }));
         document.getElementById('ledger-form').addEventListener('submit', e => {
           e.preventDefault();
           const fd = new FormData(e.target);
@@ -11728,35 +12391,54 @@ STRICT RULES:
           const dg = biz.settings.dateGuards || {};
           if (entryType === 'Payment' && dg.blockPostDatePayment && vDate > todayISO(0)) { showToast('Blocked! Post-dated Payment vouchers are disabled.', 'error'); return; }
           if (entryType === 'Receipt' && dg.blockPostDateReceipt && vDate > todayISO(0)) { showToast('Blocked! Post-dated Receipt vouchers are disabled.', 'error'); return; }
-          const enteredAmt = Number(fd.get('amount')) || 0;
+
+          const validRows = (accountsFilter.splitModes || []).map(r => ({
+            account: r.account || 'Cash Counter',
+            amount: Number(r.amount) || 0,
+            refNo: (r.refNo || '').trim()
+          })).filter(r => r.amount > 0);
+          if (!validRows.length) { showToast('Enter at least one valid amount (> ₹0)', 'error'); return; }
+          const enteredAmt = Number(validRows.reduce((s, r) => s + r.amount, 0).toFixed(2));
 
           const commitVoucher = (finalPartyName) => {
-            biz.ledger.push({
-              id: 'l_' + Date.now(),
-              date: fd.get('date') || todayISO(0),
-              book: fd.get('book') || 'Supermarket',
-              type: entryType,
-              partyType: finalPartyName ? (entryType === 'Payment' ? 'supplier' : 'customer') : '',
-              partyName: finalPartyName,
-              category: (fd.get('category') || '').trim() || entryType,
-              account: fd.get('account') || 'Cash Counter',
-              amount: enteredAmt,
-              ref: (entryType === 'Payment' ? 'PAY-' : 'REC-') + String(biz.ledger.length + 1).padStart(3, '0'),
-              narration: (fd.get('narration') || '').trim(), createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel()
+            const baseRef = (entryType === 'Payment' ? 'PAY-' : 'REC-') + String(biz.ledger.length + 1).padStart(3, '0');
+            const baseNar = (fd.get('narration') || '').trim();
+            const baseCat = (fd.get('category') || '').trim() || entryType;
+            const baseBook = fd.get('book') || 'Supermarket';
+            const nowTs = Date.now();
+            validRows.forEach((row, idx) => {
+              const refNote = row.refNo ? ` [Ref/Chq: ${row.refNo}]` : '';
+              const splitTag = validRows.length > 1 ? ` (Part ${idx + 1}/${validRows.length})` : '';
+              biz.ledger.push({
+                id: 'l_' + (nowTs + idx),
+                date: vDate,
+                book: baseBook,
+                type: entryType,
+                partyType: finalPartyName ? (entryType === 'Payment' ? 'supplier' : 'customer') : '',
+                partyName: finalPartyName,
+                category: baseCat,
+                account: row.account,
+                amount: row.amount,
+                ref: baseRef,
+                chequeNo: row.refNo || '',
+                narration: (baseNar + refNote + splitTag).trim(),
+                createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel()
+              });
             });
             if (entryType === 'Payment') {
-              syncStaffSalaryPaymentFromEntry(biz, { date: fd.get('date') || todayISO(0), amount: enteredAmt, debitAccount: (fd.get('category') || '').trim(), partyName: finalPartyName || '', narration: (fd.get('narration') || '').trim() });
+              syncStaffSalaryPaymentFromEntry(biz, { date: vDate, amount: enteredAmt, debitAccount: baseCat, partyName: finalPartyName || '', narration: baseNar });
             }
             accountsFilter.selectedParty = '';
             accountsFilter.prefillAmount = '';
+            accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '' }];
             savePlatform(biz.id);
-            showToast(`${entryType} saved${finalPartyName ? ' for ' + finalPartyName : ''}!`);
-            const accNameL = (fd.get('account') || '').toLowerCase();
+            showToast(`${entryType} (${fmtINR(enteredAmt)}${validRows.length > 1 ? ' across ' + validRows.length + ' modes' : ''}) saved${finalPartyName ? ' for ' + finalPartyName : ''}!`);
+            const cashTotal = validRows.filter(r => r.account.toLowerCase().includes('cash')).reduce((s, r) => s + r.amount, 0);
             const caAcc = getComplianceAlerts(biz);
-            if (entryType === 'Payment' && caAcc.vouchPayCash10k && accNameL.includes('cash') && enteredAmt > 10000) {
+            if (entryType === 'Payment' && caAcc.vouchPayCash10k && cashTotal > 10000) {
               setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash payment exceeds ₹10,000! Use Bank/UPI/Cheque to avoid Income Tax disallowance.', 'error'), 900);
             }
-            if (entryType === 'Receipt' && caAcc.vouchRecCash2L && accNameL.includes('cash') && enteredAmt >= 200000) {
+            if (entryType === 'Receipt' && caAcc.vouchRecCash2L && cashTotal >= 200000) {
               setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN!', 'error'), 900);
             }
             renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
@@ -12159,9 +12841,11 @@ STRICT RULES:
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-slate-600 mb-1">Paid From</label>
-                  <select name="account" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-                    <option value="Cash Counter" ${expenseFormState.expType === 'Petty Cash' ? 'selected' : ''}>Cash Counter / Petty Cash</option>
-                    <option value="Bank / UPI" ${expenseFormState.expType === 'GST Bill Expense' ? 'selected' : ''}>Bank / UPI</option>
+                  <select name="account" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-semibold">
+                    <option value="Cash Counter" ${expenseFormState.expType === 'Petty Cash' ? 'selected' : ''}>Cash</option>
+                    <option value="Bank / UPI" ${expenseFormState.expType === 'GST Bill Expense' ? 'selected' : ''}>UPI</option>
+                    <option value="Cheque (Bank)">Cheque</option>
+                    ${getCustomBankCashAccounts(biz).map(a => `<option value="${escapeHtml(a.name)}">${escapeHtml(a.name)}</option>`).join('')}
                   </select>
                 </div>
                 <div>
@@ -12230,7 +12914,32 @@ STRICT RULES:
                 <button id="export-exp-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export / Save As</button>
               </div>
               ${filtered.length ? `
-                <div class="overflow-x-auto">
+                <!-- Mobile Card View (< 768px) -->
+                <div class="md:hidden divide-y divide-slate-100">
+                  ${filtered.map(ex => `
+                    <div class="p-3.5 space-y-1.5">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${ex.expType === 'GST Bill Expense' ? 'bg-blue-100 text-blue-700' : ex.expType === 'Petty Cash' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'}">${escapeHtml(ex.expType)}</span>
+                          <div class="text-sm font-bold text-slate-900 truncate mt-1">${escapeHtml(ex.category)}</div>
+                          <div class="text-[11px] text-slate-500">${ex.date} · ${escapeHtml(ex.account)}${ex.vendorName ? ' · ' + escapeHtml(ex.vendorName) : ''}</div>
+                        </div>
+                        <div class="text-right shrink-0">
+                          <div class="text-sm font-extrabold text-rose-600">${fmtINR(ex.netAmount)}</div>
+                          ${ex.gstAmount ? `<div class="text-[10px] font-bold text-blue-700">ITC ${fmtINR(ex.gstAmount)}</div>` : ''}
+                        </div>
+                      </div>
+                      ${hasPerm('editBills') ? `
+                        <div class="flex justify-end gap-2 pt-1 border-t border-slate-100">
+                          <button data-edit-exp="${ex.id}" class="px-3 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold">Edit</button>
+                          <button data-del-exp="${ex.id}" class="px-3 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">Delete</button>
+                        </div>
+                      ` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+                <!-- Desktop Table (>= 768px) -->
+                <div class="hidden md:block overflow-x-auto">
                   <table class="w-full text-left text-xs sm:text-sm">
                     <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Category / Vendor</th><th class="px-4 py-3">Paid From</th><th class="px-4 py-3 text-right">GST ITC</th><th class="px-4 py-3 text-right">Net Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
                     <tbody class="divide-y divide-slate-100">
