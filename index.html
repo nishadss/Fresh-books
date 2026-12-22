@@ -7447,31 +7447,32 @@ STRICT RULES:
         const netGrandTotal = Math.max(0, Number((preRoundSalesTotal + salesRoundOff).toFixed(2)));
 
         el.innerHTML = `
-          <div class="space-y-4">
-            <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-200 pb-3">
-              <div class="flex items-center gap-2">
-                <button data-sales-tab="pos" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${posForm.subTab === 'pos' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}">New Sales Bill</button>
-                <button data-sales-tab="history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${posForm.subTab === 'history' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}">Saved Bills (${biz.sales.length})</button>
-                <button type="button" id="pos-zreport-btn" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-sm">🧾 Day-End Z-Report</button>
+          <div class="space-y-2.5 sm:space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between flex-wrap gap-1.5 sm:gap-2 border-b border-slate-200 pb-2 sm:pb-3">
+              <div class="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+                <button data-sales-tab="pos" class="px-2 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold text-center truncate ${posForm.subTab === 'pos' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}"><span class="sm:hidden">New Bill</span><span class="hidden sm:inline">New Sales Bill</span></button>
+                <button data-sales-tab="history" class="px-2 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold text-center truncate ${posForm.subTab === 'history' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600'}"><span class="sm:hidden">Saved (${biz.sales.length})</span><span class="hidden sm:inline">Saved Bills (${biz.sales.length})</span></button>
+                <button type="button" id="pos-zreport-btn" class="px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-sm font-bold shadow-sm text-center truncate"><span class="sm:hidden">🧾 Z-Report</span><span class="hidden sm:inline">🧾 Day-End Z-Report</span></button>
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <select id="pos-counter-printer-sel" title="Counter Default Printer Format (saved on this device)" class="px-2.5 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold cursor-pointer">
+              <div class="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+                <select id="pos-counter-printer-sel" title="Counter Default Printer Format (saved on this device)" class="w-full sm:w-auto px-1.5 sm:px-2.5 py-1.5 rounded-lg sm:rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-[11px] sm:text-xs font-bold cursor-pointer truncate">
                 ${(() => {
                   const cp = getCounterPrinterPrefs(biz).paper;
                   return [
-                    ['a4', '🖨️ Default: A4 Invoice'],
-                    ['80mm', '🖨️ Default: 80mm Thermal'],
-                    ['58mm', '🖨️ Default: 58mm Thermal'],
-                    ['dotmatrix', '🖨️ Default: Dot Matrix']
+                    ['a4', '🖨️ A4 Invoice'],
+                    ['80mm', '🖨️ 80mm'],
+                    ['58mm', '🖨️ 58mm'],
+                    ['dotmatrix', '🖨️ Dot Matrix']
                   ].map(([v, l]) => `<option value="${v}" ${cp === v ? 'selected' : ''}>${l}</option>`).join('');
                 })()}
               </select>
-              <button type="button" id="pos-rules-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold" title="Configure Landing Cost & Negative Stock Rules">
-                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-                  <span>Rules (${(biz.settings.salesRules && biz.settings.salesRules.blockBelowLandingCost) ? 'LC Guard ON' : 'LC Free'} · ${(biz.settings.salesRules && biz.settings.salesRules.allowNegativeStock) ? 'Minus Stock ON' : 'Strict Stock'})</span>
+              <button type="button" id="pos-rules-btn" class="w-full sm:w-auto inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-[11px] sm:text-xs font-bold truncate" title="Configure Landing Cost & Negative Stock Rules">
+                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 shrink-0"></i>
+                  <span class="sm:hidden truncate">Rules</span>
+                  <span class="hidden sm:inline">Rules (${(biz.settings.salesRules && biz.settings.salesRules.blockBelowLandingCost) ? 'LC Guard ON' : 'LC Free'} · ${(biz.settings.salesRules && biz.settings.salesRules.allowNegativeStock) ? 'Minus Stock ON' : 'Strict Stock'})</span>
                 </button>
-                <select id="pos-import-order-sel" class="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
-                  <option value="">Import from Quote / Sales Order (${(biz.salesOrders || []).length + (biz.quotations || []).length})</option>
+                <select id="pos-import-order-sel" class="w-full sm:w-auto px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] sm:text-xs font-bold truncate">
+                  <option value="">📥 Import (${(biz.salesOrders || []).length + (biz.quotations || []).length})</option>
                   ${(biz.salesOrders || []).map(o => `<option value="so:${o.id}">SO: ${escapeHtml(o.refNo)} — ${escapeHtml(o.partyName)} (${fmtINR(o.total)})</option>`).join('')}
                   ${(biz.quotations || []).map(q => `<option value="qt:${q.id}">Quote: ${escapeHtml(q.refNo)} — ${escapeHtml(q.partyName)} (${fmtINR(q.total)})</option>`).join('')}
                 </select>
@@ -9787,39 +9788,41 @@ STRICT RULES:
           <div class="space-y-4">
             <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-200 pb-3">
               <div class="flex items-center gap-2">
-                <button data-pur-tab="entry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold ${purchaseForm.subTab === 'entry' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">New Purchase Entry</button>
-                <button data-pur-tab="history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold ${purchaseForm.subTab === 'history' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">Saved Purchases (${biz.purchases.length})</button>
+                <button data-pur-tab="entry" class="flex-1 sm:flex-none px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold text-center ${purchaseForm.subTab === 'entry' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}"><span class="sm:hidden">New Purchase</span><span class="hidden sm:inline">New Purchase Entry</span></button>
+                <button data-pur-tab="history" class="flex-1 sm:flex-none px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold text-center ${purchaseForm.subTab === 'history' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}"><span class="sm:hidden">Saved (${biz.purchases.length})</span><span class="hidden sm:inline">Saved Purchases (${biz.purchases.length})</span></button>
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <select id="pur-import-po-sel" class="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
-                  <option value="">Import Purchase Order (${(biz.purchaseOrders || []).length})</option>
+              <div class="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+                <select id="pur-import-po-sel" class="w-full sm:w-auto px-1.5 sm:px-3 py-1.5 rounded-lg sm:rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] sm:text-xs font-bold truncate">
+                  <option value="">📥 PO (${(biz.purchaseOrders || []).length})</option>
                   ${(biz.purchaseOrders || []).map(po => `<option value="${po.id}">PO: ${escapeHtml(po.refNo)} — ${escapeHtml(po.partyName)} (${fmtINR(po.total)})</option>`).join('')}
                 </select>
-                <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50/70 text-amber-900 text-xs font-bold cursor-pointer" title="IT Act Sec 40A(3): Alert when Cash Purchase exceeds ₹10,000">
-                  <input id="pur-cash10k-toggle" type="checkbox" ${getComplianceAlerts(biz).purCash10k ? 'checked' : ''} class="w-3.5 h-3.5 accent-amber-600" />
-                  <span>🛡️ Cash &gt; ₹10k Alert</span>
+                <label class="w-full sm:w-auto inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg sm:rounded-xl border border-amber-200 bg-amber-50/70 text-amber-900 text-[11px] sm:text-xs font-bold cursor-pointer truncate" title="IT Act Sec 40A(3): Alert when Cash Purchase exceeds ₹10,000">
+                  <input id="pur-cash10k-toggle" type="checkbox" ${getComplianceAlerts(biz).purCash10k ? 'checked' : ''} class="w-3.5 h-3.5 accent-amber-600 shrink-0" />
+                  <span class="sm:hidden truncate">₹10k Alert</span>
+                  <span class="hidden sm:inline">🛡️ Cash &gt; ₹10k Alert</span>
                 </label>
-                <button id="open-ai-key-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold ${hasAiKey ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}">
-                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-                <span>${hasAiKey ? 'AI OCR Connected (Gemini)' : 'Connect AI OCR (Optional)'}</span>
+                <button id="open-ai-key-btn" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-lg sm:rounded-xl border text-[11px] sm:text-xs font-semibold truncate ${hasAiKey ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 shrink-0"></i>
+                <span class="sm:hidden truncate">${hasAiKey ? 'AI OCR ✓' : 'AI OCR'}</span>
+                <span class="hidden sm:inline">${hasAiKey ? 'AI OCR Connected (Gemini)' : 'Connect AI OCR (Optional)'}</span>
                 </button>
               </div>
             </div>
             ${purchaseForm.subTab === 'entry' ? `
-              <div class="bg-gradient-to-br from-blue-50 to-indigo-50/60 rounded-2xl border-2 border-dashed border-blue-300 p-5">
-                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div class="flex items-start gap-3">
+              <div class="bg-gradient-to-br from-blue-50 to-indigo-50/60 rounded-2xl border-2 border-dashed border-blue-300 p-2.5 sm:p-5">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-4">
+                  <div class="hidden sm:flex items-start gap-3">
                     <div class="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0"><i data-lucide="file-scan" class="w-6 h-6"></i></div>
                     <div>
                       <h2 class="text-sm sm:text-base font-bold text-slate-900">Upload Purchase Bill — PDF, Photo, or CSV</h2>
                       <p class="text-xs text-slate-600 mt-0.5">Auto-detects Party Name, GSTIN, Address, Invoice No, Items, HSN, Qty, Rate &amp; GST. Nothing auto-saves — you can edit items, enter <strong>ESP (Selling Price)</strong>, and confirm before saving.</p>
                     </div>
                   </div>
-                  <div class="flex flex-wrap gap-2 shrink-0">
-                    <label class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold cursor-pointer shadow-sm"><i data-lucide="file-up" class="w-4 h-4"></i><span>Upload PDF / Photo</span><input id="bill-file-input" type="file" accept=".pdf,application/pdf,image/*,.txt,.csv" class="hidden" /></label>
-                    <button id="open-camera-scan-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm"><i data-lucide="camera" class="w-4 h-4"></i><span>Camera Scan</span></button>
-                    <button id="open-paste-bill-btn" type="button" class="px-3.5 py-2.5 rounded-xl bg-white border border-blue-200 text-blue-700 text-xs sm:text-sm font-semibold">Paste Text</button>
-                    <button id="try-sample-bill-btn" type="button" class="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs sm:text-sm font-semibold">Test Sample Bill</button>
+                  <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto">
+                    <label class="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] sm:text-sm font-semibold cursor-pointer shadow-sm truncate"><i data-lucide="file-up" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span class="sm:hidden">Upload Bill</span><span class="hidden sm:inline">Upload PDF / Photo</span><input id="bill-file-input" type="file" accept=".pdf,application/pdf,image/*,.txt,.csv" class="hidden" /></label>
+                    <button id="open-camera-scan-btn" type="button" class="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-sm font-semibold shadow-sm truncate"><i data-lucide="camera" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>Camera Scan</span></button>
+                    <button id="open-paste-bill-btn" type="button" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 rounded-xl bg-white border border-blue-200 text-blue-700 text-[11px] sm:text-sm font-semibold text-center truncate">Paste Text</button>
+                    <button id="try-sample-bill-btn" type="button" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-[11px] sm:text-sm font-semibold text-center truncate"><span class="sm:hidden">Sample Bill</span><span class="hidden sm:inline">Test Sample Bill</span></button>
                   </div>
                 </div>
                 ${purchaseForm.scanStatus ? `
@@ -11968,6 +11971,10 @@ STRICT RULES:
         const { suppliers, customers } = getPartyLedgers(biz);
         const isPay = accountsFilter.formType === 'Payment';
         const partyList = isPay ? suppliers : customers;
+        const activePartyList = partyList.filter(p => {
+          const cfg = getPartyCreditSettings(biz, p.name, isPay ? 'Sundry Creditor' : 'Sundry Debtor');
+          return !(cfg.partyObj && cfg.partyObj.disabled);
+        });
         const selectedPartyObj = partyList.find(p => p.name === accountsFilter.selectedParty) || null;
 
         const isManualVoucher = (item) => {
@@ -11997,26 +12004,33 @@ STRICT RULES:
         const splitTotalAmt = accountsFilter.splitModes.reduce((s, r) => s + (Number(r.amount) || 0), 0);
 
         el.innerHTML = `
-          <div class="space-y-5">
-            <div class="flex flex-wrap gap-1.5">
-              <button type="button" data-acc-subtab="entry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white shadow-sm">Payment &amp; Receipt</button>
-              <button type="button" data-acc-subtab="cash_book" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50">Cash Book</button>
-              <button type="button" data-acc-subtab="bank_book" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50">Bank Book</button>
+          <div class="space-y-3.5 sm:space-y-5">
+            <div class="grid grid-cols-3 sm:flex sm:flex-wrap gap-1.5">
+              <button type="button" data-acc-subtab="entry" class="px-2 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white shadow-sm text-center">Pay &amp; Receipt</button>
+              <button type="button" data-acc-subtab="cash_book" class="px-2 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-center">Cash Book</button>
+              <button type="button" data-acc-subtab="bank_book" class="px-2 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 text-center">Bank Book</button>
             </div>
             <!-- Party-Aware Payment & Receipt Form -->
-            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div class="hidden sm:block">
                   <h2 class="text-sm sm:text-base font-bold text-slate-900">Record Payment or Receipt</h2>
                   <p class="text-xs text-slate-500">Select a Supplier (for Payment) or Customer (for Receipt) to automatically clear pending bills &amp; balances.</p>
                 </div>
-                <div class="flex gap-1.5">
-                  <button type="button" data-acc-form-type="Payment" class="px-4 py-2 rounded-xl text-xs font-bold transition ${isPay ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Payment (To Supplier / Out)</button>
-                  <button type="button" data-acc-form-type="Receipt" class="px-4 py-2 rounded-xl text-xs font-bold transition ${!isPay ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Receipt (From Customer / In)</button>
+                <div class="grid grid-cols-2 sm:flex gap-1.5 w-full sm:w-auto">
+                  <button type="button" data-acc-form-type="Payment" class="px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-xs font-extrabold sm:font-bold transition text-center ${isPay ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
+                    <span class="sm:hidden">↑ Payment (Out)</span>
+                    <span class="hidden sm:inline">Payment (To Supplier / Out)</span>
+                  </button>
+                  <button type="button" data-acc-form-type="Receipt" class="px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-xs font-extrabold sm:font-bold transition text-center ${!isPay ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
+                    <span class="sm:hidden">↓ Receipt (In)</span>
+                    <span class="hidden sm:inline">Receipt (From Customer / In)</span>
+                  </button>
                 </div>
               </div>
 
-              <div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+              <!-- Desktop Compliance Bar (Hidden on mobile; inside More Options drawer on mobile) -->
+              <div class="hidden sm:flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
                 <span class="text-slate-500 font-medium">${isPay ? 'Record Supplier / General Payment Voucher' : 'Record Customer / General Receipt Voucher'}</span>
                 <div class="flex flex-wrap items-center gap-2">
                   <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50/70 border border-amber-200 cursor-pointer font-bold text-amber-900">
@@ -12029,39 +12043,58 @@ STRICT RULES:
                   </label>
                 </div>
               </div>
-              <form id="ledger-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-                <div class="sm:col-span-2 space-y-1.5">
-                  <label class="block text-xs font-semibold text-slate-600">${isPay ? 'Search &amp; Select Supplier / Party' : 'Search &amp; Select Customer / Party'}</label>
-                  <input id="acc-party-search" type="text" placeholder="Type to search ${isPay ? 'supplier' : 'customer'}..." class="w-full px-3 py-1.5 text-xs border border-blue-200 rounded-lg bg-blue-50/30" />
-                  <select id="acc-party-select" name="partyName" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-medium">
+
+              <form id="ledger-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 sm:gap-3 items-end">
+                <!-- Prominent Party Search & Direct Selector -->
+                <div class="sm:col-span-2 space-y-1.5 relative">
+                  <label class="block text-xs font-bold sm:font-semibold text-slate-700 sm:text-slate-600">${isPay ? 'Supplier / Party' : 'Customer / Party'}</label>
+                  <div class="relative">
+                    <input id="acc-party-search" type="text" autocomplete="off" value="${escapeHtml(accountsFilter.selectedParty || '')}" placeholder="🔍 Search ${isPay ? 'supplier' : 'customer'} name..." class="w-full pl-3.5 pr-9 py-3 sm:py-1.5 text-base sm:text-xs font-semibold sm:font-normal border-2 sm:border border-blue-300 sm:border-blue-200 rounded-xl sm:rounded-lg bg-blue-50/40 focus:bg-white focus:border-blue-500 outline-none shadow-sm sm:shadow-none" />
+                    <button type="button" id="acc-party-clear-btn" class="${accountsFilter.selectedParty ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold flex items-center justify-center" title="Clear party">✕</button>
+                  </div>
+                  <div id="acc-party-suggest" class="hidden absolute z-40 left-0 right-0 top-[calc(100%-2.25rem)] sm:top-[calc(100%-2.4rem)] mt-1 max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl divide-y divide-slate-100"></div>
+                  <select id="acc-party-select" name="partyName" class="w-full px-3 py-2.5 sm:py-2 text-sm border border-slate-300 rounded-xl sm:rounded-lg bg-white font-medium">
                     <option value="">-- ${isPay ? 'Other / General Payment' : 'Other / General Receipt'} --</option>
-                    ${partyList.filter(p => {
-                      const cfg = getPartyCreditSettings(biz, p.name, isPay ? 'Sundry Creditor' : 'Sundry Debtor');
-                      return !(cfg.partyObj && cfg.partyObj.disabled);
-                    }).map(p => `<option value="${escapeHtml(p.name)}" ${accountsFilter.selectedParty === p.name ? 'selected' : ''}>${escapeHtml(p.name)}${p.balance > 0 ? ` (Due: ${fmtINR(p.balance)})` : ' (Settled)'}</option>`).join('')}
+                    ${activePartyList.map(p => `<option value="${escapeHtml(p.name)}" ${accountsFilter.selectedParty === p.name ? 'selected' : ''}>${escapeHtml(p.name)}${p.balance > 0 ? ` (Due: ${fmtINR(p.balance)})` : ' (Settled)'}</option>`).join('')}
                   </select>
                 </div>
 
-                <div>
+                <!-- Selected Party Quick Due Strip (Immediately visible under Party on Mobile!) -->
+                ${selectedPartyObj ? `
+                  <div class="sm:hidden p-2.5 rounded-xl ${isPay ? 'bg-amber-50 border border-amber-200' : 'bg-emerald-50 border border-emerald-200'} flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <div class="font-extrabold text-slate-900 truncate">${escapeHtml(selectedPartyObj.name)}</div>
+                      <div class="text-[11px] text-slate-600">Due: <strong class="${selectedPartyObj.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(selectedPartyObj.balance)}</strong></div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      ${selectedPartyObj.balance > 0 ? `<button type="button" data-fill-due-btn="1" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 font-bold text-slate-800 text-[11px]">Fill Due</button>` : ''}
+                      <button type="button" data-goto-ledger="${escapeHtml(selectedPartyObj.name)}" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold">Ledger →</button>
+                    </div>
+                  </div>
+                ` : ''}
+
+                <!-- Book: Hidden on mobile (defaults to Supermarket), visible on Desktop -->
+                <div class="hidden sm:block">
                   <label class="block text-xs font-semibold text-slate-600 mb-1">Book</label>
                   <select name="book" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-                    <option value="Supermarket">Supermarket</option>
+                    <option value="Supermarket" selected>Supermarket</option>
                     <option value="Personal">Personal / Owner</option>
                   </select>
                 </div>
 
-                <div>
+                <!-- Date: Visible on Desktop; toggled via More Options on Mobile -->
+                <div data-acc-mob-opt="1" class="hidden sm:block">
                   <label class="block text-xs font-semibold text-slate-600 mb-1">Date</label>
                   <input name="date" type="date" value="${todayISO(0)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
                 </div>
 
                 <!-- Multi-Mode Payment / Receipt Rows (+ Add Split Mode + Cheque/UTR Ref) -->
-                <div class="sm:col-span-2 lg:col-span-6 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-xs font-extrabold text-slate-800">${isPay ? 'Payment Mode(s) &amp; Amount' : 'Receipt Mode(s) &amp; Amount'} <span class="font-normal text-slate-500">(Cash + UPI + Cheque supported)</span></span>
+                <div class="sm:col-span-2 lg:col-span-6 p-2.5 sm:p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 sm:space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5">
+                    <span class="text-xs font-extrabold text-slate-800">${isPay ? 'Mode &amp; Amount' : 'Mode &amp; Amount'} <span class="hidden sm:inline font-normal text-slate-500">(Cash + UPI + Cheque supported)</span></span>
                     <div class="flex items-center gap-2">
                       <span class="text-xs font-extrabold ${isPay ? 'text-rose-700' : 'text-emerald-700'}">Total: <span id="acc-split-total">${fmtINR(splitTotalAmt)}</span></span>
-                      <button type="button" id="acc-add-mode-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shadow-sm">+ Add Mode</button>
+                      <button type="button" id="acc-add-mode-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shadow-sm">+ Split Mode</button>
                     </div>
                   </div>
                   <div class="space-y-2">
@@ -12070,12 +12103,12 @@ STRICT RULES:
                         <div class="col-span-12 sm:col-span-4">
                           ${rIdx === 0 ? `
                             <div class="grid grid-cols-3 gap-1 mb-1.5 sm:hidden p-1 rounded-lg bg-slate-100 border border-slate-200">
-                              <button type="button" data-acc-quick-mode="Cash Counter" class="py-1 px-1 rounded text-[11px] font-bold text-center ${row.account === 'Cash Counter' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}">Cash</button>
-                              <button type="button" data-acc-quick-mode="Bank / UPI" class="py-1 px-1 rounded text-[11px] font-bold text-center ${row.account === 'Bank / UPI' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}">UPI</button>
-                              <button type="button" data-acc-quick-mode="Cheque (Bank)" class="py-1 px-1 rounded text-[11px] font-bold text-center ${row.account === 'Cheque (Bank)' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}">Cheque</button>
+                              <button type="button" data-acc-quick-mode="Cash Counter" class="py-1.5 px-1 rounded-md text-xs font-bold text-center ${row.account === 'Cash Counter' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700'}">Cash</button>
+                              <button type="button" data-acc-quick-mode="Bank / UPI" class="py-1.5 px-1 rounded-md text-xs font-bold text-center ${row.account === 'Bank / UPI' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700'}">UPI</button>
+                              <button type="button" data-acc-quick-mode="Cheque (Bank)" class="py-1.5 px-1 rounded-md text-xs font-bold text-center ${row.account === 'Cheque (Bank)' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700'}">Cheque</button>
                             </div>
                           ` : ''}
-                          <select data-acc-mode-idx="${rIdx}" ${rIdx === 0 ? 'id="acc-account-select"' : ''} class="w-full px-2.5 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white font-semibold">
+                          <select data-acc-mode-idx="${rIdx}" ${rIdx === 0 ? 'id="acc-account-select"' : ''} class="${rIdx === 0 && !customBanksAcc.length ? 'hidden sm:block ' : ''}w-full px-2.5 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white font-semibold">
                             <option value="Cash Counter" ${row.account === 'Cash Counter' ? 'selected' : ''}>Cash</option>
                             <option value="Bank / UPI" ${row.account === 'Bank / UPI' ? 'selected' : ''}>UPI</option>
                             <option value="Cheque (Bank)" ${row.account === 'Cheque (Bank)' ? 'selected' : ''}>Cheque</option>
@@ -12083,10 +12116,10 @@ STRICT RULES:
                           </select>
                         </div>
                         <div class="col-span-6 sm:col-span-3">
-                          <input data-acc-amt-idx="${rIdx}" ${rIdx === 0 ? 'id="acc-amount-inp"' : ''} type="number" step="0.01" min="0" value="${escapeHtml(row.amount)}" placeholder="Amount ₹ *" class="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg font-bold" />
+                          <input data-acc-amt-idx="${rIdx}" ${rIdx === 0 ? 'id="acc-amount-inp"' : ''} type="number" step="0.01" min="0" value="${escapeHtml(row.amount)}" placeholder="Amount ₹ *" class="w-full px-3 py-2.5 sm:py-2 text-base sm:text-sm border-2 sm:border border-slate-300 focus:border-emerald-500 rounded-xl sm:rounded-lg font-extrabold sm:font-bold outline-none" />
                         </div>
                         <div class="${accountsFilter.splitModes.length > 1 ? 'col-span-5 sm:col-span-4' : 'col-span-6 sm:col-span-5'}">
-                          <input data-acc-ref-idx="${rIdx}" type="text" value="${escapeHtml(row.refNo || '')}" placeholder="Cheque No / UTR / Ref (Optional)" class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50/50" />
+                          <input data-acc-ref-idx="${rIdx}" type="text" value="${escapeHtml(row.refNo || '')}" placeholder="Cheque / UTR Ref" class="w-full px-2.5 py-2.5 sm:py-2 text-xs border border-slate-200 rounded-xl sm:rounded-lg bg-slate-50/50" />
                         </div>
                         ${accountsFilter.splitModes.length > 1 ? `
                           <div class="col-span-1 flex justify-end">
@@ -12097,15 +12130,16 @@ STRICT RULES:
                     `).join('')}
                   </div>
                   ${selectedPartyObj && selectedPartyObj.balance > 0 ? `
-                    <div class="flex items-center justify-between text-[11px] pt-1 text-slate-600">
+                    <div class="flex items-center justify-between text-[11px] pt-0.5 text-slate-600">
                       <span>Remaining Due after this ${isPay ? 'Payment' : 'Receipt'}:</span>
                       <strong id="acc-rem-due" class="${Math.max(0, selectedPartyObj.balance - splitTotalAmt) > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtINR(Math.max(0, selectedPartyObj.balance - splitTotalAmt))}</strong>
                     </div>
                   ` : ''}
                 </div>
 
+                <!-- Desktop Selected Party Summary Banner -->
                 ${selectedPartyObj ? `
-                  <div class="sm:col-span-2 lg:col-span-6 p-3 rounded-xl ${isPay ? 'bg-amber-50 border border-amber-200' : 'bg-emerald-50 border border-emerald-200'} flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div class="hidden sm:flex sm:col-span-2 lg:col-span-6 p-3 rounded-xl ${isPay ? 'bg-amber-50 border border-amber-200' : 'bg-emerald-50 border border-emerald-200'} flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
                       <strong>${escapeHtml(selectedPartyObj.name)}</strong> ·
                       ${isPay ? 'Total Purchases' : 'Total Sales'}: <strong>${fmtINR(selectedPartyObj.totalBilled)}</strong> ·
@@ -12113,20 +12147,40 @@ STRICT RULES:
                       Pending Balance: <strong class="${selectedPartyObj.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(selectedPartyObj.balance)}</strong>
                     </div>
                     <button type="button" data-goto-ledger="${escapeHtml(selectedPartyObj.name)}" class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0">Go to Ledger →</button>
-                    ${selectedPartyObj.balance > 0 ? `<button type="button" id="fill-due-amt-btn" class="px-3 py-1 rounded-lg bg-white border border-slate-300 font-bold text-slate-800 hover:bg-slate-50">Fill Due (${fmtINR(selectedPartyObj.balance)})</button>` : ''}
+                    ${selectedPartyObj.balance > 0 ? `<button type="button" data-fill-due-btn="1" id="fill-due-amt-btn" class="px-3 py-1 rounded-lg bg-white border border-slate-300 font-bold text-slate-800 hover:bg-slate-50">Fill Due (${fmtINR(selectedPartyObj.balance)})</button>` : ''}
                   </div>
                 ` : ''}
 
-                <div class="sm:col-span-2 lg:col-span-2">
-                  <label class="block text-xs font-semibold text-slate-600 mb-1">Category</label>
-                  <input name="category" required value="${selectedPartyObj ? (isPay ? 'Supplier Payment' : 'Customer Receipt') : (isPay ? 'General Payment' : 'General Receipt')}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                <!-- Mobile Collapsible More Options Toggle (Date, Note, Category, Alerts) -->
+                <div class="sm:hidden">
+                  <button type="button" id="acc-mob-more-toggle" class="w-full py-2 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600 flex items-center justify-between">
+                    <span>⚙️ Date (${todayISO(0)}), Note &amp; Alerts</span>
+                    <span id="acc-mob-more-arrow">▾</span>
+                  </button>
                 </div>
-                <div class="sm:col-span-2 lg:col-span-3">
+
+                <!-- Mobile Compliance Toggles inside More Options -->
+                <div data-acc-mob-opt="1" class="hidden sm:hidden flex-wrap gap-2 text-xs">
+                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50/70 border border-amber-200 cursor-pointer font-bold text-amber-900">
+                    <input data-acc-cash-alert-mob="1" type="checkbox" ${(isPay ? getComplianceAlerts(biz).vouchPayCash10k : getComplianceAlerts(biz).vouchRecCash2L) ? 'checked' : ''} class="accent-amber-600" />
+                    <span>🛡️ ${isPay ? 'Cash > ₹10k Alert' : 'Cash ≥ ₹2L Alert'}</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer font-semibold text-slate-700">
+                    <input data-acc-postdate-mob="1" type="checkbox" ${((biz.settings.dateGuards || {})[isPay ? 'blockPostDatePayment' : 'blockPostDateReceipt']) ? 'checked' : ''} />
+                    <span>Block Post-Date</span>
+                  </label>
+                </div>
+
+                <div data-acc-mob-opt="1" class="hidden sm:block sm:col-span-2 lg:col-span-2">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Category</label>
+                  <input name="category" value="${selectedPartyObj ? (isPay ? 'Supplier Payment' : 'Customer Receipt') : (isPay ? 'General Payment' : 'General Receipt')}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+                <div data-acc-mob-opt="1" class="hidden sm:block sm:col-span-2 lg:col-span-3">
                   <label class="block text-xs font-semibold text-slate-600 mb-1">Description / Ref</label>
-                  <input name="narration" required value="${selectedPartyObj ? (isPay ? 'Payment to ' + escapeHtml(selectedPartyObj.name) : 'Receipt from ' + escapeHtml(selectedPartyObj.name)) : ''}" placeholder="Enter payment/receipt note..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                  <input name="narration" value="${selectedPartyObj ? (isPay ? 'Payment to ' + escapeHtml(selectedPartyObj.name) : 'Receipt from ' + escapeHtml(selectedPartyObj.name)) : ''}" placeholder="Enter payment/receipt note..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
                 </div>
                 <div>
-                  <button type="submit" class="w-full py-2.5 px-4 rounded-xl ${isPay ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white text-sm font-bold shadow-sm">
+                  <button type="submit" class="w-full py-3 sm:py-2.5 px-4 rounded-xl ${isPay ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white text-base sm:text-sm font-extrabold sm:font-bold shadow-sm">
                     Save ${isPay ? 'Payment' : 'Receipt'}
                   </button>
                 </div>
@@ -12134,18 +12188,18 @@ STRICT RULES:
             </div>
 
             <!-- Live Account Balances -->
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Cash Counter</div><div class="mt-1 text-lg font-bold">${fmtINR(m.cashBal)}</div></div>
-              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Bank / UPI</div><div class="mt-1 text-lg font-bold text-emerald-700">${fmtINR(m.bankBal)}</div></div>
-              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Supplier Payables</div><div class="mt-1 text-lg font-bold text-amber-600">${fmtINR(m.payables)}</div></div>
-              <div class="bg-white rounded-xl border p-3.5"><div class="text-[11px] font-semibold text-slate-500 uppercase">Customer Receivables</div><div class="mt-1 text-lg font-bold text-blue-700">${fmtINR(m.receivables)}</div></div>
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+              <div class="bg-white rounded-xl border p-2.5 sm:p-3.5"><div class="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase">Cash Counter</div><div class="mt-0.5 sm:mt-1 text-sm sm:text-lg font-extrabold sm:font-bold">${fmtINR(m.cashBal)}</div></div>
+              <div class="bg-white rounded-xl border p-2.5 sm:p-3.5"><div class="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase">Bank / UPI</div><div class="mt-0.5 sm:mt-1 text-sm sm:text-lg font-extrabold sm:font-bold text-emerald-700">${fmtINR(m.bankBal)}</div></div>
+              <div class="bg-white rounded-xl border p-2.5 sm:p-3.5"><div class="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase">To Pay (Suppliers)</div><div class="mt-0.5 sm:mt-1 text-sm sm:text-lg font-extrabold sm:font-bold text-amber-600">${fmtINR(m.payables)}</div></div>
+              <div class="bg-white rounded-xl border p-2.5 sm:p-3.5"><div class="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase">To Collect (Cust.)</div><div class="mt-0.5 sm:mt-1 text-sm sm:text-lg font-extrabold sm:font-bold text-blue-700">${fmtINR(m.receivables)}</div></div>
             </div>
 
-            <!-- 3-Way View Switcher: Day Book | Supplier View | Customer View -->
+            <!-- 3-Way View Switcher: Voucher History | Supplier View | Customer View -->
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                 <div class="flex flex-wrap gap-1.5">
-                  <button data-acc-view="ledger" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'ledger' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Payment &amp; Receipt History (${allManualVouchers.length})</button>
+                  <button data-acc-view="ledger" class="px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'ledger' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">History (${allManualVouchers.length})</button>
                   ${accountsFilter.viewTab === 'ledger' ? `
                     <div class="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold">
                       <button type="button" data-acc-vfilt="ALL" class="px-2.5 py-1 rounded-lg ${accountsFilter.voucherFilter === 'ALL' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">All</button>
@@ -12153,11 +12207,11 @@ STRICT RULES:
                       <button type="button" data-acc-vfilt="Receipt" class="px-2.5 py-1 rounded-lg ${accountsFilter.voucherFilter === 'Receipt' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600'}">Receipts</button>
                     </div>
                   ` : ''}
-                  <button data-acc-view="suppliers" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'suppliers' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Supplier View (${suppliers.length})</button>
-                  <button data-acc-view="customers" class="px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'customers' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Customer View (${customers.length})</button>
+                  <button data-acc-view="suppliers" class="px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'suppliers' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Suppliers (${suppliers.length})</button>
+                  <button data-acc-view="customers" class="px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold ${accountsFilter.viewTab === 'customers' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Customers (${customers.length})</button>
                 </div>
                 ${accountsFilter.viewTab === 'ledger' ? `
-                  <div class="flex flex-wrap items-center gap-2">
+                  <div class="hidden sm:flex flex-wrap items-center gap-2">
                     <button data-book-filter="ALL" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'ALL' ? 'bg-slate-800 text-white' : 'bg-slate-100'}">All</button>
                     <button data-book-filter="Supermarket" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'Supermarket' ? 'bg-emerald-600 text-white' : 'bg-slate-100'}">Supermarket</button>
                     <button data-book-filter="Personal" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${accountsFilter.book === 'Personal' ? 'bg-violet-600 text-white' : 'bg-slate-100'}">Personal</button>
@@ -12168,7 +12222,24 @@ STRICT RULES:
 
               ${accountsFilter.viewTab === 'suppliers' ? `
                 ${suppliers.length ? `
-                  <div class="overflow-x-auto">
+                  <div class="md:hidden divide-y divide-slate-100">
+                    ${suppliers.map(s => `
+                      <div class="p-3.5 space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                          <div class="min-w-0">
+                            <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(s.name)}</div>
+                            <div class="text-[11px] text-slate-500">Bought ${fmtINR(s.totalBilled)} · Paid ${fmtINR(s.totalPaid)}</div>
+                          </div>
+                          <div class="text-sm font-extrabold shrink-0 ${s.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(s.balance)}</div>
+                        </div>
+                        <div class="flex justify-end gap-2 pt-1 border-t border-slate-100">
+                          <button type="button" data-stmt-supplier="${escapeHtml(s.name)}" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">Statement</button>
+                          <button type="button" data-pay-supplier="${escapeHtml(s.name)}" data-pay-due="${s.balance > 0 ? s.balance : ''}" class="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">Pay Now</button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                  <div class="hidden md:block overflow-x-auto">
                     <table class="w-full text-left text-xs sm:text-sm">
                       <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Supplier Name</th><th class="px-4 py-3 text-right">Total Purchases</th><th class="px-4 py-3 text-right">Total Paid</th><th class="px-4 py-3 text-right">Pending Payable</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
                       <tbody class="divide-y divide-slate-100">
@@ -12190,7 +12261,24 @@ STRICT RULES:
                 ` : `<div class="p-10 text-center text-sm text-slate-500">No suppliers yet. Save a Purchase Bill and the supplier will automatically appear here!</div>`}
               ` : accountsFilter.viewTab === 'customers' ? `
                 ${customers.length ? `
-                  <div class="overflow-x-auto">
+                  <div class="md:hidden divide-y divide-slate-100">
+                    ${customers.map(c => `
+                      <div class="p-3.5 space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                          <div class="min-w-0">
+                            <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(c.name)}</div>
+                            <div class="text-[11px] text-slate-500">Sales ${fmtINR(c.totalBilled)} · Recd ${fmtINR(c.totalReceived)}</div>
+                          </div>
+                          <div class="text-sm font-extrabold shrink-0 ${c.balance > 0 ? 'text-blue-700' : 'text-emerald-700'}">${fmtINR(c.balance)}</div>
+                        </div>
+                        <div class="flex justify-end gap-2 pt-1 border-t border-slate-100">
+                          <button type="button" data-stmt-customer="${escapeHtml(c.name)}" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">Statement</button>
+                          <button type="button" data-rec-customer="${escapeHtml(c.name)}" data-rec-due="${c.balance > 0 ? c.balance : ''}" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">Receive Now</button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                  <div class="hidden md:block overflow-x-auto">
                     <table class="w-full text-left text-xs sm:text-sm">
                       <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Customer Name</th><th class="px-4 py-3 text-right">Total Sales</th><th class="px-4 py-3 text-right">Received</th><th class="px-4 py-3 text-right">Pending Due</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
                       <tbody class="divide-y divide-slate-100">
@@ -12271,57 +12359,115 @@ STRICT RULES:
           if (window.lucide) lucide.createIcons();
         }));
 
-        document.getElementById('acc-party-select').addEventListener('change', e => {
-          accountsFilter.selectedParty = e.target.value;
-          const obj = partyList.find(p => p.name === e.target.value);
+        // Mobile More Options Toggle (Date, Note, Category, Compliance)
+        const mobMoreBtn = document.getElementById('acc-mob-more-toggle');
+        if (mobMoreBtn) {
+          let mobOptOpen = false;
+          mobMoreBtn.addEventListener('click', () => {
+            mobOptOpen = !mobOptOpen;
+            el.querySelectorAll('[data-acc-mob-opt]').forEach(node => {
+              if (mobOptOpen) {
+                node.classList.remove('hidden');
+                if (node.classList.contains('flex-wrap')) node.classList.add('flex');
+              } else {
+                node.classList.add('hidden');
+                node.classList.remove('flex');
+              }
+            });
+            const arr = document.getElementById('acc-mob-more-arrow');
+            if (arr) arr.textContent = mobOptOpen ? '▴' : '▾';
+          });
+        }
+
+        const selectPartyByName = (partyNameVal) => {
+          accountsFilter.selectedParty = partyNameVal || '';
+          const obj = partyList.find(p => p.name === partyNameVal);
           accountsFilter.prefillAmount = (obj && obj.balance > 0) ? String(obj.balance) : '';
           accountsFilter.splitModes = [{ account: (accountsFilter.splitModes[0]?.account || 'Cash Counter'), amount: accountsFilter.prefillAmount, refNo: '' }];
           renderAccounts(el, biz);
           if (window.lucide) lucide.createIcons();
-        });
+          if (partyNameVal) setTimeout(() => document.getElementById('acc-amount-inp')?.focus(), 50);
+        };
 
-        const fillDueBtn = document.getElementById('fill-due-amt-btn');
-        if (fillDueBtn && selectedPartyObj) {
-          fillDueBtn.addEventListener('click', () => {
-            const otherSum = accountsFilter.splitModes.slice(1).reduce((s, r) => s + (Number(r.amount) || 0), 0);
-            const rem = Math.max(0, Number((selectedPartyObj.balance - otherSum).toFixed(2)));
-            accountsFilter.splitModes[0].amount = String(rem);
-            const inp0 = document.getElementById('acc-amount-inp');
-            if (inp0) inp0.value = rem;
-            const totEl = document.getElementById('acc-split-total');
-            if (totEl) totEl.textContent = fmtINR(rem + otherSum);
-            const remEl = document.getElementById('acc-rem-due');
-            if (remEl) remEl.textContent = fmtINR(Math.max(0, selectedPartyObj.balance - (rem + otherSum)));
-          });
-        }
+        document.getElementById('acc-party-select').addEventListener('change', e => selectPartyByName(e.target.value));
 
-        const accCashAlEl = document.getElementById('acc-cash-alert-toggle');
-        if (accCashAlEl) accCashAlEl.addEventListener('change', () => {
-          const k = isPay ? 'vouchPayCash10k' : 'vouchRecCash2L';
-          setComplianceAlertFlag(biz, k, accCashAlEl.checked);
-          showToast((isPay ? 'Cash Payment > ₹10k alert ' : 'Cash Receipt ≥ ₹2L alert ') + (accCashAlEl.checked ? 'ON' : 'OFF'), 'info');
-        });
-        const pdToggle = document.getElementById('acc-postdate-toggle');
-        if (pdToggle) pdToggle.addEventListener('change', () => {
-          if (!biz.settings.dateGuards) biz.settings.dateGuards = {};
-          biz.settings.dateGuards[isPay ? 'blockPostDatePayment' : 'blockPostDateReceipt'] = pdToggle.checked;
-          savePlatform(biz.id);
-          showToast(`Post-Date ${isPay ? 'Payment' : 'Receipt'} block ${pdToggle.checked ? 'enabled' : 'disabled'}`, 'info');
-        });
+        // Live Tappable Party Search Suggestions (no focus loss!)
         const accPSearch = document.getElementById('acc-party-search');
-        const accPSelect = document.getElementById('acc-party-select');
-        if (accPSearch && accPSelect) {
-          const allOpts = Array.from(accPSelect.options).map(o => ({ value: o.value, text: o.textContent }));
-          accPSearch.addEventListener('input', () => {
-            const q = accPSearch.value.trim().toLowerCase();
-            const filtered = allOpts.filter((o, idx) => idx === 0 || !q || o.text.toLowerCase().includes(q));
-            accPSelect.innerHTML = filtered.map(o => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.text)}</option>`).join('');
-            if (q && filtered.length > 1) {
-              accPSelect.value = filtered[1].value;
-              accPSelect.dispatchEvent(new Event('change'));
+        const accPSuggest = document.getElementById('acc-party-suggest');
+        const accPClear = document.getElementById('acc-party-clear-btn');
+        if (accPSearch && accPSuggest) {
+          const renderSuggestList = (qRaw) => {
+            const q = (qRaw || '').trim().toLowerCase();
+            const matches = activePartyList.filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 15);
+            if (!matches.length) {
+              accPSuggest.innerHTML = `<div class="p-3 text-xs text-slate-500 text-center">No matching ${isPay ? 'supplier' : 'customer'} found</div>`;
+            } else {
+              accPSuggest.innerHTML = matches.map(p => `
+                <button type="button" data-pick-party="${escapeHtml(p.name)}" class="w-full px-3.5 py-2.5 text-left hover:bg-blue-50 active:bg-blue-100 flex items-center justify-between gap-2">
+                  <span class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.name)}</span>
+                  <span class="text-xs font-extrabold shrink-0 ${p.balance > 0 ? (isPay ? 'text-rose-600' : 'text-blue-700') : 'text-emerald-700'}">${p.balance > 0 ? 'Due ' + fmtINR(p.balance) : 'Settled'}</span>
+                </button>
+              `).join('');
+              accPSuggest.querySelectorAll('[data-pick-party]').forEach(btn => {
+                btn.addEventListener('mousedown', (ev) => { ev.preventDefault(); selectPartyByName(btn.dataset.pickParty); });
+                btn.addEventListener('click', () => selectPartyByName(btn.dataset.pickParty));
+              });
             }
+            accPSuggest.classList.remove('hidden');
+          };
+          accPSearch.addEventListener('focus', () => {
+            if (activePartyList.length) renderSuggestList(accPSearch.value);
           });
+          accPSearch.addEventListener('input', () => {
+            if (accPClear) accPClear.classList.toggle('hidden', !accPSearch.value.trim());
+            renderSuggestList(accPSearch.value);
+          });
+          accPSearch.addEventListener('blur', () => {
+            setTimeout(() => accPSuggest.classList.add('hidden'), 180);
+          });
+          if (accPClear) {
+            accPClear.addEventListener('click', () => {
+              accPSearch.value = '';
+              selectPartyByName('');
+            });
+          }
         }
+
+        el.querySelectorAll('[data-fill-due-btn]').forEach(fillDueBtn => {
+          if (selectedPartyObj) {
+            fillDueBtn.addEventListener('click', () => {
+              const otherSum = accountsFilter.splitModes.slice(1).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+              const rem = Math.max(0, Number((selectedPartyObj.balance - otherSum).toFixed(2)));
+              accountsFilter.splitModes[0].amount = String(rem);
+              const inp0 = document.getElementById('acc-amount-inp');
+              if (inp0) inp0.value = rem;
+              const totEl = document.getElementById('acc-split-total');
+              if (totEl) totEl.textContent = fmtINR(rem + otherSum);
+              const remEl = document.getElementById('acc-rem-due');
+              if (remEl) remEl.textContent = fmtINR(Math.max(0, selectedPartyObj.balance - (rem + otherSum)));
+            });
+          }
+        });
+
+        const handleCashAlertChange = (checked) => {
+          const k = isPay ? 'vouchPayCash10k' : 'vouchRecCash2L';
+          setComplianceAlertFlag(biz, k, checked);
+          showToast((isPay ? 'Cash Payment > ₹10k alert ' : 'Cash Receipt ≥ ₹2L alert ') + (checked ? 'ON' : 'OFF'), 'info');
+        };
+        const accCashAlEl = document.getElementById('acc-cash-alert-toggle');
+        if (accCashAlEl) accCashAlEl.addEventListener('change', () => handleCashAlertChange(accCashAlEl.checked));
+        el.querySelectorAll('[data-acc-cash-alert-mob]').forEach(cb => cb.addEventListener('change', () => handleCashAlertChange(cb.checked)));
+
+        const handlePostDateChange = (checked) => {
+          if (!biz.settings.dateGuards) biz.settings.dateGuards = {};
+          biz.settings.dateGuards[isPay ? 'blockPostDatePayment' : 'blockPostDateReceipt'] = checked;
+          savePlatform(biz.id);
+          showToast(`Post-Date ${isPay ? 'Payment' : 'Receipt'} block ${checked ? 'enabled' : 'disabled'}`, 'info');
+        };
+        const pdToggle = document.getElementById('acc-postdate-toggle');
+        if (pdToggle) pdToggle.addEventListener('change', () => handlePostDateChange(pdToggle.checked));
+        el.querySelectorAll('[data-acc-postdate-mob]').forEach(cb => cb.addEventListener('change', () => handlePostDateChange(cb.checked)));
+
         el.querySelectorAll('[data-goto-ledger]').forEach(btn => btn.addEventListener('click', () => {
           ledgerViewState.partyType = 'all';
           ledgerViewState.selectedName = btn.dataset.gotoLedger;
@@ -12375,7 +12521,7 @@ STRICT RULES:
           if (accountsFilter.splitModes[0]) accountsFilter.splitModes[0].account = btn.dataset.accQuickMode;
           el.querySelectorAll('[data-acc-quick-mode]').forEach(b => {
             const act = b.dataset.accQuickMode === btn.dataset.accQuickMode;
-            b.className = 'py-1 px-1 rounded text-[11px] font-bold text-center ' + (act ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700');
+            b.className = 'py-1.5 px-1 rounded-md text-xs font-bold text-center ' + (act ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700');
           });
           document.getElementById('acc-amount-inp')?.focus();
         }));
@@ -12402,8 +12548,9 @@ STRICT RULES:
 
           const commitVoucher = (finalPartyName) => {
             const baseRef = (entryType === 'Payment' ? 'PAY-' : 'REC-') + String(biz.ledger.length + 1).padStart(3, '0');
-            const baseNar = (fd.get('narration') || '').trim();
-            const baseCat = (fd.get('category') || '').trim() || entryType;
+            const rawNar = (fd.get('narration') || '').trim();
+            const baseNar = rawNar || (finalPartyName ? (entryType === 'Payment' ? 'Payment to ' + finalPartyName : 'Receipt from ' + finalPartyName) : (entryType === 'Payment' ? 'General Payment' : 'General Receipt'));
+            const baseCat = (fd.get('category') || '').trim() || (finalPartyName ? (entryType === 'Payment' ? 'Supplier Payment' : 'Customer Receipt') : entryType);
             const baseBook = fd.get('book') || 'Supermarket';
             const nowTs = Date.now();
             validRows.forEach((row, idx) => {
@@ -12498,6 +12645,7 @@ STRICT RULES:
           accountsFilter.formType = 'Payment';
           accountsFilter.selectedParty = btn.dataset.paySupplier;
           accountsFilter.prefillAmount = btn.dataset.payDue || '';
+          accountsFilter.splitModes = [{ account: 'Cash Counter', amount: accountsFilter.prefillAmount, refNo: '' }];
           renderAccounts(el, biz);
           if (window.lucide) lucide.createIcons();
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -12512,6 +12660,7 @@ STRICT RULES:
           accountsFilter.formType = 'Receipt';
           accountsFilter.selectedParty = btn.dataset.recCustomer;
           accountsFilter.prefillAmount = btn.dataset.recDue || '';
+          accountsFilter.splitModes = [{ account: 'Cash Counter', amount: accountsFilter.prefillAmount, refNo: '' }];
           renderAccounts(el, biz);
           if (window.lucide) lucide.createIcons();
           window.scrollTo({ top: 0, behavior: 'smooth' });
