@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#059669" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -179,8 +179,30 @@
     html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color: #94a3b8 !important; }
     html[data-theme="dark"] .nav-item.active { background-color: rgba(16, 185, 129, 0.20) !important; color: #6ee7b7 !important; }
     /* ================= NATIVE MOBILE APP BOTTOM NAV & TILE UI ================= */
+    html, body {
+      overflow-x: clip;
+    }
+    button, a, input, select, textarea {
+      touch-action: manipulation;
+    }
     #mobile-bottom-nav {
       padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+      transform: translate3d(0, 0, 0);
+      -webkit-transform: translate3d(0, 0, 0);
+      will-change: transform;
+    }
+    /* Hide fixed bottom nav on iOS PWA / Safari & Android APK while soft keyboard is open */
+    body.kb-open #mobile-bottom-nav {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+    body.kb-open #toast-container {
+      bottom: 0.75rem !important;
+    }
+    #modal-body, #mobile-more-body {
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
     }
     .mnav-btn {
       color: #64748b;
@@ -478,7 +500,7 @@
 
   <!-- Modal Backdrop & Container -->
   <div id="modal-root" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
-    <div id="modal-panel" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div id="modal-panel" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
         <h2 id="modal-title" class="text-base font-bold text-slate-900">Modal</h2>
         <button id="modal-close-btn" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100" aria-label="Close modal">
@@ -6426,6 +6448,69 @@ STRICT RULES:
           document.getElementById('dc-exp-print').addEventListener('click', () => window.print());
         });
       }
+
+      // ================= MOBILE KEYBOARD GUARD (iOS PWA / SAFARI & ANDROID APK) =================
+      (function initMobileKeyboardGuard() {
+        if (window.__fbKbGuardInit) return;
+        window.__fbKbGuardInit = true;
+        let blurTimer = null;
+        let baseInnerH = window.innerHeight || 0;
+        const isTextInput = (el) => {
+          if (!el || el.nodeType !== 1) return false;
+          if (el.isContentEditable) return true;
+          const tag = (el.tagName || '').toUpperCase();
+          if (tag === 'TEXTAREA') return true;
+          if (tag === 'INPUT') {
+            const t = (el.type || 'text').toLowerCase();
+            return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden'].includes(t);
+          }
+          return false;
+        };
+        const setKbOpen = (open) => {
+          if (window.innerWidth >= 1024) {
+            document.body.classList.remove('kb-open');
+            return;
+          }
+          document.body.classList.toggle('kb-open', !!open);
+        };
+        document.addEventListener('focusin', (e) => {
+          if (isTextInput(e.target)) {
+            if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
+            setKbOpen(true);
+          }
+        }, true);
+        document.addEventListener('focusout', (e) => {
+          if (isTextInput(e.target)) {
+            if (blurTimer) clearTimeout(blurTimer);
+            blurTimer = setTimeout(() => {
+              const active = document.activeElement;
+              const vvShrunk = window.visualViewport ? (window.visualViewport.height < (baseInnerH || window.innerHeight) - 130) : false;
+              if (!isTextInput(active) && !vvShrunk) {
+                setKbOpen(false);
+              }
+            }, 140);
+          }
+        }, true);
+        if (window.visualViewport) {
+          const checkVV = () => {
+            if (window.innerWidth >= 1024) { setKbOpen(false); return; }
+            const curH = window.visualViewport.height;
+            if (!document.body.classList.contains('kb-open') && curH > baseInnerH) baseInnerH = curH;
+            const refH = Math.max(baseInnerH, window.innerHeight);
+            const kbVisible = (refH - curH) > 130;
+            if (kbVisible) {
+              if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
+              setKbOpen(true);
+            } else if (!isTextInput(document.activeElement)) {
+              setKbOpen(false);
+            }
+          };
+          window.visualViewport.addEventListener('resize', checkVV);
+        }
+        window.addEventListener('orientationchange', () => {
+          setTimeout(() => { baseInnerH = window.innerHeight || 0; if (!isTextInput(document.activeElement)) setKbOpen(false); }, 300);
+        });
+      })();
 
       // ================= MOBILE APP BOTTOM NAV & MORE DRAWER =================
       function hideMobileBottomNav() {
