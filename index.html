@@ -1067,6 +1067,7 @@ create policy "Allow public access to erp_store"
         { id: 'returns', label: 'Returns (Sales / Pur)', icon: 'rotate-ccw', perm: 'sales', kbd: 'Alt+F8', subtitle: 'Record Sales Returns (Credit Notes) & Purchase Returns (Debit Notes)' },
         { id: 'daily_closing', label: 'Counter Management', icon: 'calculator', perm: 'counterMgmt', kbd: 'Alt+D', subtitle: 'Daily opening cash, evening denomination count, cash settlement & UPI closing report' },
         { id: 'accounts', label: 'Payment & Receipt', icon: 'arrow-left-right', perm: 'accounts', kbd: 'F5/F6', subtitle: 'Cash, UPI, Cheque & Bank payments/receipts with Supplier & Customer views' },
+        { id: 'cheques', label: 'Cheques & PDC', icon: 'file-check-2', perm: 'accounts', subtitle: 'Post-Dated Cheques (PDC), In-Hand, Deposited, Upcoming Alerts & Bank Reconciliation' },
         { id: 'party_reports', label: 'Customer & Suppliers', icon: 'users', perm: 'partyDetails', kbd: 'Alt+C', subtitle: 'Complete customer & supplier balances, last bills, and 1-click Receipt / Payment shortcuts' },
         { id: 'ledger_view', label: 'Ledger View', icon: 'book-open', perm: 'accounts', kbd: 'Alt+L', subtitle: 'Complete Customer & Supplier account statements with running balance' },
         { id: 'item_details', label: 'Item Details', icon: 'search-code', perm: 'inventory', kbd: 'Alt+P', subtitle: 'Search any product to see supplier, landing cost, purchase & sales history' },
@@ -1705,6 +1706,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         try {
           const b = biz || (platform && platform.session && platform.session.businessId && Array.isArray(platform.businesses)
             ? platform.businesses.find(x => x.id === platform.session.businessId) : null);
+          if (b && b.settings && b.settings.aiOcrEnabled === false) return '';
           return (b && b.settings && b.settings.geminiApiKey) ? String(b.settings.geminiApiKey).trim() : '';
         } catch (e) { return ''; }
       }
@@ -1811,7 +1813,8 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         savePosDraft();
         try { if (platform.session && currentView) localStorage.setItem(LAST_VIEW_KEY, currentView); } catch (e) {}
       });
-      let accountsFilter = { book: 'ALL', search: '', viewTab: 'ledger', voucherFilter: 'ALL', formType: 'Payment', selectedParty: '', prefillAmount: '', splitModes: [{ account: 'Cash Counter', amount: '', refNo: '' }] };
+      let accountsFilter = { book: 'ALL', search: '', viewTab: 'ledger', voucherFilter: 'ALL', formType: 'Payment', selectedParty: '', prefillAmount: '', splitModes: [{ account: 'Cash Counter', amount: '', refNo: '', chequeDate: '' }] };
+      let chequesFilter = { tab: 'ALL', search: '' };
       let inventorySearch = '';
       let reportTab = 'sales';
       let reportState = {
@@ -5169,7 +5172,11 @@ STRICT RULES:
                         <span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">${(biz.purchases || []).length} Purchases</span>
                         <span class="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">${(biz.products || []).length} Products</span>
                         <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">${fmtBytes((st.perShop.find(x => x.id === biz.id) || {}).bytes || 0)}</span>
-                        ${(biz.settings && biz.settings.geminiApiKey) ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">✨ AI OCR Active</span>` : ''}
+                        ${(biz.settings && biz.settings.geminiApiKey) ? `
+                          <button type="button" data-sa-toggle-ocr="${biz.id}" class="px-2.5 py-0.5 rounded-full border text-[11px] font-bold transition ${biz.settings.aiOcrEnabled === false ? 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200' : 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200'}" title="Click to Enable or Disable AI OCR for this shop">
+                            ${biz.settings.aiOcrEnabled === false ? '○ AI OCR: OFF (Click to Enable)' : '✨ AI OCR: ON (Click to Disable)'}
+                          </button>
+                        ` : ''}
                       </div>
                       <div class="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 gap-2 text-xs">
                         <div><span class="text-slate-400 block text-[10px] uppercase font-semibold">Owner Login ID</span><span class="font-mono font-bold text-slate-800">${escapeHtml(owner.username)}</span></div>
@@ -5201,6 +5208,14 @@ STRICT RULES:
         el.querySelectorAll('[data-sa-toggle]').forEach(btn => btn.addEventListener('click', () => {
           const biz = platform.businesses.find(b => b.id === btn.dataset.saToggle); if (!biz) return;
           biz.active = !biz.active; savePlatform(biz.id); showToast(`${biz.settings.storeName} ${biz.active ? 'activated' : 'suspended'}`, 'info'); renderRoot();
+        }));
+        el.querySelectorAll('[data-sa-toggle-ocr]').forEach(btn => btn.addEventListener('click', () => {
+          const biz = platform.businesses.find(b => b.id === btn.dataset.saToggleOcr); if (!biz) return;
+          if (!biz.settings) biz.settings = {};
+          biz.settings.aiOcrEnabled = biz.settings.aiOcrEnabled === false ? true : false;
+          savePlatform(biz.id);
+          showToast(`${biz.settings.storeName}: AI OCR ${biz.settings.aiOcrEnabled ? 'Enabled ✓' : 'Disabled'}`, 'info');
+          renderRoot();
         }));
         el.querySelectorAll('[data-sa-open]').forEach(btn => btn.addEventListener('click', () => {
           const biz = platform.businesses.find(b => b.id === btn.dataset.saOpen); if (!biz) return;
@@ -5671,6 +5686,7 @@ STRICT RULES:
           else if (currentView === 'returns') renderReturns(container, biz);
           else if (currentView === 'daily_closing') renderDailyClosing(container, biz);
           else if (currentView === 'accounts') renderAccounts(container, biz);
+          else if (currentView === 'cheques') renderChequesView(container, biz);
           else if (currentView === 'ledger_view') renderLedgerView(container, biz);
           else if (currentView === 'item_details') renderItemDetails(container, biz);
           else if (currentView === 'expenses') renderExpenses(container, biz);
@@ -5776,14 +5792,27 @@ STRICT RULES:
         (biz.ledger || []).forEach(l => {
           if (l.partyType === 'supplier' && l.partyName) {
             const key = l.partyName.trim().toLowerCase();
-            if (!supMap[key]) supMap[key] = { name: l.partyName.trim(), gstin: '', totalBilled: 0, totalPaid: 0, balance: 0, txns: [] };
+            if (!supMap[key]) supMap[key] = { name: l.partyName.trim(), gstin: '', totalBilled: 0, totalPaid: 0, balance: 0, unclearedChequeAmt: 0, unclearedChequeCount: 0, nextChequeDate: '', txns: [] };
             const amt = Number(l.amount) || 0;
-            supMap[key].totalPaid += amt;
-            supMap[key].txns.push({ date: l.date, ref: l.ref || 'PAY', type: 'Payment Voucher', debit: amt, credit: 0, note: `${l.account} · ${l.narration || ''}` });
+            const isChq = String(l.account || '').toLowerCase().includes('cheque') || !!l.chequeDate || !!l.chequeStatus;
+            const chqSt = l.chequeStatus || (isChq ? 'Issued' : '');
+            const isBounced = chqSt === 'Bounced';
+            const isUncleared = isChq && chqSt !== 'Cleared' && !isBounced;
+            if (!isBounced) supMap[key].totalPaid += amt;
+            if (isUncleared) {
+              supMap[key].unclearedChequeAmt = Number(((supMap[key].unclearedChequeAmt || 0) + amt).toFixed(2));
+              supMap[key].unclearedChequeCount = (supMap[key].unclearedChequeCount || 0) + 1;
+              const cd = l.chequeDate || l.date || '';
+              if (cd && (!supMap[key].nextChequeDate || cd < supMap[key].nextChequeDate)) supMap[key].nextChequeDate = cd;
+            }
+            const chqTag = isChq ? ` [Chq ${l.chequeNo || ''} · Dt: ${l.chequeDate || l.date} · ${chqSt}]` : '';
+            supMap[key].txns.push({ date: l.date, ref: l.ref || 'PAY', type: isBounced ? 'Cheque Bounced' : 'Payment Voucher', debit: isBounced ? 0 : amt, credit: 0, note: `${l.account}${chqTag} · ${l.narration || ''}` });
           }
         });
         const suppliers = Object.values(supMap).map(s => {
           s.balance = Number((s.totalBilled - s.totalPaid).toFixed(2));
+          s.unclearedChequeAmt = Number((s.unclearedChequeAmt || 0).toFixed(2));
+          s.actualBalanceBeforeCheque = Number((s.balance + s.unclearedChequeAmt).toFixed(2));
           s.txns.sort((a, b) => String(a.date).localeCompare(String(b.date)));
           return s;
         }).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
@@ -5810,10 +5839,21 @@ STRICT RULES:
         (biz.ledger || []).forEach(l => {
           if (l.partyType === 'customer' && l.partyName) {
             const key = l.partyName.trim().toLowerCase();
-            if (!custMap[key]) custMap[key] = { name: l.partyName.trim(), contact: '', totalBilled: 0, totalReceived: 0, balance: 0, txns: [] };
+            if (!custMap[key]) custMap[key] = { name: l.partyName.trim(), contact: '', totalBilled: 0, totalReceived: 0, balance: 0, unclearedChequeAmt: 0, unclearedChequeCount: 0, nextChequeDate: '', txns: [] };
             const amt = Number(l.amount) || 0;
-            custMap[key].totalReceived += amt;
-            custMap[key].txns.push({ date: l.date, ref: l.ref || 'REC', type: 'Receipt Voucher', debit: 0, credit: amt, note: `${l.account} · ${l.narration || ''}` });
+            const isChq = String(l.account || '').toLowerCase().includes('cheque') || !!l.chequeDate || !!l.chequeStatus;
+            const chqSt = l.chequeStatus || (isChq ? 'In Hand' : '');
+            const isBounced = chqSt === 'Bounced';
+            const isUncleared = isChq && chqSt !== 'Cleared' && !isBounced;
+            if (!isBounced) custMap[key].totalReceived += amt;
+            if (isUncleared) {
+              custMap[key].unclearedChequeAmt = Number(((custMap[key].unclearedChequeAmt || 0) + amt).toFixed(2));
+              custMap[key].unclearedChequeCount = (custMap[key].unclearedChequeCount || 0) + 1;
+              const cd = l.chequeDate || l.date || '';
+              if (cd && (!custMap[key].nextChequeDate || cd < custMap[key].nextChequeDate)) custMap[key].nextChequeDate = cd;
+            }
+            const chqTag = isChq ? ` [Chq ${l.chequeNo || ''} · Dt: ${l.chequeDate || l.date} · ${chqSt}]` : '';
+            custMap[key].txns.push({ date: l.date, ref: l.ref || 'REC', type: isBounced ? 'Cheque Bounced' : 'Receipt Voucher', debit: 0, credit: isBounced ? 0 : amt, note: `${l.account}${chqTag} · ${l.narration || ''}` });
           }
         });
         (biz.salesReturns || []).forEach(r => {
@@ -5832,6 +5872,8 @@ STRICT RULES:
         });
         const customers = Object.values(custMap).map(c => {
           c.balance = Number((c.totalBilled - c.totalReceived).toFixed(2));
+          c.unclearedChequeAmt = Number((c.unclearedChequeAmt || 0).toFixed(2));
+          c.actualBalanceBeforeCheque = Number((c.balance + c.unclearedChequeAmt).toFixed(2));
           c.txns.sort((a, b) => String(a.date).localeCompare(String(b.date)));
           return c;
         }).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
@@ -6101,7 +6143,21 @@ STRICT RULES:
           }
         });
 
-        return { lowStock, customerDueAlerts, supplierDueAlerts };
+        const chequeAlerts = [];
+        (biz.ledger || []).forEach(l => {
+          const isChq = String(l.account || '').toLowerCase().includes('cheque') || !!l.chequeDate || !!l.chequeStatus;
+          if (!isChq) return;
+          const isIn = l.type === 'Receipt' || l.type === 'Income';
+          const st = l.chequeStatus || (isIn ? 'In Hand' : 'Issued');
+          if (st === 'Cleared' || st === 'Bounced') return;
+          const cDate = l.chequeDate || l.date || todayISO(0);
+          const diffDays = Math.floor((new Date(cDate + 'T00:00:00').getTime() - todayMs) / dayMs);
+          if (diffDays <= 3) {
+            chequeAlerts.push({ id: l.id, partyName: l.partyName || l.category, amount: Number(l.amount) || 0, chequeDate: cDate, chequeNo: l.chequeNo || '', status: st, isIn, diffDays });
+          }
+        });
+        chequeAlerts.sort((a, b) => a.diffDays - b.diffDays);
+        return { lowStock, customerDueAlerts, supplierDueAlerts, chequeAlerts };
       }
 
       function computeDailyClosingStats(biz, targetDate) {
@@ -7013,7 +7069,7 @@ STRICT RULES:
         ];
 
         const al = computeSmartAlerts(biz);
-        const totalAlerts = al.lowStock.length + al.customerDueAlerts.length + al.supplierDueAlerts.length;
+        const totalAlerts = al.lowStock.length + al.customerDueAlerts.length + al.supplierDueAlerts.length + (al.chequeAlerts ? al.chequeAlerts.length : 0);
         const fin = getFinancialSummary(biz);
         const todayStr = todayISO(0);
         const todaySalesList = (biz.sales || []).filter(s => s.date === todayStr);
@@ -7135,6 +7191,7 @@ STRICT RULES:
                   ${al.lowStock.length ? `<button type="button" data-mtile-view="inventory" class="px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-bold">Low Stock: ${al.lowStock.length} →</button>` : ''}
                   ${al.customerDueAlerts.length ? `<button type="button" data-mtile-view="accounts" data-mtile-subtab="entry" data-mtile-formtype="Receipt" class="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold">Customer Due: ${al.customerDueAlerts.length} →</button>` : ''}
                   ${al.supplierDueAlerts.length ? `<button type="button" data-mtile-view="accounts" data-mtile-subtab="entry" data-mtile-formtype="Payment" class="px-2.5 py-1 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-bold">Supplier Due: ${al.supplierDueAlerts.length} →</button>` : ''}
+                  ${(al.chequeAlerts && al.chequeAlerts.length) ? `<button type="button" data-mtile-view="cheques" class="px-2.5 py-1 rounded-xl bg-violet-50 border border-violet-300 text-violet-900 font-extrabold">🏦 Cheques Due: ${al.chequeAlerts.length} →</button>` : ''}
                 </div>
               </div>
             ` : ''}
@@ -12281,6 +12338,7 @@ STRICT RULES:
               <button type="button" data-acc-subtab="entry" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">Payment &amp; Receipt</button>
               <button type="button" data-acc-subtab="cash_book" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${isCash ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}">Cash Book</button>
               <button type="button" data-acc-subtab="bank_book" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${!isCash ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}">Bank Book</button>
+              <button type="button" data-acc-goto-cheques="1" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100">🏦 Cheques &amp; PDC</button>
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-end justify-between gap-3 text-xs">
@@ -12336,6 +12394,7 @@ STRICT RULES:
           </div>
         `;
         el.querySelectorAll('[data-acc-subtab]').forEach(b => b.addEventListener('click', () => { accountsSubTab = b.dataset.accSubtab; renderAccounts(el, biz); refreshIcons(); }));
+        el.querySelectorAll('[data-acc-goto-cheques]').forEach(b => b.addEventListener('click', () => { currentView = 'cheques'; renderApp(); }));
         document.getElementById('acc-top-clear-btn')?.addEventListener('click', () => {
           accountsFilter.selectedParty = '';
           accountsFilter.prefillAmount = '';
@@ -12353,6 +12412,231 @@ STRICT RULES:
           const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
           const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${mode}_${todayISO(0)}.csv`; a.click();
         });
+      }
+
+      function renderChequesView(el, biz) {
+        const todayStr = todayISO(0);
+        const todayMs = new Date(todayStr + 'T00:00:00').getTime();
+        const allCheques = (biz.ledger || []).filter(l =>
+          String(l.account || '').toLowerCase().includes('cheque') || !!l.chequeDate || !!l.chequeStatus
+        ).map(l => {
+          const isRec = l.type === 'Receipt' || l.type === 'Income';
+          const status = l.chequeStatus || (isRec ? 'In Hand' : 'Issued');
+          const pdcDate = l.chequeDate || l.date || todayStr;
+          const pdcMs = new Date(pdcDate + 'T00:00:00').getTime();
+          const diffDays = isNaN(pdcMs) ? 0 : Math.round((pdcMs - todayMs) / 86400000);
+          return { raw: l, isRec, status, pdcDate, diffDays };
+        }).sort((a, b) => (a.pdcDate || '').localeCompare(b.pdcDate || ''));
+
+        const inHand = allCheques.filter(c => c.status === 'In Hand');
+        const deposited = allCheques.filter(c => c.status === 'Deposited');
+        const issued = allCheques.filter(c => c.status === 'Issued');
+        const uncleared = allCheques.filter(c => c.status !== 'Cleared' && c.status !== 'Bounced');
+        const dueSoon = uncleared.filter(c => c.diffDays <= 7);
+
+        const sumAmt = arr => arr.reduce((s, c) => s + (Number(c.raw.amount) || 0), 0);
+        const tab = chequesFilter.tab || 'ALL';
+        const q = (chequesFilter.search || '').trim().toLowerCase();
+
+        const filtered = allCheques.filter(c => {
+          if (tab !== 'ALL' && c.status !== tab) return false;
+          if (q) {
+            const hay = `${c.raw.partyName || ''} ${c.raw.chequeNo || ''} ${c.raw.ref || ''} ${c.raw.narration || ''} ${c.pdcDate}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const statusBadge = (st) => {
+          if (st === 'Cleared') return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+          if (st === 'Deposited') return 'bg-blue-100 text-blue-800 border-blue-200';
+          if (st === 'In Hand') return 'bg-amber-100 text-amber-900 border-amber-300';
+          if (st === 'Issued') return 'bg-violet-100 text-violet-800 border-violet-200';
+          if (st === 'Bounced') return 'bg-rose-100 text-rose-800 border-rose-200';
+          return 'bg-slate-100 text-slate-700 border-slate-200';
+        };
+
+        const duePill = (c) => {
+          if (c.status === 'Cleared') return c.raw.chequeClearedDate ? `<span class="text-[10px] text-emerald-700 font-semibold">Cleared ${escapeHtml(c.raw.chequeClearedDate)}</span>` : '';
+          if (c.status === 'Bounced') return `<span class="text-[10px] text-rose-600 font-bold">Excluded from balance</span>`;
+          if (c.diffDays < 0) return `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-extrabold">OVERDUE ${Math.abs(c.diffDays)}d</span>`;
+          if (c.diffDays === 0) return `<span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">DUE TODAY</span>`;
+          if (c.diffDays <= 7) return `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">In ${c.diffDays}d</span>`;
+          return `<span class="text-[10px] text-slate-400">PDC · In ${c.diffDays}d</span>`;
+        };
+
+        const actionButtons = (c) => {
+          const id = escapeHtml(c.raw.id);
+          if (c.status === 'In Hand') {
+            return `
+              <button type="button" data-chq-act="Deposited" data-chq-id="${id}" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold">🏦 Deposited</button>
+              <button type="button" data-chq-act="Cleared" data-chq-id="${id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">✓ Cleared</button>
+              <button type="button" data-chq-act="Bounced" data-chq-id="${id}" class="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold">✕ Bounce</button>
+            `;
+          }
+          if (c.status === 'Deposited' || c.status === 'Issued') {
+            return `
+              <button type="button" data-chq-act="Cleared" data-chq-id="${id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">✓ Reconcile / Cleared</button>
+              <button type="button" data-chq-act="Bounced" data-chq-id="${id}" class="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold">✕ Bounce</button>
+            `;
+          }
+          return `<button type="button" data-chq-act="${c.isRec ? 'In Hand' : 'Issued'}" data-chq-id="${id}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">↺ Reopen</button>`;
+        };
+
+        el.innerHTML = `
+          <div class="space-y-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h2 class="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">🏦 Cheques &amp; PDC Bank Reconciliation</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Track Post-Dated Cheques (PDC), clearing dates, bank deposits, and reconcile cleared or bounced cheques automatically with party ledgers.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="chq-new-rec-btn" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">+ Cheque Receipt</button>
+                <button type="button" id="chq-new-pay-btn" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm">+ Cheque Payment</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="bg-white rounded-2xl border border-amber-200 p-3.5 shadow-sm">
+                <div class="text-[11px] font-bold text-amber-800 uppercase">In Hand (To Deposit)</div>
+                <div class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1">${fmtINR(sumAmt(inHand))}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${inHand.length} cheque(s)</div>
+              </div>
+              <div class="bg-white rounded-2xl border border-blue-200 p-3.5 shadow-sm">
+                <div class="text-[11px] font-bold text-blue-700 uppercase">Deposited (Clearing)</div>
+                <div class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1">${fmtINR(sumAmt(deposited))}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${deposited.length} cheque(s)</div>
+              </div>
+              <div class="bg-white rounded-2xl border border-violet-200 p-3.5 shadow-sm">
+                <div class="text-[11px] font-bold text-violet-700 uppercase">Issued to Suppliers</div>
+                <div class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1">${fmtINR(sumAmt(issued))}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${issued.length} cheque(s)</div>
+              </div>
+              <div class="bg-white rounded-2xl border ${dueSoon.length ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'} p-3.5 shadow-sm">
+                <div class="text-[11px] font-bold ${dueSoon.length ? 'text-rose-700' : 'text-slate-600'} uppercase">Due Today / Next 7d</div>
+                <div class="text-lg sm:text-xl font-extrabold ${dueSoon.length ? 'text-rose-700' : 'text-slate-900'} mt-1">${fmtINR(sumAmt(dueSoon))}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${dueSoon.length} cheque(s) upcoming</div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="p-3.5 sm:p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <div class="flex flex-wrap gap-1.5">
+                  ${['ALL', 'In Hand', 'Deposited', 'Issued', 'Cleared', 'Bounced'].map(st => {
+                    const cnt = st === 'ALL' ? allCheques.length : allCheques.filter(c => c.status === st).length;
+                    return `<button type="button" data-chq-tab="${st}" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${tab === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${st} (${cnt})</button>`;
+                  }).join('')}
+                </div>
+                <input id="chq-search-inp" type="text" value="${escapeHtml(chequesFilter.search || '')}" placeholder="Search party, cheque no, date..." class="w-full sm:w-64 px-3 py-1.5 text-xs border border-slate-300 rounded-xl" />
+              </div>
+
+              ${filtered.length ? `
+                <!-- Mobile Card View -->
+                <div class="md:hidden divide-y divide-slate-100">
+                  ${filtered.map(c => `
+                    <div class="p-3.5 space-y-2">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="font-extrabold text-sm text-slate-900 truncate">${escapeHtml(c.raw.partyName || c.raw.category || 'General')}</div>
+                          <div class="text-[11px] text-slate-500">PDC Date: <strong class="text-slate-800">${escapeHtml(c.pdcDate)}</strong> · Chq #${escapeHtml(c.raw.chequeNo || '-')}</div>
+                        </div>
+                        <div class="text-right shrink-0">
+                          <div class="text-sm font-extrabold ${c.isRec ? 'text-emerald-700' : 'text-rose-600'}">${c.isRec ? '+' : '-'}${fmtINR(c.raw.amount)}</div>
+                          <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full border text-[10px] font-bold ${statusBadge(c.status)}">${escapeHtml(c.status)}</span>
+                        </div>
+                      </div>
+                      <div class="flex items-center justify-between gap-2 text-[11px]">
+                        <span class="text-slate-400">Entry: ${escapeHtml(c.raw.date || '-')} · ${c.isRec ? 'Customer Receipt' : 'Supplier Payment'}</span>
+                        ${duePill(c)}
+                      </div>
+                      <div class="flex flex-wrap justify-end gap-1.5 pt-1.5 border-t border-slate-100">
+                        ${actionButtons(c)}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+                <!-- Desktop Table View -->
+                <div class="hidden md:block overflow-x-auto">
+                  <table class="w-full text-left text-xs sm:text-sm">
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+                      <tr>
+                        <th class="px-4 py-3">PDC / Clearing Date</th>
+                        <th class="px-4 py-3">Party &amp; Type</th>
+                        <th class="px-4 py-3">Cheque No / Ref</th>
+                        <th class="px-4 py-3 text-right">Amount</th>
+                        <th class="px-4 py-3">Status</th>
+                        <th class="px-4 py-3 text-right">Bank Reconciliation</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${filtered.map(c => `
+                        <tr class="hover:bg-slate-50/70">
+                          <td class="px-4 py-3 whitespace-nowrap">
+                            <div class="font-extrabold text-slate-900">${escapeHtml(c.pdcDate)}</div>
+                            <div class="mt-0.5">${duePill(c)}</div>
+                          </td>
+                          <td class="px-4 py-3">
+                            <div class="font-bold text-slate-900">${escapeHtml(c.raw.partyName || c.raw.category || 'General')}</div>
+                            <div class="text-[11px] text-slate-400">${c.isRec ? 'Customer Receipt' : 'Supplier Payment'} · Recorded ${escapeHtml(c.raw.date || '-')}</div>
+                          </td>
+                          <td class="px-4 py-3 font-mono text-xs text-slate-700">${escapeHtml(c.raw.chequeNo || c.raw.ref || '-')}</td>
+                          <td class="px-4 py-3 text-right font-extrabold ${c.isRec ? 'text-emerald-700' : 'text-rose-600'}">${c.isRec ? '+' : '-'}${fmtINR(c.raw.amount)}</td>
+                          <td class="px-4 py-3 whitespace-nowrap"><span class="px-2.5 py-1 rounded-full border text-[11px] font-bold ${statusBadge(c.status)}">${escapeHtml(c.status)}</span></td>
+                          <td class="px-4 py-3 text-right whitespace-nowrap space-x-1.5">${actionButtons(c)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : `<div class="p-10 text-center text-sm text-slate-500">No cheques match this filter. Record a Cheque Payment or Receipt to track PDC clearing &amp; bank reconciliation here.</div>`}
+            </div>
+          </div>
+        `;
+
+        document.getElementById('chq-new-rec-btn')?.addEventListener('click', () => {
+          accountsSubTab = 'entry';
+          accountsFilter.formType = 'Receipt';
+          accountsFilter.splitModes = [{ account: 'Cheque (Bank)', amount: '', refNo: '', chequeDate: todayISO(0) }];
+          currentView = 'accounts';
+          renderApp();
+        });
+        document.getElementById('chq-new-pay-btn')?.addEventListener('click', () => {
+          accountsSubTab = 'entry';
+          accountsFilter.formType = 'Payment';
+          accountsFilter.splitModes = [{ account: 'Cheque (Bank)', amount: '', refNo: '', chequeDate: todayISO(0) }];
+          currentView = 'accounts';
+          renderApp();
+        });
+        el.querySelectorAll('[data-chq-tab]').forEach(btn => btn.addEventListener('click', () => {
+          chequesFilter.tab = btn.dataset.chqTab;
+          renderChequesView(el, biz);
+          if (window.lucide) lucide.createIcons();
+        }));
+        const chqSearch = document.getElementById('chq-search-inp');
+        if (chqSearch) {
+          chqSearch.addEventListener('input', e => {
+            chequesFilter.search = e.target.value;
+            renderChequesView(el, biz);
+            const inp2 = document.getElementById('chq-search-inp');
+            if (inp2) { inp2.focus(); inp2.setSelectionRange(inp2.value.length, inp2.value.length); }
+          });
+        }
+        el.querySelectorAll('[data-chq-act]').forEach(btn => btn.addEventListener('click', () => {
+          const id = btn.dataset.chqId;
+          const nextStatus = btn.dataset.chqAct;
+          const entry = (biz.ledger || []).find(x => x.id === id);
+          if (!entry) return;
+          entry.chequeStatus = nextStatus;
+          entry.chequeClearedDate = nextStatus === 'Cleared' ? todayISO(0) : '';
+          savePlatform(biz.id);
+          showToast(nextStatus === 'Cleared'
+            ? `Cheque #${entry.chequeNo || entry.ref} reconciled & marked Cleared!`
+            : nextStatus === 'Bounced'
+            ? `Cheque #${entry.chequeNo || entry.ref} marked Bounced — party balance restored!`
+            : `Cheque #${entry.chequeNo || entry.ref} updated to ${nextStatus}.`);
+          renderChequesView(el, biz);
+          if (window.lucide) lucide.createIcons();
+        }));
       }
 
       function renderAccounts(el, biz) {
@@ -12395,10 +12679,11 @@ STRICT RULES:
 
         el.innerHTML = `
           <div class="space-y-3.5 sm:space-y-5">
-            <div class="grid grid-cols-3 sm:flex sm:flex-wrap gap-1.5">
+            <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
               <button type="button" data-acc-subtab="entry" class="px-2 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white shadow-sm text-center">Pay &amp; Receipt</button>
               <button type="button" data-acc-subtab="cash_book" class="px-2 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-center">Cash Book</button>
               <button type="button" data-acc-subtab="bank_book" class="px-2 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 text-center">Bank Book</button>
+              <button type="button" data-acc-goto-cheques="1" class="px-2 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 text-center">🏦 Cheques &amp; PDC</button>
             </div>
             <!-- Party-Aware Payment & Receipt Form -->
             <div class="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
@@ -12462,6 +12747,7 @@ STRICT RULES:
                     <div class="min-w-0">
                       <div class="font-extrabold text-slate-900 truncate">${escapeHtml(selectedPartyObj.name)}</div>
                       <div class="text-[11px] text-slate-600">Due: <strong class="${selectedPartyObj.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(selectedPartyObj.balance)}</strong></div>
+                      ${selectedPartyObj.unclearedChequeAmt > 0 ? `<div class="text-[10px] font-bold text-amber-800 mt-0.5">🏦 ${fmtINR(selectedPartyObj.unclearedChequeAmt)} Chq pending (Before clearing: ${fmtINR(selectedPartyObj.actualBalanceBeforeCheque)})</div>` : ''}
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
                       ${selectedPartyObj.balance > 0 ? `<button type="button" data-fill-due-btn="1" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 font-bold text-slate-800 text-[11px]">Fill Due</button>` : ''}
@@ -12495,14 +12781,16 @@ STRICT RULES:
                     </div>
                   </div>
                   <div class="space-y-2">
-                    ${accountsFilter.splitModes.map((row, rIdx) => `
-                      <div class="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded-xl border border-slate-200">
+                    ${accountsFilter.splitModes.map((row, rIdx) => {
+                      const isChqRow = String(row.account || '').toLowerCase().includes('cheque');
+                      return `
+                      <div class="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded-xl border ${isChqRow ? 'border-amber-300' : 'border-slate-200'}">
                         <div class="col-span-12 sm:col-span-4">
                           ${rIdx === 0 ? `
                             <div class="grid grid-cols-3 gap-1 mb-1.5 sm:hidden p-1 rounded-lg bg-slate-100 border border-slate-200">
                               <button type="button" data-acc-quick-mode="Cash Counter" class="py-1.5 px-1 rounded-md text-xs font-bold text-center ${row.account === 'Cash Counter' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700'}">Cash</button>
                               <button type="button" data-acc-quick-mode="Bank / UPI" class="py-1.5 px-1 rounded-md text-xs font-bold text-center ${row.account === 'Bank / UPI' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700'}">UPI</button>
-                              <button type="button" data-acc-quick-mode="Cheque (Bank)" class="py-1.5 px-1 rounded-md text-xs font-bold text-center ${row.account === 'Cheque (Bank)' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700'}">Cheque</button>
+                              <button type="button" data-acc-quick-mode="Cheque (Bank)" class="py-1.5 px-1 rounded-md text-xs font-bold text-center ${row.account === 'Cheque (Bank)' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white text-slate-700'}">Cheque</button>
                             </div>
                           ` : ''}
                           <select data-acc-mode-idx="${rIdx}" ${rIdx === 0 ? 'id="acc-account-select"' : ''} class="${rIdx === 0 && !customBanksAcc.length ? 'hidden sm:block ' : ''}w-full px-2.5 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white font-semibold">
@@ -12516,15 +12804,24 @@ STRICT RULES:
                           <input data-acc-amt-idx="${rIdx}" ${rIdx === 0 ? 'id="acc-amount-inp"' : ''} type="number" step="0.01" min="0" value="${escapeHtml(row.amount)}" placeholder="Amount ₹ *" class="w-full px-3 py-2.5 sm:py-2 text-base sm:text-sm border-2 sm:border border-slate-300 focus:border-emerald-500 rounded-xl sm:rounded-lg font-extrabold sm:font-bold outline-none" />
                         </div>
                         <div class="${accountsFilter.splitModes.length > 1 ? 'col-span-5 sm:col-span-4' : 'col-span-6 sm:col-span-5'}">
-                          <input data-acc-ref-idx="${rIdx}" type="text" value="${escapeHtml(row.refNo || '')}" placeholder="Cheque / UTR Ref" class="w-full px-2.5 py-2.5 sm:py-2 text-xs border border-slate-200 rounded-xl sm:rounded-lg bg-slate-50/50" />
+                          <input data-acc-ref-idx="${rIdx}" type="text" value="${escapeHtml(row.refNo || '')}" placeholder="${isChqRow ? 'Cheque No *' : 'Cheque / UTR Ref'}" class="w-full px-2.5 py-2.5 sm:py-2 text-xs border ${isChqRow ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50/50'} rounded-xl sm:rounded-lg" />
                         </div>
                         ${accountsFilter.splitModes.length > 1 ? `
                           <div class="col-span-1 flex justify-end">
                             <button type="button" data-acc-del-mode="${rIdx}" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 font-bold text-xs" title="Remove mode">✕</button>
                           </div>
                         ` : ''}
+                        ${isChqRow ? `
+                          <div class="col-span-12 flex flex-wrap items-center justify-between gap-2 pt-2 mt-0.5 border-t border-amber-200 bg-amber-50/80 -mx-2 -mb-2 px-2.5 py-2 rounded-b-xl">
+                            <div class="flex flex-wrap items-center gap-2">
+                              <span class="text-[11px] font-extrabold text-amber-900">🏦 Cheque / PDC Clearing Date:</span>
+                              <input data-acc-chqdt-idx="${rIdx}" type="date" value="${escapeHtml(row.chequeDate || todayISO(0))}" class="px-2.5 py-1 text-xs font-bold border border-amber-300 rounded-lg bg-white text-slate-900" />
+                            </div>
+                            <span class="text-[10px] font-semibold text-amber-800">${isPay ? 'Status: Issued (Pending Bank Clearing)' : 'Status: In Hand (Pending Deposit / Clearing)'}</span>
+                          </div>
+                        ` : ''}
                       </div>
-                    `).join('')}
+                    `; }).join('')}
                   </div>
                   ${selectedPartyObj && selectedPartyObj.balance > 0 ? `
                     <div class="flex items-center justify-between text-[11px] pt-0.5 text-slate-600">
@@ -12542,6 +12839,7 @@ STRICT RULES:
                       ${isPay ? 'Total Purchases' : 'Total Sales'}: <strong>${fmtINR(selectedPartyObj.totalBilled)}</strong> ·
                       ${isPay ? 'Paid' : 'Received'}: <strong>${fmtINR(isPay ? selectedPartyObj.totalPaid : selectedPartyObj.totalReceived)}</strong> ·
                       Pending Balance: <strong class="${selectedPartyObj.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(selectedPartyObj.balance)}</strong>
+                      ${selectedPartyObj.unclearedChequeAmt > 0 ? `<span class="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold">🏦 ${fmtINR(selectedPartyObj.unclearedChequeAmt)} Chq Pending (Before clearing: ${fmtINR(selectedPartyObj.actualBalanceBeforeCheque)})</span>` : ''}
                     </div>
                     <button type="button" data-goto-ledger="${escapeHtml(selectedPartyObj.name)}" class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0">Go to Ledger →</button>
                     ${selectedPartyObj.balance > 0 ? `<button type="button" data-fill-due-btn="1" id="fill-due-amt-btn" class="px-3 py-1 rounded-lg bg-white border border-slate-300 font-bold text-slate-800 hover:bg-slate-50">Fill Due (${fmtINR(selectedPartyObj.balance)})</button>` : ''}
@@ -12626,6 +12924,7 @@ STRICT RULES:
                           <div class="min-w-0">
                             <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(s.name)}</div>
                             <div class="text-[11px] text-slate-500">Bought ${fmtINR(s.totalBilled)} · Paid ${fmtINR(s.totalPaid)}</div>
+                            ${s.unclearedChequeAmt > 0 ? `<div class="text-[10px] font-bold text-amber-800 mt-0.5">🏦 ${fmtINR(s.unclearedChequeAmt)} Chq Pending (Pre-chq: ${fmtINR(s.actualBalanceBeforeCheque)})</div>` : ''}
                           </div>
                           <div class="text-sm font-extrabold shrink-0 ${s.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(s.balance)}</div>
                         </div>
@@ -12645,7 +12944,7 @@ STRICT RULES:
                             <td class="px-4 py-3"><div class="font-bold text-slate-900">${escapeHtml(s.name)}</div><div class="text-[11px] text-slate-400 font-mono">${escapeHtml(s.gstin || 'No GSTIN')}</div></td>
                             <td class="px-4 py-3 text-right text-slate-700">${fmtINR(s.totalBilled)}</td>
                             <td class="px-4 py-3 text-right text-emerald-700 font-medium">${fmtINR(s.totalPaid)}</td>
-                            <td class="px-4 py-3 text-right font-bold ${s.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(s.balance)}</td>
+                            <td class="px-4 py-3 text-right"><div class="font-bold ${s.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(s.balance)}</div>${s.unclearedChequeAmt > 0 ? `<div class="text-[10px] font-bold text-amber-800">🏦 ${fmtINR(s.unclearedChequeAmt)} Chq pending (Pre: ${fmtINR(s.actualBalanceBeforeCheque)})</div>` : ''}</td>
                             <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
                               <button data-pay-supplier="${escapeHtml(s.name)}" data-pay-due="${s.balance > 0 ? s.balance : ''}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">Pay Now</button>
                               <button data-stmt-supplier="${escapeHtml(s.name)}" class="text-xs font-semibold text-blue-600 hover:underline">Statement</button>
@@ -12665,6 +12964,7 @@ STRICT RULES:
                           <div class="min-w-0">
                             <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(c.name)}</div>
                             <div class="text-[11px] text-slate-500">Sales ${fmtINR(c.totalBilled)} · Recd ${fmtINR(c.totalReceived)}</div>
+                            ${c.unclearedChequeAmt > 0 ? `<div class="text-[10px] font-bold text-amber-800 mt-0.5">🏦 ${fmtINR(c.unclearedChequeAmt)} Chq Pending (Pre-chq: ${fmtINR(c.actualBalanceBeforeCheque)})</div>` : ''}
                           </div>
                           <div class="text-sm font-extrabold shrink-0 ${c.balance > 0 ? 'text-blue-700' : 'text-emerald-700'}">${fmtINR(c.balance)}</div>
                         </div>
@@ -12684,7 +12984,7 @@ STRICT RULES:
                             <td class="px-4 py-3"><div class="font-bold text-slate-900">${escapeHtml(c.name)}</div><div class="text-[11px] text-slate-400">${escapeHtml(c.contact || '')}</div></td>
                             <td class="px-4 py-3 text-right text-slate-700">${fmtINR(c.totalBilled)}</td>
                             <td class="px-4 py-3 text-right text-emerald-700 font-medium">${fmtINR(c.totalReceived)}</td>
-                            <td class="px-4 py-3 text-right font-bold ${c.balance > 0 ? 'text-blue-700' : 'text-emerald-700'}">${fmtINR(c.balance)}</td>
+                            <td class="px-4 py-3 text-right"><div class="font-bold ${c.balance > 0 ? 'text-blue-700' : 'text-emerald-700'}">${fmtINR(c.balance)}</div>${c.unclearedChequeAmt > 0 ? `<div class="text-[10px] font-bold text-amber-800">🏦 ${fmtINR(c.unclearedChequeAmt)} Chq pending (Pre: ${fmtINR(c.actualBalanceBeforeCheque)})</div>` : ''}</td>
                             <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
                               <button data-rec-customer="${escapeHtml(c.name)}" data-rec-due="${c.balance > 0 ? c.balance : ''}" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">Receive Now</button>
                               <button data-stmt-customer="${escapeHtml(c.name)}" class="text-xs font-semibold text-blue-600 hover:underline">Statement</button>
@@ -12747,11 +13047,12 @@ STRICT RULES:
         `;
 
         el.querySelectorAll('[data-acc-subtab]').forEach(b => b.addEventListener('click', () => { accountsSubTab = b.dataset.accSubtab; renderAccounts(el, biz); refreshIcons(); }));
+        el.querySelectorAll('[data-acc-goto-cheques]').forEach(b => b.addEventListener('click', () => { currentView = 'cheques'; renderApp(); }));
         el.querySelectorAll('[data-acc-form-type]').forEach(btn => btn.addEventListener('click', () => {
           accountsFilter.formType = btn.dataset.accFormType;
           accountsFilter.selectedParty = '';
           accountsFilter.prefillAmount = '';
-          accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '' }];
+          accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '', chequeDate: '' }];
           renderAccounts(el, biz);
           if (window.lucide) lucide.createIcons();
         }));
@@ -12901,7 +13202,13 @@ STRICT RULES:
         }));
         el.querySelectorAll('[data-acc-mode-idx]').forEach(sel => sel.addEventListener('change', e => {
           const idx = Number(sel.dataset.accModeIdx);
-          if (accountsFilter.splitModes[idx]) accountsFilter.splitModes[idx].account = e.target.value;
+          if (accountsFilter.splitModes[idx]) {
+            const prevChq = String(accountsFilter.splitModes[idx].account || '').toLowerCase().includes('cheque');
+            accountsFilter.splitModes[idx].account = e.target.value;
+            const nowChq = String(e.target.value || '').toLowerCase().includes('cheque');
+            if (nowChq && !accountsFilter.splitModes[idx].chequeDate) accountsFilter.splitModes[idx].chequeDate = todayISO(0);
+            if (prevChq !== nowChq) { renderAccounts(el, biz); if (window.lucide) lucide.createIcons(); }
+          }
         }));
         el.querySelectorAll('[data-acc-amt-idx]').forEach(inp => inp.addEventListener('input', e => {
           const idx = Number(inp.dataset.accAmtIdx);
@@ -12912,13 +13219,28 @@ STRICT RULES:
           const idx = Number(inp.dataset.accRefIdx);
           if (accountsFilter.splitModes[idx]) accountsFilter.splitModes[idx].refNo = e.target.value;
         }));
+        el.querySelectorAll('[data-acc-chqdt-idx]').forEach(inp => inp.addEventListener('change', e => {
+          const idx = Number(inp.dataset.accChqdtIdx);
+          if (accountsFilter.splitModes[idx]) accountsFilter.splitModes[idx].chequeDate = e.target.value;
+        }));
         el.querySelectorAll('[data-acc-quick-mode]').forEach(btn => btn.addEventListener('click', () => {
+          const prevChq = String(accountsFilter.splitModes[0]?.account || '').toLowerCase().includes('cheque');
+          const nextMode = btn.dataset.accQuickMode;
+          const nowChq = String(nextMode || '').toLowerCase().includes('cheque');
           const sel = document.getElementById('acc-account-select');
-          if (sel) sel.value = btn.dataset.accQuickMode;
-          if (accountsFilter.splitModes[0]) accountsFilter.splitModes[0].account = btn.dataset.accQuickMode;
+          if (sel) sel.value = nextMode;
+          if (accountsFilter.splitModes[0]) {
+            accountsFilter.splitModes[0].account = nextMode;
+            if (nowChq && !accountsFilter.splitModes[0].chequeDate) accountsFilter.splitModes[0].chequeDate = todayISO(0);
+          }
+          if (prevChq !== nowChq) {
+            renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+            document.getElementById('acc-amount-inp')?.focus();
+            return;
+          }
           el.querySelectorAll('[data-acc-quick-mode]').forEach(b => {
-            const act = b.dataset.accQuickMode === btn.dataset.accQuickMode;
-            b.className = 'py-1.5 px-1 rounded-md text-xs font-bold text-center ' + (act ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-slate-700');
+            const act = b.dataset.accQuickMode === nextMode;
+            b.className = 'py-1.5 px-1 rounded-md text-xs font-bold text-center ' + (act ? (nowChq ? 'bg-amber-600 text-white shadow-sm' : 'bg-emerald-600 text-white shadow-sm') : 'bg-white text-slate-700');
           });
           document.getElementById('acc-amount-inp')?.focus();
         }));
@@ -12938,7 +13260,8 @@ STRICT RULES:
           const validRows = (accountsFilter.splitModes || []).map(r => ({
             account: r.account || 'Cash Counter',
             amount: Number(r.amount) || 0,
-            refNo: (r.refNo || '').trim()
+            refNo: (r.refNo || '').trim(),
+            chequeDate: (r.chequeDate || '').trim()
           })).filter(r => r.amount > 0);
           if (!validRows.length) { showToast('Enter at least one valid amount (> ₹0)', 'error'); return; }
           const enteredAmt = Number(validRows.reduce((s, r) => s + r.amount, 0).toFixed(2));
@@ -12951,7 +13274,9 @@ STRICT RULES:
             const baseBook = fd.get('book') || 'Supermarket';
             const nowTs = Date.now();
             validRows.forEach((row, idx) => {
-              const refNote = row.refNo ? ` [Ref/Chq: ${row.refNo}]` : '';
+              const isChqRow = String(row.account || '').toLowerCase().includes('cheque');
+              const chqDateVal = isChqRow ? (row.chequeDate || vDate) : '';
+              const refNote = row.refNo ? ` [Ref/Chq: ${row.refNo}${chqDateVal ? ' · PDC: ' + chqDateVal : ''}]` : (chqDateVal ? ` [PDC: ${chqDateVal}]` : '');
               const splitTag = validRows.length > 1 ? ` (Part ${idx + 1}/${validRows.length})` : '';
               biz.ledger.push({
                 id: 'l_' + (nowTs + idx),
@@ -12965,6 +13290,9 @@ STRICT RULES:
                 amount: row.amount,
                 ref: baseRef,
                 chequeNo: row.refNo || '',
+                chequeDate: chqDateVal,
+                chequeStatus: isChqRow ? (entryType === 'Receipt' ? 'In Hand' : 'Issued') : '',
+                chequeClearedDate: '',
                 narration: (baseNar + refNote + splitTag).trim(),
                 createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel()
               });
@@ -12974,7 +13302,7 @@ STRICT RULES:
             }
             accountsFilter.selectedParty = '';
             accountsFilter.prefillAmount = '';
-            accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '' }];
+            accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '', chequeDate: '' }];
             savePlatform(biz.id);
             showToast(`${entryType} (${fmtINR(enteredAmt)}${validRows.length > 1 ? ' across ' + validRows.length + ' modes' : ''}) saved${finalPartyName ? ' for ' + finalPartyName : ''}!`);
             const cashTotal = validRows.filter(r => r.account.toLowerCase().includes('cash')).reduce((s, r) => s + r.amount, 0);
@@ -14698,6 +15026,7 @@ STRICT RULES:
                         <span class="text-slate-500">${(p.txns || []).length} txns</span>
                         <span class="font-bold ${p.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">Bal: ${fmtINR(p.balance)}</span>
                       </div>
+                      ${p.unclearedChequeAmt > 0 ? `<div class="mt-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-1.5 py-0.5 truncate">🏦 ${fmtINR(p.unclearedChequeAmt)} Chq Pending</div>` : ''}
                     </button>
                   `).join('') : `<div class="py-8 text-center text-xs text-slate-400">No matching ledgers found.</div>`}
                 </div>
@@ -14736,6 +15065,16 @@ STRICT RULES:
                       <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">${activeLedger.kind==='supplier' ? 'Paid / Returns' : activeLedger.kind==='customer' ? 'Recd / Returns' : 'Total Credit (Cr)'}</span><strong class="text-sm text-emerald-700">${fmtINR(activeLedger.kind==='account' ? stmtRows.reduce((s,t)=>s+(Number(t.credit)||0),0) : (isSup ? activeLedger.totalPaid : activeLedger.totalReceived))}</strong></div>
                       <div><span class="text-slate-500 block uppercase text-[10px] font-semibold">Closing Balance</span><strong class="text-sm ${activeLedger.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(activeLedger.balance)}</strong></div>
                     </div>
+                    ${activeLedger.unclearedChequeAmt > 0 ? `
+                      <div class="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                        <div>
+                          <strong>🏦 ${fmtINR(activeLedger.unclearedChequeAmt)} Cheque Pending Clearing</strong>
+                          <span class="text-amber-800">(${activeLedger.unclearedChequeCount || 1} chq${activeLedger.nextChequeDate ? ' · Next PDC: ' + escapeHtml(activeLedger.nextChequeDate) : ''})</span>
+                          · Before clearing: <strong>${fmtINR(activeLedger.actualBalanceBeforeCheque)}</strong> · After clearing: <strong>${fmtINR(activeLedger.balance)}</strong>
+                        </div>
+                        <button type="button" id="lv-goto-cheques-btn" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shrink-0">Reconcile Cheques →</button>
+                      </div>
+                    ` : ''}
                     <div class="overflow-x-auto">
                       <table class="w-full text-left text-xs sm:text-sm">
                         <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-2.5">Date</th><th class="px-4 py-2.5">Particulars</th><th class="px-4 py-2.5 text-right">Debit (Dr)</th><th class="px-4 py-2.5 text-right">Credit (Cr)</th><th class="px-4 py-2.5 text-right">Balance</th></tr></thead>
@@ -14750,6 +15089,7 @@ STRICT RULES:
         `;
 
         const activeParty = isParty ? activeLedger : null;
+        document.getElementById('lv-goto-cheques-btn')?.addEventListener('click', () => { currentView = 'cheques'; renderApp(); });
         el.querySelectorAll('[data-lv-type]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.partyType = btn.dataset.lvType; ledgerViewState.selectedName = ''; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
         el.querySelectorAll('[data-lv-pick]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.selectedName = btn.dataset.lvPick; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
         el.querySelectorAll('[data-lv-quick-vouch]').forEach(btn => btn.addEventListener('click', () => {
