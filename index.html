@@ -1265,9 +1265,22 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       let syncPollTimer = null;
 
       function updateCloudBadges() {
+        const syncBtn = document.getElementById('header-sync-btn');
         const dot = document.getElementById('header-sync-dot');
         const lbl = document.getElementById('header-sync-label');
         const loginBadge = document.getElementById('login-cloud-badge');
+        const isSaSess = !!(typeof platform !== 'undefined' && platform && platform.session && platform.session.type === 'superadmin');
+        const curU = (typeof getActiveUser === 'function' && typeof platform !== 'undefined' && platform && platform.session) ? getActiveUser() : null;
+        const isShopOwner = !!(curU && (curU.isOwner || curU.role === 'Business Owner'));
+        if (syncBtn) {
+          if (isSaSess || isShopOwner) {
+            syncBtn.classList.remove('hidden');
+            syncBtn.classList.add('inline-flex');
+          } else {
+            syncBtn.classList.add('hidden');
+            syncBtn.classList.remove('inline-flex');
+          }
+        }
 
         if (cloudStatus === 'synced') {
           if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
@@ -10122,7 +10135,10 @@ STRICT RULES:
                 <button data-pur-tab="entry" class="flex-1 sm:flex-none px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold text-center ${purchaseForm.subTab === 'entry' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}"><span class="sm:hidden">New Purchase</span><span class="hidden sm:inline">New Purchase Entry</span></button>
                 <button data-pur-tab="history" class="flex-1 sm:flex-none px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold text-center ${purchaseForm.subTab === 'history' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}"><span class="sm:hidden">Saved (${biz.purchases.length})</span><span class="hidden sm:inline">Saved Purchases (${biz.purchases.length})</span></button>
               </div>
-              <div class="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+              ${(() => {
+                const isSaPur = !!(platform && platform.session && (platform.session.type === 'superadmin' || platform.session.impersonating));
+                return `
+              <div class="grid ${isSaPur ? 'grid-cols-3' : 'grid-cols-2'} sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                 <select id="pur-import-po-sel" class="w-full sm:w-auto px-1.5 sm:px-3 py-1.5 rounded-lg sm:rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] sm:text-xs font-bold truncate">
                   <option value="">📥 PO (${(biz.purchaseOrders || []).length})</option>
                   ${(biz.purchaseOrders || []).map(po => `<option value="${po.id}">PO: ${escapeHtml(po.refNo)} — ${escapeHtml(po.partyName)} (${fmtINR(po.total)})</option>`).join('')}
@@ -10132,12 +10148,14 @@ STRICT RULES:
                   <span class="sm:hidden truncate">₹10k Alert</span>
                   <span class="hidden sm:inline">🛡️ Cash &gt; ₹10k Alert</span>
                 </label>
+                ${isSaPur ? `
                 <button id="open-ai-key-btn" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-lg sm:rounded-xl border text-[11px] sm:text-xs font-semibold truncate ${hasAiKey ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5 shrink-0"></i>
                 <span class="sm:hidden truncate">${hasAiKey ? 'AI OCR ✓' : 'AI OCR'}</span>
                 <span class="hidden sm:inline">${hasAiKey ? 'AI OCR Connected (Gemini)' : 'Connect AI OCR (Optional)'}</span>
-                </button>
-              </div>
+                </button>` : ''}
+              </div>`;
+              })()}
             </div>
             ${purchaseForm.subTab === 'entry' ? `
               <div class="bg-gradient-to-br from-blue-50 to-indigo-50/60 rounded-2xl border-2 border-dashed border-blue-300 p-2.5 sm:p-5">
@@ -10558,7 +10576,7 @@ STRICT RULES:
           setComplianceAlertFlag(biz, 'purCash10k', purCash10kEl.checked);
           showToast(purCash10kEl.checked ? 'Purchase Cash > ₹10,000 alert ON' : 'Purchase Cash > ₹10,000 alert OFF', 'info');
         });
-        document.getElementById('open-ai-key-btn').addEventListener('click', () => {
+        document.getElementById('open-ai-key-btn')?.addEventListener('click', () => {
           const isManagedByAdmin = !!getAdminAssignedGeminiKey(biz);
           const isSuperAdminSession = !!(platform && platform.session && (platform.session.type === 'superadmin' || platform.session.impersonating));
           if (isManagedByAdmin && !isSuperAdminSession) {
@@ -20602,26 +20620,30 @@ STRICT RULES:
       });
 
       document.getElementById('header-sync-btn').addEventListener('click', () => {
+        const isSaCloud = !!(platform.session && platform.session.type === 'superadmin');
+        const curCloudUser = typeof getActiveUser === 'function' ? getActiveUser() : null;
+        const isOwnerCloud = !!(curCloudUser && (curCloudUser.isOwner || curCloudUser.role === 'Business Owner'));
+        if (!isSaCloud && !isOwnerCloud) return;
         if (!hasCloudCredentials()) {
-          if (platform.session && platform.session.type === 'superadmin') {
+          if (isSaCloud) {
             currentView = 'sa_cloud'; platform.session.impersonating = false; renderRoot();
           } else {
-            showToast('Cloud Sync not configured yet. Ask Super Admin to connect Cloud Sync.', 'info');
+            showToast('Cloud Sync is managed by your software administrator.', 'info');
           }
           return;
         }
         const paused = isCloudPaused();
         const cfg = getCloudConfig();
         const provLabel = cfg.provider === 'firebase' ? `Firebase (${cfg.projectId})` : 'Supabase';
-        openModal('Cloud Sync Controls', `
+        openModal('Cloud Sync', `
           <div class="space-y-4">
             <div class="p-3.5 rounded-xl border ${paused ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-emerald-50 border-emerald-200 text-emerald-900'} text-xs sm:text-sm">
-              <div class="font-bold">${paused ? '⏸ Cloud Sync is Paused (Local Mode Only)' : '☁ Cloud Sync is Active — ' + escapeHtml(provLabel)}</div>
-              <div class="mt-1 opacity-90">${paused ? 'Bills & changes are saving only on this phone right now. Resume anytime to upload to Cloud.' : 'Every bill saves on your phone first and syncs live to Cloud. If internet goes off, it saves locally and syncs automatically when back online.'}</div>
+              <div class="font-bold">${paused ? '⏸ Cloud Sync Paused' : (isSaCloud ? '☁ Cloud Sync Active — ' + escapeHtml(provLabel) : '☁ Cloud Sync Active')}</div>
+              <div class="mt-1 opacity-90">${paused ? 'Data is saving locally right now. Tap Resume to sync.' : 'Your bills & data sync automatically in the background.'}</div>
             </div>
             <div class="flex flex-wrap justify-between gap-2 pt-2 border-t">
-              <button type="button" id="toggle-cloud-pause-btn" class="px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${paused ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'}">${paused ? '▶ Resume Cloud Sync' : '⏸ Pause Cloud Sync'}</button>
-              <button type="button" id="manual-cloud-sync-btn" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold">Sync Now (Push &amp; Pull)</button>
+              <button type="button" id="toggle-cloud-pause-btn" class="px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${paused ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'}">${paused ? '▶ Resume Sync' : '⏸ Pause Sync'}</button>
+              <button type="button" id="manual-cloud-sync-btn" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold">🔄 Sync Now</button>
             </div>
           </div>
         `, 'max-w-md');
