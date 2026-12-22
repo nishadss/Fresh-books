@@ -459,7 +459,7 @@
   </nav>
 
   <!-- ================= MOBILE "MORE" APP DRAWER (BOTTOM SHEET) ================= -->
-  <div id="mobile-more-sheet" class="fixed inset-0 z-40 hidden lg:hidden flex-col justify-end">
+  <div id="mobile-more-sheet" class="fixed inset-0 z-50 hidden lg:hidden flex-col justify-end">
     <div id="mobile-more-backdrop" class="absolute inset-0 bg-slate-900/55 backdrop-blur-[1px]"></div>
     <div id="mobile-more-panel" class="relative bg-white rounded-t-3xl border-t border-slate-200 shadow-2xl max-h-[84dvh] flex flex-col overflow-hidden" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
       <div class="flex justify-center pt-2.5 pb-1 shrink-0"><div class="w-10 h-1 rounded-full bg-slate-300"></div></div>
@@ -6430,14 +6430,14 @@ STRICT RULES:
 
       function closeMobileMoreSheet() {
         const sheet = document.getElementById('mobile-more-sheet');
-        if (sheet) { sheet.classList.add('hidden'); sheet.classList.remove('flex'); }
+        if (sheet) { sheet.classList.add('hidden'); sheet.classList.remove('flex'); sheet.style.display = 'none'; }
       }
 
       function openMobileMoreSheet(biz) {
         const sheet = document.getElementById('mobile-more-sheet');
         const body = document.getElementById('mobile-more-body');
         if (!sheet || !body) return;
-        const user = getCurrentTenantUser();
+        const user = typeof getActiveUser === "function" ? getActiveUser() : null;
         const storeEl = document.getElementById('mobile-more-store');
         const userEl = document.getElementById('mobile-more-user');
         if (storeEl) storeEl.textContent = (biz && biz.settings && biz.settings.storeName) ? biz.settings.storeName : 'All Modules';
@@ -6487,12 +6487,15 @@ STRICT RULES:
               }).join('')}
             </div>
           </div>
-          <div class="pt-2 border-t border-slate-200 flex items-center gap-2">
-            <button id="mmore-pwd-btn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
-              <i data-lucide="key-round" class="w-4 h-4"></i><span>Password</span>
+          <div class="pt-2 border-t border-slate-200 grid grid-cols-3 gap-2">
+            <button id="mmore-theme-btn" type="button" class="inline-flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+              <span>🎨 Theme</span>
             </button>
-            <button id="mmore-logout-btn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">
-              <i data-lucide="log-out" class="w-4 h-4"></i><span>Sign Out</span>
+            <button id="mmore-pwd-btn" type="button" class="inline-flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+              <i data-lucide="key-round" class="w-3.5 h-3.5"></i><span>Password</span>
+            </button>
+            <button id="mmore-logout-btn" type="button" class="inline-flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i><span>Sign Out</span>
             </button>
           </div>
         `;
@@ -6510,6 +6513,8 @@ STRICT RULES:
             renderRoot();
           });
         });
+        const themeBtn = document.getElementById('mmore-theme-btn');
+        if (themeBtn) themeBtn.addEventListener('click', () => { closeMobileMoreSheet(); document.getElementById('theme-toggle-btn')?.click(); });
         const pwdBtn = document.getElementById('mmore-pwd-btn');
         if (pwdBtn) pwdBtn.addEventListener('click', () => { closeMobileMoreSheet(); document.getElementById('change-my-pwd-btn')?.click(); });
         const outBtn = document.getElementById('mmore-logout-btn');
@@ -6517,6 +6522,7 @@ STRICT RULES:
 
         sheet.classList.remove('hidden');
         sheet.classList.add('flex');
+        sheet.style.display = 'flex';
         if (window.lucide) lucide.createIcons();
       }
 
@@ -6596,16 +6602,16 @@ STRICT RULES:
         el.innerHTML = `
           <!-- ================= MOBILE NATIVE-APP TILE DASHBOARD (< 768px ONLY) ================= -->
           <div class="md:hidden space-y-3.5 pb-2">
-            <!-- Store Hero Strip -->
-            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between gap-2">
+            <!-- Store Hero Strip with Live Date & Time -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between gap-2.5">
               <div class="min-w-0">
                 <div class="text-[11px] font-semibold text-emerald-600 uppercase tracking-wider">Store Dashboard</div>
                 <h2 class="text-base font-extrabold text-slate-900 truncate">${escapeHtml(biz.settings.storeName)}</h2>
               </div>
-              <button type="button" data-mobile-open-more="1" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
-                <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
-                <span>All Apps</span>
-              </button>
+              <div class="shrink-0 text-right px-2.5 py-1.5 rounded-xl bg-emerald-50/80 border border-emerald-200/80">
+                <div id="mobile-live-date" class="text-[11px] font-bold text-slate-800 leading-tight whitespace-nowrap"></div>
+                <div id="mobile-live-time" class="text-[11px] font-extrabold text-emerald-700 font-mono leading-tight mt-0.5 whitespace-nowrap"></div>
+              </div>
             </div>
 
             <!-- Live 2x2 KPI Summary Strip -->
@@ -6776,7 +6782,20 @@ STRICT RULES:
           renderRoot();
           window.scrollTo({ top: 0, behavior: 'instant' });
         }));
-        el.querySelectorAll('[data-mobile-open-more]').forEach(btn => btn.addEventListener('click', () => openMobileMoreSheet(biz)));
+        if (window.__mobileClockTimer) { clearInterval(window.__mobileClockTimer); window.__mobileClockTimer = null; }
+        const updateMobileLiveClock = () => {
+          const dEl = document.getElementById('mobile-live-date');
+          const tEl = document.getElementById('mobile-live-time');
+          if (!dEl || !tEl) {
+            if (window.__mobileClockTimer) { clearInterval(window.__mobileClockTimer); window.__mobileClockTimer = null; }
+            return;
+          }
+          const now = new Date();
+          dEl.textContent = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+          tEl.textContent = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+        };
+        updateMobileLiveClock();
+        window.__mobileClockTimer = setInterval(updateMobileLiveClock, 1000);
       }
 
       // ================= 2. SALES / NEW BILL (FAST EXCEL-STYLE ROW ENTRY) =================
