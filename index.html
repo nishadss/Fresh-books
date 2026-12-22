@@ -7786,15 +7786,14 @@ STRICT RULES:
                       <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2 text-xs">
                         <div class="flex items-center justify-between gap-2">
                           <span class="font-bold text-emerald-900">💵 Cash Tendered / Change Return</span>
-                          <div class="flex items-center gap-1">
-                            <button type="button" data-cash-quick="exact" class="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 font-bold text-[10px]">Exact</button>
-                            <button type="button" data-cash-quick="100" class="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 font-bold text-[10px]">+100</button>
-                            <button type="button" data-cash-quick="500" class="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 font-bold text-[10px]">+500</button>
-                          </div>
+                          <button type="button" id="pos-open-cash-counter" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-sm" title="Count currency notes & coins">
+                            <span class="text-sm leading-none font-extrabold">+</span>
+                            <span>Cash Counter</span>
+                          </button>
                         </div>
                         <div class="grid grid-cols-2 gap-2 items-center">
                           <div>
-                            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Cash Received (₹)</label>
+                            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Tendered Amount (₹)</label>
                             <input id="pos-cash-tendered" type="number" step="1" min="0" value="${escapeHtml(posForm.cashTendered)}" placeholder="${netGrandTotal.toFixed(0)}" class="w-full px-2.5 py-1.5 border border-emerald-300 rounded-lg bg-white font-bold text-sm" />
                           </div>
                           <div class="p-2 rounded-lg bg-white border border-emerald-200 text-right">
@@ -8486,14 +8485,139 @@ STRICT RULES:
           });
           const posCashTendEl = document.getElementById('pos-cash-tendered');
           if (posCashTendEl) posCashTendEl.addEventListener('input', e => { posForm.cashTendered = e.target.value; updatePosLiveGrandTotal(); });
-          el.querySelectorAll('[data-cash-quick]').forEach(btn => btn.addEventListener('click', () => {
+          const posOpenCcBtn = document.getElementById('pos-open-cash-counter');
+          if (posOpenCcBtn) posOpenCcBtn.addEventListener('click', () => {
             const { net } = updatePosLiveGrandTotal();
-            const qv = btn.dataset.cashQuick;
-            const cur = Number(posForm.cashTendered) || 0;
-            posForm.cashTendered = qv === 'exact' ? String(Math.ceil(net)) : String(cur + Number(qv));
-            if (posCashTendEl) posCashTendEl.value = posForm.cashTendered;
-            updatePosLiveGrandTotal();
-          }));
+            const denoms = [500, 200, 100, 50, 20, 10, 5, 2, 1];
+            const saved = posForm.cashDenoms || {};
+            const state = {};
+            denoms.forEach(d => { state[d] = Number(saved[d]) || 0; });
+            let otherVal = Number(saved.other) || 0;
+
+            const calcTotal = () => denoms.reduce((s, d) => s + d * (Number(state[d]) || 0), 0) + (Number(otherVal) || 0);
+
+            openModal('💵 Cash Denomination Counter', `
+              <div class="space-y-3 text-xs sm:text-sm">
+                <div class="grid grid-cols-3 gap-2 text-center">
+                  <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div class="text-[10px] font-bold text-slate-500 uppercase">Bill Total</div>
+                    <div class="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">${fmtINR(net)}</div>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <div class="text-[10px] font-bold text-emerald-700 uppercase">Tendered</div>
+                    <div id="cc-total-counted" class="text-sm sm:text-base font-extrabold text-emerald-800 mt-0.5">${fmtINR(calcTotal())}</div>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
+                    <div id="cc-change-lbl" class="text-[10px] font-bold text-blue-700 uppercase">Change Return</div>
+                    <div id="cc-change-out" class="text-sm sm:text-base font-extrabold text-blue-800 mt-0.5">₹0.00</div>
+                  </div>
+                </div>
+
+                <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  ${denoms.map(d => `
+                    <div class="flex items-center justify-between gap-2 px-3 py-2">
+                      <span class="w-14 font-extrabold text-slate-800 text-sm">₹${d}</span>
+                      <div class="flex items-center gap-1.5">
+                        <button type="button" data-cc-step="${d}" data-cc-delta="-1" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-base flex items-center justify-center">−</button>
+                        <input type="number" min="0" step="1" inputmode="numeric" data-cc-inp="${d}" value="${state[d] || ''}" placeholder="0" class="w-16 px-2 py-1.5 text-center border border-slate-300 rounded-lg font-extrabold text-sm bg-slate-50 focus:bg-white focus:border-emerald-500 outline-none" />
+                        <button type="button" data-cc-step="${d}" data-cc-delta="1" class="w-8 h-8 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-extrabold text-base flex items-center justify-center">+</button>
+                      </div>
+                      <span data-cc-sub="${d}" class="w-24 text-right font-bold text-slate-700 text-xs sm:text-sm">${fmtINR(d * state[d])}</span>
+                    </div>
+                  `).join('')}
+                  <div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/70">
+                    <span class="w-14 font-extrabold text-slate-700 text-xs sm:text-sm">Other</span>
+                    <input type="number" min="0" step="0.01" inputmode="decimal" id="cc-other-inp" value="${otherVal || ''}" placeholder="Extra ₹ amount" class="flex-1 max-w-[160px] px-2.5 py-1.5 text-center border border-slate-300 rounded-lg font-bold text-sm bg-white focus:border-emerald-500 outline-none" />
+                    <span id="cc-other-sub" class="w-24 text-right font-bold text-slate-700 text-xs sm:text-sm">${fmtINR(otherVal)}</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <button type="button" id="cc-clear-btn" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm">Clear</button>
+                  <div class="flex items-center gap-2">
+                    <button type="button" id="cc-cancel-btn" class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs sm:text-sm">Cancel</button>
+                    <button type="button" id="cc-apply-btn" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm shadow-sm">✓ OK · Apply Cash</button>
+                  </div>
+                </div>
+              </div>
+            `, 'max-w-md');
+
+            const syncCcUI = () => {
+              const tot = calcTotal();
+              const totEl = document.getElementById('cc-total-counted');
+              const chgLbl = document.getElementById('cc-change-lbl');
+              const chgEl = document.getElementById('cc-change-out');
+              if (totEl) totEl.textContent = fmtINR(tot);
+              if (chgEl && chgLbl) {
+                if (tot === 0) {
+                  chgLbl.textContent = 'Change Return';
+                  chgEl.textContent = '₹0.00';
+                  chgEl.className = 'text-sm sm:text-base font-extrabold text-slate-400 mt-0.5';
+                } else if (tot >= net) {
+                  chgLbl.textContent = 'Change Return';
+                  chgEl.textContent = fmtINR(tot - net);
+                  chgEl.className = 'text-sm sm:text-base font-extrabold text-emerald-700 mt-0.5';
+                } else {
+                  chgLbl.textContent = 'Short By';
+                  chgEl.textContent = fmtINR(net - tot);
+                  chgEl.className = 'text-sm sm:text-base font-extrabold text-rose-600 mt-0.5';
+                }
+              }
+            };
+            syncCcUI();
+
+            document.querySelectorAll('[data-cc-inp]').forEach(inp => {
+              inp.addEventListener('input', () => {
+                const d = Number(inp.dataset.ccInp);
+                state[d] = Math.max(0, Math.floor(Number(inp.value) || 0));
+                const subEl = document.querySelector(`[data-cc-sub="${d}"]`);
+                if (subEl) subEl.textContent = fmtINR(d * state[d]);
+                syncCcUI();
+              });
+            });
+            document.querySelectorAll('[data-cc-step]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                const d = Number(btn.dataset.ccStep);
+                const delta = Number(btn.dataset.ccDelta);
+                state[d] = Math.max(0, (Number(state[d]) || 0) + delta);
+                const inp = document.querySelector(`[data-cc-inp="${d}"]`);
+                if (inp) inp.value = state[d] || '';
+                const subEl = document.querySelector(`[data-cc-sub="${d}"]`);
+                if (subEl) subEl.textContent = fmtINR(d * state[d]);
+                syncCcUI();
+              });
+            });
+            const othInp = document.getElementById('cc-other-inp');
+            if (othInp) othInp.addEventListener('input', () => {
+              otherVal = Math.max(0, Number(othInp.value) || 0);
+              const sub = document.getElementById('cc-other-sub');
+              if (sub) sub.textContent = fmtINR(otherVal);
+              syncCcUI();
+            });
+            document.getElementById('cc-clear-btn')?.addEventListener('click', () => {
+              denoms.forEach(d => {
+                state[d] = 0;
+                const inp = document.querySelector(`[data-cc-inp="${d}"]`);
+                if (inp) inp.value = '';
+                const subEl = document.querySelector(`[data-cc-sub="${d}"]`);
+                if (subEl) subEl.textContent = fmtINR(0);
+              });
+              otherVal = 0;
+              if (othInp) othInp.value = '';
+              const oSub = document.getElementById('cc-other-sub');
+              if (oSub) oSub.textContent = fmtINR(0);
+              syncCcUI();
+            });
+            document.getElementById('cc-cancel-btn')?.addEventListener('click', () => closeModal());
+            document.getElementById('cc-apply-btn')?.addEventListener('click', () => {
+              const tot = Number(calcTotal().toFixed(2));
+              posForm.cashDenoms = { ...state, other: otherVal };
+              posForm.cashTendered = tot > 0 ? String(tot) : '';
+              if (posCashTendEl) posCashTendEl.value = posForm.cashTendered;
+              updatePosLiveGrandTotal();
+              closeModal();
+            });
+          });
           ['cash', 'upi', 'bank'].forEach(k => {
             const inp = document.getElementById('pos-split-' + k);
             if (inp) inp.addEventListener('input', e => { posForm['split' + k.charAt(0).toUpperCase() + k.slice(1)] = e.target.value; updatePosLiveGrandTotal(); });
@@ -8502,7 +8626,7 @@ STRICT RULES:
           document.getElementById('pos-clear-btn').addEventListener('click', () => {
             posCart = [createBlankPosRow()];
             posForm.billDiscount = 0; posForm.billDiscountPct = 0; posForm.freightCharge = 0; posForm.otherCharges = 0;
-            posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.notes = '';
+            posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.cashDenoms = null; posForm.notes = '';
             posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
             renderSales(el, biz, { type: 'search', idx: 0 }); if (window.lucide) lucide.createIcons();
           });
@@ -8822,7 +8946,7 @@ STRICT RULES:
               }
             }
             savePlatform(biz.id);
-            posCart = [createBlankPosRow()]; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0; posForm.billDiscountPct = 0; posForm.freightCharge = 0; posForm.otherCharges = 0; posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.notes = ''; posForm.loyaltyRedeemPts = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
+            posCart = [createBlankPosRow()]; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0; posForm.billDiscountPct = 0; posForm.freightCharge = 0; posForm.otherCharges = 0; posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.cashDenoms = null; posForm.notes = ''; posForm.loyaltyRedeemPts = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
             showToast(isEdit ? `Bill ${invoiceNo} updated!` : `GST Bill ${invoiceNo} saved!`);
             const caPos = getComplianceAlerts(biz);
             const cashRecvdPos = saleRecord.paymentMode === 'Cash'
@@ -8933,7 +9057,7 @@ STRICT RULES:
             posForm.editingId = s.id; posForm.editingInvoiceNo = s.invoiceNo;
             posForm.customerName = s.customerName; posForm.customerPhone = s.customerGstin || s.customerPhone || '';
             posForm.date = s.date; posForm.taxType = s.taxType || 'INTRA'; posForm.taxMode = s.taxMode || 'INCLUSIVE'; posForm.paymentMode = s.paymentMode || 'Cash';
-            posForm.billDiscount = s.billDiscount || 0; posForm.billDiscountPct = s.billDiscountPct || 0; posForm.freightCharge = s.freightCharge || 0; posForm.otherCharges = s.otherCharges || 0; posForm.otherChargesLabel = s.otherChargesLabel || 'Other Charges'; posForm.roundOff = s.roundOff || 0; posForm.notes = s.notes || ''; posForm.cashTendered = ''; posForm.splitCash = s.splitCash || ''; posForm.splitUpi = s.splitUpi || ''; posForm.splitBank = s.splitBank || '';
+            posForm.billDiscount = s.billDiscount || 0; posForm.billDiscountPct = s.billDiscountPct || 0; posForm.freightCharge = s.freightCharge || 0; posForm.otherCharges = s.otherCharges || 0; posForm.otherChargesLabel = s.otherChargesLabel || 'Other Charges'; posForm.roundOff = s.roundOff || 0; posForm.notes = s.notes || ''; posForm.cashTendered = ''; posForm.cashDenoms = null; posForm.splitCash = s.splitCash || ''; posForm.splitUpi = s.splitUpi || ''; posForm.splitBank = s.splitBank || '';
             posCart = (s.items || []).map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn, mrp: it.mrp || 0, qty: it.qty, rate: it.rate, discountPct: it.discountPct || 0, gst: it.gst }));
             posForm.subTab = 'pos'; renderRoot();
           }));
