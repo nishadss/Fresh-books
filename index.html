@@ -14,13 +14,13 @@
   <title>FreshBooks ERP — Cloud Supermarket Billing & Accounting</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -5629,30 +5629,36 @@ STRICT RULES:
         document.getElementById('page-title').textContent = activeMeta ? activeMeta.label : 'Access Restricted';
         document.getElementById('page-subtitle').textContent = activeMeta ? activeMeta.subtitle : '';
 
-        if (currentView === 'dashboard') renderHomeActionHub(container, biz);
-        else if (currentView === 'sales') renderSales(container, biz);
-        else if (currentView === 'purchase') renderPurchase(container, biz);
-        else if (currentView === 'inventory') renderInventory(container, biz);
-        else if (currentView === 'production') renderProduction(container, biz);
-        else if (currentView === 'product_master') renderProductMaster(container, biz);
-        else if (currentView === 'orders_quotes') renderOrdersQuotes(container, biz);
-        else if (currentView === 'returns') renderReturns(container, biz);
-        else if (currentView === 'daily_closing') renderDailyClosing(container, biz);
-        else if (currentView === 'accounts') renderAccounts(container, biz);
-        else if (currentView === 'ledger_view') renderLedgerView(container, biz);
-        else if (currentView === 'item_details') renderItemDetails(container, biz);
-        else if (currentView === 'expenses') renderExpenses(container, biz);
-        else if (currentView === 'party_reports') renderPartyReports(container, biz);
-        else if (currentView === 'gst_filings') renderGstFilings(container, biz);
-        else if (currentView === 'accounting_pro') renderAccountingPro(container, biz);
-        else if (currentView === 'staff_hr') renderStaffHR(container, biz);
-        else if (currentView === 'activity_log') renderActivityLog(container, biz);
-        else if (currentView === 'reports') renderReports(container, biz);
-        else if (currentView === 'users') renderUsers(container, biz);
-        else if (currentView === 'settings') renderSettings(container, biz);
-        else if (currentView === 'reminders') renderRemindersView(container, biz);
-        else if (currentView === 'shortcuts_guide') renderShortcutsGuide(container, biz);
-        else container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-md mx-auto mt-10"><h2 class="text-lg font-bold">Access Restricted</h2><p class="text-sm text-slate-500 mt-1">Ask your business owner to enable permissions.</p></div>`;
+        try {
+          if (currentView === 'dashboard') renderHomeActionHub(container, biz);
+          else if (currentView === 'sales') renderSales(container, biz);
+          else if (currentView === 'purchase') renderPurchase(container, biz);
+          else if (currentView === 'inventory') renderInventory(container, biz);
+          else if (currentView === 'production') renderProduction(container, biz);
+          else if (currentView === 'product_master') renderProductMaster(container, biz);
+          else if (currentView === 'orders_quotes') renderOrdersQuotes(container, biz);
+          else if (currentView === 'returns') renderReturns(container, biz);
+          else if (currentView === 'daily_closing') renderDailyClosing(container, biz);
+          else if (currentView === 'accounts') renderAccounts(container, biz);
+          else if (currentView === 'ledger_view') renderLedgerView(container, biz);
+          else if (currentView === 'item_details') renderItemDetails(container, biz);
+          else if (currentView === 'expenses') renderExpenses(container, biz);
+          else if (currentView === 'party_reports') renderPartyReports(container, biz);
+          else if (currentView === 'gst_filings') renderGstFilings(container, biz);
+          else if (currentView === 'accounting_pro') renderAccountingPro(container, biz);
+          else if (currentView === 'staff_hr') renderStaffHR(container, biz);
+          else if (currentView === 'activity_log') renderActivityLog(container, biz);
+          else if (currentView === 'reports') renderReports(container, biz);
+          else if (currentView === 'users') renderUsers(container, biz);
+          else if (currentView === 'settings') renderSettings(container, biz);
+          else if (currentView === 'reminders') renderRemindersView(container, biz);
+          else if (currentView === 'shortcuts_guide') renderShortcutsGuide(container, biz);
+          else container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-md mx-auto mt-10"><h2 class="text-lg font-bold">Access Restricted</h2><p class="text-sm text-slate-500 mt-1">Ask your business owner to enable permissions.</p></div>`;
+        } catch (viewErr) {
+          console.error('[FreshBooks View Error]', currentView, viewErr);
+          container.innerHTML = `<div class="bg-white rounded-2xl border border-rose-200 p-6 text-center max-w-md mx-auto mt-6 space-y-3"><h2 class="text-base font-bold text-rose-700">Screen could not load</h2><p class="text-xs text-slate-500">${escapeHtml(String(viewErr && viewErr.message ? viewErr.message : viewErr))}</p><button type="button" id="recover-home-btn" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Back to Home</button></div>`;
+          document.getElementById('recover-home-btn')?.addEventListener('click', () => { currentView = 'dashboard'; renderRoot(); });
+        }
       }
 
       function renderBusinessOnboarding(el, biz) {
@@ -10028,6 +10034,7 @@ STRICT RULES:
           taxableTotal += calc.taxable; cgstTotal += calc.cgst; sgstTotal += calc.sgst; igstTotal += calc.igst; grandTotal += calc.total;
           return { ...item, ...calc };
         });
+        const purNetGrandTotal = Math.max(0, Number((grandTotal - (Number(purchaseForm.billDiscount) || 0) + (Number(purchaseForm.freightCharge) || 0) + (Number(purchaseForm.otherCharges) || 0) + (Number(purchaseForm.roundOff) || 0)).toFixed(2)));
         const hasAiKey = !!getGeminiKey(biz);
 
         el.innerHTML = `
@@ -10099,12 +10106,13 @@ STRICT RULES:
               ` : ''}
 
               ${(() => {
-                const hasPurDraft = !purchaseForm.editingId && (purchaseCart.length > 0 || (purchaseForm.supplierName || '').trim().length > 0 || (purchaseForm.billNo || '').trim().length > 0 || (purchaseForm.notes || '').trim().length > 0 || !!purchaseForm.scanStatus);
+                const validPurRows = purchaseCart.filter(x => (x.name || '').trim() || Number(x.rate) > 0 || Number(x.esp) > 0);
+                const hasPurDraft = !purchaseForm.editingId && (validPurRows.length > 0 || (purchaseForm.supplierName || '').trim().length > 0 || (purchaseForm.billNo || '').trim().length > 0 || (purchaseForm.notes || '').trim().length > 0 || !!purchaseForm.scanStatus);
                 return hasPurDraft ? `
                   <div class="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
                     <div class="min-w-0">
                       <span class="font-extrabold">📝 Purchase Draft in Progress</span>
-                      <span class="text-amber-800"> · ${purchaseCart.length} item${purchaseCart.length === 1 ? '' : 's'}${purchaseForm.supplierName ? ' · ' + escapeHtml(purchaseForm.supplierName) : ''} · <strong>${fmtINR(purNetGrandTotal)}</strong></span>
+                      <span class="text-amber-800"> · ${validPurRows.length} item${validPurRows.length === 1 ? '' : 's'}${purchaseForm.supplierName ? ' · ' + escapeHtml(purchaseForm.supplierName) : ''} · <strong>${fmtINR(purNetGrandTotal)}</strong></span>
                     </div>
                     <button type="button" id="pur-top-clear-btn" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shrink-0 shadow-sm">🔄 Clear Bill</button>
                   </div>
@@ -10923,7 +10931,7 @@ STRICT RULES:
             if (row) openProductPurchaseHistoryModal(biz, row.name, row.productId);
           }));
           const doClearPurchase = () => {
-            const hasData = purchaseCart.length > 0 || (purchaseForm.supplierName || '').trim() || (purchaseForm.billNo || '').trim() || (purchaseForm.notes || '').trim() || !!purchaseForm.scanStatus;
+            const hasData = purchaseCart.some(x => (x.name || '').trim() || Number(x.rate) > 0 || Number(x.esp) > 0) || (purchaseForm.supplierName || '').trim() || (purchaseForm.billNo || '').trim() || (purchaseForm.notes || '').trim() || !!purchaseForm.scanStatus;
             const run = () => {
               clearPurchaseDraft();
               purchaseCart = []; purchaseForm.editingId = null; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
