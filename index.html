@@ -7504,6 +7504,20 @@ STRICT RULES:
         return renderList;
       }
 
+      function confirmClearForm(title, desc, onConfirm) {
+        openModal(title, `
+          <div class="space-y-4 text-xs sm:text-sm">
+            <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-medium">${escapeHtml(desc)}</div>
+            <div class="flex items-center justify-end gap-2">
+              <button type="button" id="cf-keep-btn" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold">Keep Editing</button>
+              <button type="button" id="cf-clear-btn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold shadow-sm">🔄 Yes, Clear &amp; Start Fresh</button>
+            </div>
+          </div>
+        `, 'max-w-sm');
+        document.getElementById('cf-keep-btn')?.addEventListener('click', () => closeModal());
+        document.getElementById('cf-clear-btn')?.addEventListener('click', () => { closeModal(); onConfirm(); });
+      }
+
       function renderSales(el, biz, focusTarget = null) {
         savePosDraft();
         if (posForm.subTab === 'pos' && posCart.length === 0) {
@@ -7571,6 +7585,20 @@ STRICT RULES:
                   <button id="cancel-edit-sale-btn" class="px-3 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-800 hover:bg-amber-100">Cancel Edit</button>
                 </div>
               ` : ''}
+
+              ${(() => {
+                const validRows = posCart.filter(r => (r.name || '').trim() || r.productId);
+                const hasDraft = !posForm.editingId && (validRows.length > 0 || (posForm.customerName && posForm.customerName !== 'Walk-in Customer') || (Number(posForm.billDiscount) || 0) > 0 || (Number(posForm.freightCharge) || 0) > 0 || (Number(posForm.otherCharges) || 0) > 0 || (posForm.notes || '').trim().length > 0);
+                return hasDraft ? `
+                  <div class="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
+                    <div class="min-w-0">
+                      <span class="font-extrabold">📝 Unsaved Bill Draft</span>
+                      <span class="text-amber-800"> · ${validRows.length} item${validRows.length === 1 ? '' : 's'} · <strong>${fmtINR(netGrandTotal)}</strong></span>
+                    </div>
+                    <button type="button" id="pos-top-clear-btn" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shrink-0 shadow-sm">🔄 Clear Bill</button>
+                  </div>
+                ` : '';
+              })()}
 
               <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
                 <!-- Compact Customer & Billing Header -->
@@ -8623,13 +8651,22 @@ STRICT RULES:
             if (inp) inp.addEventListener('input', e => { posForm['split' + k.charAt(0).toUpperCase() + k.slice(1)] = e.target.value; updatePosLiveGrandTotal(); });
           });
 
-          document.getElementById('pos-clear-btn').addEventListener('click', () => {
-            posCart = [createBlankPosRow()];
-            posForm.billDiscount = 0; posForm.billDiscountPct = 0; posForm.freightCharge = 0; posForm.otherCharges = 0;
-            posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.cashDenoms = null; posForm.notes = '';
-            posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
-            renderSales(el, biz, { type: 'search', idx: 0 }); if (window.lucide) lucide.createIcons();
-          });
+          const doClearSales = () => {
+            const hasData = posCart.some(r => (r.name || '').trim() || r.productId) || (posForm.customerName && posForm.customerName !== 'Walk-in Customer') || (posForm.notes || '').trim();
+            const run = () => {
+              posCart = [createBlankPosRow()];
+              posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = '';
+              posForm.billDiscount = 0; posForm.billDiscountPct = 0; posForm.freightCharge = 0; posForm.otherCharges = 0;
+              posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.cashDenoms = null; posForm.notes = '';
+              posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
+              renderSales(el, biz, { type: 'search', idx: 0 }); if (window.lucide) lucide.createIcons();
+              showToast('Sales bill cleared — ready for new entry', 'info');
+            };
+            if (hasData) confirmClearForm('Clear Current Sales Bill?', 'You have unsaved items or customer details in this bill. Clear everything and start a fresh bill?', run);
+            else run();
+          };
+          document.getElementById('pos-clear-btn')?.addEventListener('click', doClearSales);
+          document.getElementById('pos-top-clear-btn')?.addEventListener('click', doClearSales);
 
           document.getElementById('pos-rules-btn').addEventListener('click', () => {
             const rules = biz.settings.salesRules || { blockBelowLandingCost: true, allowNegativeStock: false };
@@ -10061,7 +10098,24 @@ STRICT RULES:
                 </div>
               ` : ''}
 
-              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
+              ${(() => {
+                const hasPurDraft = !purchaseForm.editingId && (purchaseCart.length > 0 || (purchaseForm.supplierName || '').trim().length > 0 || (purchaseForm.billNo || '').trim().length > 0 || (purchaseForm.notes || '').trim().length > 0 || !!purchaseForm.scanStatus);
+                return hasPurDraft ? `
+                  <div class="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
+                    <div class="min-w-0">
+                      <span class="font-extrabold">📝 Purchase Draft in Progress</span>
+                      <span class="text-amber-800"> · ${purchaseCart.length} item${purchaseCart.length === 1 ? '' : 's'}${purchaseForm.supplierName ? ' · ' + escapeHtml(purchaseForm.supplierName) : ''} · <strong>${fmtINR(purNetGrandTotal)}</strong></span>
+                    </div>
+                    <button type="button" id="pur-top-clear-btn" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shrink-0 shadow-sm">🔄 Clear Bill</button>
+                  </div>
+                ` : '';
+              })()}
+
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4 sm:space-y-5">
+                <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <span class="text-xs font-extrabold uppercase tracking-wide text-slate-500">Supplier &amp; Invoice Details</span>
+                  <button type="button" id="pur-header-clear-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">🔄 Clear / New</button>
+                </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div class="relative">
                     <div class="flex items-center justify-between gap-1 mb-1">
@@ -10868,14 +10922,23 @@ STRICT RULES:
             const row = purchaseCart[idx];
             if (row) openProductPurchaseHistoryModal(biz, row.name, row.productId);
           }));
-          document.getElementById('pur-clear-btn').addEventListener('click', () => {
-            clearPurchaseDraft();
-            purchaseCart = []; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
-            purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
-            purchaseForm.billDiscount = 0; purchaseForm.billDiscountPct = 0; purchaseForm.freightCharge = 0;
-            purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = ''; purchaseForm.notes = '';
-            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
-          });
+          const doClearPurchase = () => {
+            const hasData = purchaseCart.length > 0 || (purchaseForm.supplierName || '').trim() || (purchaseForm.billNo || '').trim() || (purchaseForm.notes || '').trim() || !!purchaseForm.scanStatus;
+            const run = () => {
+              clearPurchaseDraft();
+              purchaseCart = []; purchaseForm.editingId = null; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
+              purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
+              purchaseForm.billDiscount = 0; purchaseForm.billDiscountPct = 0; purchaseForm.freightCharge = 0;
+              purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = ''; purchaseForm.notes = '';
+              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              showToast('Purchase bill cleared — ready for new entry', 'info');
+            };
+            if (hasData) confirmClearForm('Clear Current Purchase Bill?', 'You have unsaved items or supplier details in this purchase bill. Clear everything and start a fresh bill?', run);
+            else run();
+          };
+          document.getElementById('pur-clear-btn')?.addEventListener('click', doClearPurchase);
+          document.getElementById('pur-top-clear-btn')?.addEventListener('click', doClearPurchase);
+          document.getElementById('pur-header-clear-btn')?.addEventListener('click', doClearPurchase);
 
           const purDiscPctEl = document.getElementById('pur-bill-disc-pct');
           const purDiscAmtEl = document.getElementById('pur-bill-disc');
@@ -12162,6 +12225,13 @@ STRICT RULES:
           </div>
         `;
         el.querySelectorAll('[data-acc-subtab]').forEach(b => b.addEventListener('click', () => { accountsSubTab = b.dataset.accSubtab; renderAccounts(el, biz); refreshIcons(); }));
+        document.getElementById('acc-top-clear-btn')?.addEventListener('click', () => {
+          accountsFilter.selectedParty = '';
+          accountsFilter.prefillAmount = '';
+          accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '' }];
+          renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+          showToast('Payment / Receipt entry cleared', 'info');
+        });
         const bankSel = document.getElementById('cb-bank-sel');
         if (bankSel) bankSel.addEventListener('change', () => { bookFilterState.bankName = bankSel.value; renderCashBankBook(el, biz, mode); });
         document.getElementById('cb-from').addEventListener('change', e => { bookFilterState.from = e.target.value; renderCashBankBook(el, biz, mode); });
@@ -12252,6 +12322,13 @@ STRICT RULES:
                   </label>
                 </div>
               </div>
+
+              ${(accountsFilter.selectedParty || splitTotalAmt > 0 || accountsFilter.splitModes.length > 1 || accountsFilter.splitModes.some(r => (r.refNo || '').trim())) ? `
+                <div class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-950">
+                  <span class="truncate font-semibold">📝 Active Entry${accountsFilter.selectedParty ? ' · <strong>' + escapeHtml(accountsFilter.selectedParty) + '</strong>' : ''}${splitTotalAmt > 0 ? ' · <strong>' + fmtINR(splitTotalAmt) + '</strong>' : ''}</span>
+                  <button type="button" id="acc-top-clear-btn" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold shrink-0">🔄 Clear</button>
+                </div>
+              ` : ''}
 
               <form id="ledger-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 sm:gap-3 items-end">
                 <!-- Prominent Party Search & Direct Selector -->
