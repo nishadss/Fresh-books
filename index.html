@@ -1638,9 +1638,14 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         editingId: null, editingInvoiceNo: '',
         customerName: 'Walk-in Customer', customerPhone: '', customerGstin: '',
         taxType: 'INTRA', taxMode: 'INCLUSIVE', paymentMode: 'Cash',
-        splitCash: '', splitUpi: '', splitBank: '', billDiscount: 0,
+        splitCash: '', splitUpi: '', splitBank: '',
+        billDiscount: 0, billDiscountPct: 0,
+        freightCharge: 0, otherCharges: 0, otherChargesLabel: 'Other Charges',
+        roundOff: 0, cashTendered: '', notes: '',
         date: todayISO(0), search: '', subTab: 'pos'
       };
+      let salesHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentMode: 'ALL' };
+      let purchaseHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentStatus: 'ALL' };
       let pmSearch = '';
       let oqState = { tab: 'quote', partyName: '', partyPhone: '', partyAddress: '', date: todayISO(0), notes: '', items: [] };
       let retState = { tab: 'sales_ret', billSearch: '', selectedBillId: '', billItems: [] };
@@ -1665,7 +1670,10 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
       let purchaseForm = {
         editingId: null,
         supplierName: '', supplierGstin: '', supplierAddress: '', billNo: '',
-        date: todayISO(0), taxType: 'INTRA', paymentStatus: 'Bank / UPI', roundOff: 0,
+        date: todayISO(0), taxType: 'INTRA', paymentStatus: 'Bank / UPI',
+        billDiscount: 0, billDiscountPct: 0,
+        freightCharge: 0, otherCharges: 0, otherChargesLabel: 'Loading / Others',
+        roundOff: 0, vehicleNo: '',
         subTab: 'entry', scanStatus: '', scanNeedsReview: false, uploadedImagePreview: '', pasteText: ''
       };
 
@@ -1686,6 +1694,13 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
             date: purchaseForm.date || todayISO(0),
             taxType: purchaseForm.taxType || 'INTRA',
             paymentStatus: purchaseForm.paymentStatus || 'Bank / UPI',
+            billDiscount: Number(purchaseForm.billDiscount) || 0,
+            billDiscountPct: Number(purchaseForm.billDiscountPct) || 0,
+            freightCharge: Number(purchaseForm.freightCharge) || 0,
+            otherCharges: Number(purchaseForm.otherCharges) || 0,
+            otherChargesLabel: purchaseForm.otherChargesLabel || 'Loading / Others',
+            roundOff: Number(purchaseForm.roundOff) || 0,
+            vehicleNo: purchaseForm.vehicleNo || '',
             subTab: purchaseForm.subTab || 'entry',
             scanStatus: purchaseForm.scanStatus || '',
             pasteText: (purchaseForm.pasteText || '').slice(0, 20000)
@@ -7129,7 +7144,12 @@ STRICT RULES:
           return { ...item, mrp: resolvedMrp, hsn: resolvedHsn, ...calc };
         });
 
-        const netGrandTotal = Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0));
+        const salesBillDisc = Math.max(0, Number(posForm.billDiscount) || 0);
+        const salesFreight = Math.max(0, Number(posForm.freightCharge) || 0);
+        const salesOtherChg = Math.max(0, Number(posForm.otherCharges) || 0);
+        const salesRoundOff = Number(posForm.roundOff) || 0;
+        const preRoundSalesTotal = Math.max(0, grandTotal - salesBillDisc + salesFreight + salesOtherChg);
+        const netGrandTotal = Math.max(0, Number((preRoundSalesTotal + salesRoundOff).toFixed(2)));
 
         el.innerHTML = `
           <div class="space-y-4">
@@ -7357,9 +7377,9 @@ STRICT RULES:
                   </button>
                 </div>
 
-                <!-- Totals & Split Payment Footer -->
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-4 border-t border-slate-200 items-end">
-                  <div class="lg:col-span-7 space-y-2">
+                <!-- Totals, Charges & Cash Change Footer -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-4 border-t border-slate-200 items-start">
+                  <div class="lg:col-span-6 space-y-2.5">
                     ${posForm.paymentMode === 'Partial' ? `
                       <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 grid grid-cols-3 gap-2 text-xs">
                         <div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Cash Paid (₹)</label><input id="pos-split-cash" type="number" step="0.5" min="0" value="${escapeHtml(posForm.splitCash)}" placeholder="0" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold" /></div>
@@ -7367,13 +7387,39 @@ STRICT RULES:
                         <div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Bank/Card (₹)</label><input id="pos-split-bank" type="number" step="0.5" min="0" value="${escapeHtml(posForm.splitBank)}" placeholder="0" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold" /></div>
                         <div class="col-span-3 flex justify-between font-bold text-blue-800 pt-1">
                           <span>Balance Credit Due:</span>
-                          <span>${fmtINR(Math.max(0, netGrandTotal - (Number(posForm.splitCash) || 0) - (Number(posForm.splitUpi) || 0) - (Number(posForm.splitBank) || 0)))}</span>
+                          <span id="pos-split-balance">${fmtINR(Math.max(0, netGrandTotal - (Number(posForm.splitCash) || 0) - (Number(posForm.splitUpi) || 0) - (Number(posForm.splitBank) || 0)))}</span>
                         </div>
                       </div>
                     ` : ''}
+                    ${posForm.paymentMode === 'Cash' ? `
+                      <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2 text-xs">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-bold text-emerald-900">💵 Cash Tendered / Change Return</span>
+                          <div class="flex items-center gap-1">
+                            <button type="button" data-cash-quick="exact" class="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 font-bold text-[10px]">Exact</button>
+                            <button type="button" data-cash-quick="100" class="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 font-bold text-[10px]">+100</button>
+                            <button type="button" data-cash-quick="500" class="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 font-bold text-[10px]">+500</button>
+                          </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 items-center">
+                          <div>
+                            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Cash Received (₹)</label>
+                            <input id="pos-cash-tendered" type="number" step="1" min="0" value="${escapeHtml(posForm.cashTendered)}" placeholder="${netGrandTotal.toFixed(0)}" class="w-full px-2.5 py-1.5 border border-emerald-300 rounded-lg bg-white font-bold text-sm" />
+                          </div>
+                          <div class="p-2 rounded-lg bg-white border border-emerald-200 text-right">
+                            <div class="text-[10px] font-semibold text-slate-500">Change to Return</div>
+                            <div id="pos-change-return" class="text-sm font-extrabold ${(Number(posForm.cashTendered) || 0) >= netGrandTotal && Number(posForm.cashTendered) > 0 ? 'text-emerald-700' : 'text-slate-400'}">${Number(posForm.cashTendered) > 0 ? fmtINR(Math.max(0, (Number(posForm.cashTendered) || 0) - netGrandTotal)) : '₹0.00'}</div>
+                          </div>
+                        </div>
+                      </div>
+                    ` : ''}
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                      <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Bill Remarks / Delivery Note (Optional)</label>
+                      <input id="pos-notes" type="text" value="${escapeHtml(posForm.notes || '')}" placeholder="e.g., Home Delivery, Vehicle No, Special Instructions..." class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                    </div>
                   </div>
 
-                  <div class="lg:col-span-5 bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-1.5 text-xs">
+                  <div class="lg:col-span-6 bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-2 text-xs">
                     <div class="flex justify-between text-slate-600"><span>Taxable Amount</span><span class="font-semibold">${fmtINR(taxableTotal)}</span></div>
                     ${posForm.taxType === 'INTRA' ? `
                       <div class="flex justify-between text-slate-600"><span>CGST + SGST</span><span class="font-semibold">${fmtINR(cgstTotal)} + ${fmtINR(sgstTotal)}</span></div>
@@ -7408,13 +7454,47 @@ STRICT RULES:
                         </div>
                       `;
                     })()}
+                    <!-- Additional Discount (% and ₹ synced) -->
+                    <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                      <span class="text-slate-700 font-semibold">Additional Discount (−)</span>
+                      <div class="flex items-center gap-1.5">
+                        <div class="relative w-16">
+                          <input id="pos-bill-disc-pct" type="number" step="0.1" min="0" max="100" value="${Number(posForm.billDiscountPct || 0)}" placeholder="0" class="w-full pr-4 pl-1.5 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" title="Additional Discount %" />
+                          <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">%</span>
+                        </div>
+                        <div class="relative w-24">
+                          <span class="absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">₹</span>
+                          <input id="pos-bill-disc" type="number" step="0.5" min="0" value="${Number(posForm.billDiscount || 0)}" class="w-full pl-4 pr-1.5 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" title="Additional Discount Amount ₹" />
+                        </div>
+                      </div>
+                    </div>
+                    <!-- Freight / Loading / Delivery Charge -->
                     <div class="flex items-center justify-between gap-2">
-                      <span class="text-slate-600">Extra Bill Discount (₹)</span>
-                      <input id="pos-bill-disc" type="number" step="0.5" min="0" value="${posForm.billDiscount || 0}" class="w-24 px-2 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" />
+                      <span class="text-slate-700 font-semibold">Freight / Loading (+)</span>
+                      <div class="relative w-24">
+                        <span class="absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">₹</span>
+                        <input id="pos-freight-inp" type="number" step="0.5" min="0" value="${Number(posForm.freightCharge || 0)}" class="w-full pl-4 pr-1.5 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" />
+                      </div>
+                    </div>
+                    <!-- Other Charges (Editable Label + ₹) -->
+                    <div class="flex items-center justify-between gap-2">
+                      <input id="pos-other-label" type="text" value="${escapeHtml(posForm.otherChargesLabel || 'Other Charges')}" placeholder="Other Charges" class="w-36 px-2 py-1 border border-slate-200 rounded-lg bg-white text-slate-700 font-semibold text-xs" title="Rename Other Charges (e.g. Packing, Carry Bag, Coolie)" />
+                      <div class="relative w-24">
+                        <span class="absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">₹</span>
+                        <input id="pos-other-inp" type="number" step="0.5" min="0" value="${Number(posForm.otherCharges || 0)}" class="w-full pl-4 pr-1.5 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" />
+                      </div>
+                    </div>
+                    <!-- Round Off (± ₹) + Auto -->
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-slate-600">Round Off (± ₹)</span>
+                      <div class="flex items-center gap-1">
+                        <input id="pos-roundoff-inp" type="number" step="0.01" value="${Number(posForm.roundOff || 0)}" class="w-20 px-1.5 py-1 text-right border border-slate-300 rounded-lg bg-white font-semibold" />
+                        <button type="button" id="pos-roundoff-auto" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold" title="Auto round to nearest rupee">Auto</button>
+                      </div>
                     </div>
                     <div class="pt-2 border-t border-slate-200 flex justify-between items-center text-lg font-extrabold text-slate-900">
                       <span>Grand Total</span>
-                      <span class="text-emerald-700">${fmtINR(netGrandTotal)}</span>
+                      <span id="pos-grand-total-display" class="text-emerald-700">${fmtINR(netGrandTotal)}</span>
                     </div>
                   </div>
                 </div>
@@ -7433,10 +7513,81 @@ STRICT RULES:
                 </div>
               </div>
             ` : `
-              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="px-5 py-4 border-b border-slate-200 flex justify-between"><div class="text-sm font-bold">Saved Sales Invoices</div><button id="export-sales-csv" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Export / Save As</button></div>
-                ${biz.sales.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Invoice #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Mode</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Action</th></tr></thead><tbody class="divide-y divide-slate-100">${biz.sales.slice().reverse().map(s => `<tr><td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(s.invoiceNo)}</td><td class="px-4 py-3">${s.date}</td><td class="px-4 py-3">${escapeHtml(s.customerName)}</td><td class="px-4 py-3">${escapeHtml(s.paymentMode)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(s.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-view-invoice="${s.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-sale="${s.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-sale="${s.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">No sales bills recorded yet.</div>`}
-              </div>
+              ${(() => {
+                const sf = salesHistoryFilter;
+                const q = (sf.search || '').trim().toLowerCase();
+                const minA = sf.minAmt !== '' ? Number(sf.minAmt) : null;
+                const maxA = sf.maxAmt !== '' ? Number(sf.maxAmt) : null;
+                const filteredSales = biz.sales.slice().reverse().filter(s => {
+                  if (q && !(
+                    (s.customerName || '').toLowerCase().includes(q) ||
+                    (s.invoiceNo || '').toLowerCase().includes(q) ||
+                    (s.customerPhone || '').toLowerCase().includes(q) ||
+                    (s.customerGstin || '').toLowerCase().includes(q)
+                  )) return false;
+                  if (sf.fromDate && (s.date || '') < sf.fromDate) return false;
+                  if (sf.toDate && (s.date || '') > sf.toDate) return false;
+                  if (sf.paymentMode && sf.paymentMode !== 'ALL' && s.paymentMode !== sf.paymentMode) return false;
+                  const gt = Number(s.grandTotal) || 0;
+                  if (minA !== null && !isNaN(minA) && gt < minA) return false;
+                  if (maxA !== null && !isNaN(maxA) && gt > maxA) return false;
+                  return true;
+                });
+                const filtTotal = filteredSales.reduce((acc, s) => acc + (Number(s.grandTotal) || 0), 0);
+                const hasActiveFilter = !!(q || sf.fromDate || sf.toDate || sf.minAmt !== '' || sf.maxAmt !== '' || (sf.paymentMode && sf.paymentMode !== 'ALL'));
+                return `
+                  <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div class="text-sm font-bold text-slate-900">Saved Sales Invoices</div>
+                        <div class="text-xs text-slate-500">Showing <strong>${filteredSales.length}</strong> of ${biz.sales.length} bills · Filtered Total: <strong class="text-emerald-700">${fmtINR(filtTotal)}</strong></div>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        ${hasActiveFilter ? `<button type="button" id="sales-hist-reset" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">✕ Clear Filters</button>` : ''}
+                        <button id="export-sales-csv" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Export / Save As</button>
+                      </div>
+                    </div>
+                    <!-- Advanced Filter Bar -->
+                    <div class="p-3.5 bg-slate-50/80 border-b border-slate-200 space-y-2.5">
+                      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs">
+                        <div class="sm:col-span-2">
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Search Party / Invoice # / Phone</label>
+                          <input id="sh-search" type="text" value="${escapeHtml(sf.search)}" placeholder="Type customer name or invoice no..." class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                        </div>
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">From Date</label>
+                          <input id="sh-from-date" type="date" value="${escapeHtml(sf.fromDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                        </div>
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">To Date</label>
+                          <input id="sh-to-date" type="date" value="${escapeHtml(sf.toDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                        </div>
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Amount Range (₹)</label>
+                          <div class="flex items-center gap-1">
+                            <input id="sh-min-amt" type="number" min="0" value="${escapeHtml(sf.minAmt)}" placeholder="Min" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                            <input id="sh-max-amt" type="number" min="0" value="${escapeHtml(sf.maxAmt)}" placeholder="Max" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                          </div>
+                        </div>
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Payment Mode</label>
+                          <select id="sh-pay-mode" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold">
+                            ${['ALL', 'Cash', 'UPI', 'Bank / Card', 'Credit', 'Partial'].map(m => `<option value="${m}" ${sf.paymentMode === m ? 'selected' : ''}>${m === 'ALL' ? 'All Modes' : m}</option>`).join('')}
+                          </select>
+                        </div>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span class="text-slate-400 font-semibold">Quick Date:</span>
+                        <button type="button" data-sh-preset="today" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700">Today</button>
+                        <button type="button" data-sh-preset="7d" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700">Last 7 Days</button>
+                        <button type="button" data-sh-preset="month" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700">This Month</button>
+                        <button type="button" data-sh-preset="all" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700">All Dates</button>
+                      </div>
+                    </div>
+                    ${filteredSales.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Invoice #</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Mode</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Action</th></tr></thead><tbody class="divide-y divide-slate-100">${filteredSales.map(s => `<tr><td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(s.invoiceNo)}</td><td class="px-4 py-3 whitespace-nowrap">${s.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(s.customerName)}</div>${(s.freightCharge || s.otherCharges || s.billDiscount) ? `<div class="text-[10px] text-slate-400">${s.billDiscount ? `Disc -${fmtINR(s.billDiscount)} ` : ''}${s.freightCharge ? `Freight +${fmtINR(s.freightCharge)} ` : ''}${s.otherCharges ? `${escapeHtml(s.otherChargesLabel || 'Others')} +${fmtINR(s.otherCharges)}` : ''}</div>` : ''}</td><td class="px-4 py-3">${escapeHtml(s.paymentMode)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(s.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-view-invoice="${s.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-sale="${s.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-sale="${s.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">${biz.sales.length ? 'No sales bills match your current filters.' : 'No sales bills recorded yet.'}</div>`}
+                  </div>
+                `;
+              })()}
             `}
           </div>
         `;
@@ -7857,14 +8008,75 @@ STRICT RULES:
           document.getElementById('pos-tax-type').addEventListener('change', e => { posForm.taxType = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pos-tax-mode').addEventListener('change', e => { posForm.taxMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
           document.getElementById('pos-payment').addEventListener('change', e => { posForm.paymentMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
-          document.getElementById('pos-bill-disc').addEventListener('change', e => { posForm.billDiscount = Math.max(0, Number(e.target.value) || 0); renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
+          const updatePosLiveGrandTotal = () => {
+            const pre = Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0) + (Number(posForm.freightCharge) || 0) + (Number(posForm.otherCharges) || 0));
+            const net = Math.max(0, Number((pre + (Number(posForm.roundOff) || 0)).toFixed(2)));
+            const gtDisp = document.getElementById('pos-grand-total-display');
+            if (gtDisp) gtDisp.textContent = fmtINR(net);
+            const chgEl = document.getElementById('pos-change-return');
+            const tend = Number(posForm.cashTendered) || 0;
+            if (chgEl) {
+              chgEl.textContent = tend > 0 ? fmtINR(Math.max(0, tend - net)) : '₹0.00';
+              chgEl.className = 'text-sm font-extrabold ' + (tend >= net && tend > 0 ? 'text-emerald-700' : 'text-slate-400');
+            }
+            const splitBalEl = document.getElementById('pos-split-balance');
+            if (splitBalEl) splitBalEl.textContent = fmtINR(Math.max(0, net - (Number(posForm.splitCash) || 0) - (Number(posForm.splitUpi) || 0) - (Number(posForm.splitBank) || 0)));
+            return { pre, net };
+          };
+          const posDiscPctEl = document.getElementById('pos-bill-disc-pct');
+          const posDiscAmtEl = document.getElementById('pos-bill-disc');
+          if (posDiscPctEl) posDiscPctEl.addEventListener('input', e => {
+            const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+            posForm.billDiscountPct = pct;
+            posForm.billDiscount = Number(((grandTotal * pct) / 100).toFixed(2));
+            if (posDiscAmtEl) posDiscAmtEl.value = posForm.billDiscount;
+            updatePosLiveGrandTotal();
+          });
+          if (posDiscAmtEl) posDiscAmtEl.addEventListener('input', e => {
+            const amt = Math.max(0, Number(e.target.value) || 0);
+            posForm.billDiscount = amt;
+            posForm.billDiscountPct = grandTotal > 0 ? Number(((amt * 100) / grandTotal).toFixed(2)) : 0;
+            if (posDiscPctEl) posDiscPctEl.value = posForm.billDiscountPct;
+            updatePosLiveGrandTotal();
+          });
+          const posFreightEl = document.getElementById('pos-freight-inp');
+          if (posFreightEl) posFreightEl.addEventListener('input', e => { posForm.freightCharge = Math.max(0, Number(e.target.value) || 0); updatePosLiveGrandTotal(); });
+          const posOtherEl = document.getElementById('pos-other-inp');
+          if (posOtherEl) posOtherEl.addEventListener('input', e => { posForm.otherCharges = Math.max(0, Number(e.target.value) || 0); updatePosLiveGrandTotal(); });
+          const posOtherLblEl = document.getElementById('pos-other-label');
+          if (posOtherLblEl) posOtherLblEl.addEventListener('input', e => { posForm.otherChargesLabel = e.target.value; });
+          const posNotesEl = document.getElementById('pos-notes');
+          if (posNotesEl) posNotesEl.addEventListener('input', e => { posForm.notes = e.target.value; });
+          const posRoEl = document.getElementById('pos-roundoff-inp');
+          if (posRoEl) posRoEl.addEventListener('input', e => { posForm.roundOff = Number(e.target.value) || 0; updatePosLiveGrandTotal(); });
+          const posRoAuto = document.getElementById('pos-roundoff-auto');
+          if (posRoAuto) posRoAuto.addEventListener('click', () => {
+            const pre = Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0) + (Number(posForm.freightCharge) || 0) + (Number(posForm.otherCharges) || 0));
+            const diff = Number((Math.round(pre) - pre).toFixed(2));
+            posForm.roundOff = diff;
+            if (posRoEl) posRoEl.value = diff;
+            updatePosLiveGrandTotal();
+          });
+          const posCashTendEl = document.getElementById('pos-cash-tendered');
+          if (posCashTendEl) posCashTendEl.addEventListener('input', e => { posForm.cashTendered = e.target.value; updatePosLiveGrandTotal(); });
+          el.querySelectorAll('[data-cash-quick]').forEach(btn => btn.addEventListener('click', () => {
+            const { net } = updatePosLiveGrandTotal();
+            const qv = btn.dataset.cashQuick;
+            const cur = Number(posForm.cashTendered) || 0;
+            posForm.cashTendered = qv === 'exact' ? String(Math.ceil(net)) : String(cur + Number(qv));
+            if (posCashTendEl) posCashTendEl.value = posForm.cashTendered;
+            updatePosLiveGrandTotal();
+          }));
           ['cash', 'upi', 'bank'].forEach(k => {
             const inp = document.getElementById('pos-split-' + k);
-            if (inp) inp.addEventListener('input', e => { posForm['split' + k.charAt(0).toUpperCase() + k.slice(1)] = e.target.value; });
+            if (inp) inp.addEventListener('input', e => { posForm['split' + k.charAt(0).toUpperCase() + k.slice(1)] = e.target.value; updatePosLiveGrandTotal(); });
           });
 
           document.getElementById('pos-clear-btn').addEventListener('click', () => {
-            posCart = [createBlankPosRow()]; posForm.billDiscount = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
+            posCart = [createBlankPosRow()];
+            posForm.billDiscount = 0; posForm.billDiscountPct = 0; posForm.freightCharge = 0; posForm.otherCharges = 0;
+            posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.notes = '';
+            posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
             renderSales(el, biz, { type: 'search', idx: 0 }); if (window.lucide) lucide.createIcons();
           });
 
@@ -8094,18 +8306,27 @@ STRICT RULES:
             }
 
             const isGstin = /^[0-9]{2}[A-Z0-9]{10,}$/i.test(posForm.customerPhone.trim());
+            const finalBillDisc = Math.max(0, Number(posForm.billDiscount) || 0);
+            const finalBillDiscPct = Math.max(0, Number(posForm.billDiscountPct) || 0);
+            const finalFreight = Math.max(0, Number(posForm.freightCharge) || 0);
+            const finalOtherChg = Math.max(0, Number(posForm.otherCharges) || 0);
+            const finalOtherLbl = (posForm.otherChargesLabel || 'Other Charges').trim() || 'Other Charges';
+            const finalRoundOff = Number(posForm.roundOff) || 0;
+            const finalGrandTotal = Math.max(0, Number((grandTotal - finalBillDisc + finalFreight + finalOtherChg + finalRoundOff).toFixed(2)));
             const saleRecord = {
               id: isEdit ? posForm.editingId : ('s_' + Date.now()), invoiceNo, date: posForm.date || todayISO(0), createdAtTime: nowTimeIST(), createdBy: getActiveUser().name, counterName: getCounterLabel(),
               customerName: posForm.customerName.trim() || 'Walk-in Customer',
               customerPhone: isGstin ? '' : posForm.customerPhone.trim(),
               customerGstin: isGstin ? posForm.customerPhone.trim().toUpperCase() : '',
               taxType: posForm.taxType, taxMode: posForm.taxMode, paymentMode: posForm.paymentMode,
-              createdBy: getActiveUser().name, items: validItems,
+              items: validItems,
               taxableTotal: Number(taxableTotal.toFixed(2)), cgstTotal: Number(cgstTotal.toFixed(2)),
               sgstTotal: Number(sgstTotal.toFixed(2)), igstTotal: Number(igstTotal.toFixed(2)),
-              billDiscount: Number(posForm.billDiscount) || 0,
+              billDiscount: finalBillDisc, billDiscountPct: finalBillDiscPct,
+              freightCharge: finalFreight, otherCharges: finalOtherChg, otherChargesLabel: finalOtherLbl,
+              roundOff: finalRoundOff, notes: (posForm.notes || '').trim(),
               splitCash: Number(posForm.splitCash) || 0, splitUpi: Number(posForm.splitUpi) || 0, splitBank: Number(posForm.splitBank) || 0,
-              grandTotal: Number(netGrandTotal.toFixed(2))
+              grandTotal: finalGrandTotal
             };
             validItems.forEach(item => {
               const prod = biz.products.find(p => p.id === item.productId);
@@ -8174,7 +8395,7 @@ STRICT RULES:
               }
             }
             savePlatform(biz.id);
-            posCart = [createBlankPosRow()]; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0; posForm.loyaltyRedeemPts = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
+            posCart = [createBlankPosRow()]; posForm.editingId = null; posForm.editingInvoiceNo = ''; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0; posForm.billDiscountPct = 0; posForm.freightCharge = 0; posForm.otherCharges = 0; posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.notes = ''; posForm.loyaltyRedeemPts = 0; posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
             showToast(isEdit ? `Bill ${invoiceNo} updated!` : `GST Bill ${invoiceNo} saved!`);
             const caPos = getComplianceAlerts(biz);
             const cashRecvdPos = saleRecord.paymentMode === 'Cash'
@@ -8241,13 +8462,49 @@ STRICT RULES:
           }
         } else {
           el.querySelectorAll('[data-view-invoice]').forEach(btn => btn.addEventListener('click', () => { const inv = biz.sales.find(s => s.id === btn.dataset.viewInvoice); if (inv) openInvoiceModal(inv, biz); }));
+          const bindSalesHistFilters = () => {
+            const sSearch = document.getElementById('sh-search');
+            const sFrom = document.getElementById('sh-from-date');
+            const sTo = document.getElementById('sh-to-date');
+            const sMin = document.getElementById('sh-min-amt');
+            const sMax = document.getElementById('sh-max-amt');
+            const sPay = document.getElementById('sh-pay-mode');
+            const sReset = document.getElementById('sales-hist-reset');
+            const rerenderSH = (focusId, selPos) => {
+              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+              if (focusId) {
+                const fEl = document.getElementById(focusId);
+                if (fEl) { fEl.focus(); if (typeof selPos === 'number' && fEl.setSelectionRange) { try { fEl.setSelectionRange(selPos, selPos); } catch (e) {} } }
+              }
+            };
+            if (sSearch) sSearch.addEventListener('input', e => { salesHistoryFilter.search = e.target.value; rerenderSH('sh-search', e.target.selectionStart); });
+            if (sFrom) sFrom.addEventListener('change', e => { salesHistoryFilter.fromDate = e.target.value; rerenderSH(); });
+            if (sTo) sTo.addEventListener('change', e => { salesHistoryFilter.toDate = e.target.value; rerenderSH(); });
+            if (sMin) sMin.addEventListener('change', e => { salesHistoryFilter.minAmt = e.target.value; rerenderSH(); });
+            if (sMax) sMax.addEventListener('change', e => { salesHistoryFilter.maxAmt = e.target.value; rerenderSH(); });
+            if (sPay) sPay.addEventListener('change', e => { salesHistoryFilter.paymentMode = e.target.value; rerenderSH(); });
+            if (sReset) sReset.addEventListener('click', () => {
+              salesHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentMode: 'ALL' };
+              rerenderSH();
+            });
+            el.querySelectorAll('[data-sh-preset]').forEach(btn => btn.addEventListener('click', () => {
+              const p = btn.dataset.shPreset;
+              const td = todayISO(0);
+              if (p === 'today') { salesHistoryFilter.fromDate = td; salesHistoryFilter.toDate = td; }
+              else if (p === '7d') { salesHistoryFilter.fromDate = todayISO(-6); salesHistoryFilter.toDate = td; }
+              else if (p === 'month') { salesHistoryFilter.fromDate = td.slice(0, 8) + '01'; salesHistoryFilter.toDate = td; }
+              else { salesHistoryFilter.fromDate = ''; salesHistoryFilter.toDate = ''; }
+              rerenderSH();
+            }));
+          };
+          bindSalesHistFilters();
           el.querySelectorAll('[data-edit-sale]').forEach(btn => btn.addEventListener('click', () => {
             if (!hasPerm('editBills')) return;
             const s = biz.sales.find(x => x.id === btn.dataset.editSale); if (!s) return;
             posForm.editingId = s.id; posForm.editingInvoiceNo = s.invoiceNo;
             posForm.customerName = s.customerName; posForm.customerPhone = s.customerGstin || s.customerPhone || '';
             posForm.date = s.date; posForm.taxType = s.taxType || 'INTRA'; posForm.taxMode = s.taxMode || 'INCLUSIVE'; posForm.paymentMode = s.paymentMode || 'Cash';
-            posForm.billDiscount = s.billDiscount || 0; posForm.splitCash = s.splitCash || ''; posForm.splitUpi = s.splitUpi || ''; posForm.splitBank = s.splitBank || '';
+            posForm.billDiscount = s.billDiscount || 0; posForm.billDiscountPct = s.billDiscountPct || 0; posForm.freightCharge = s.freightCharge || 0; posForm.otherCharges = s.otherCharges || 0; posForm.otherChargesLabel = s.otherChargesLabel || 'Other Charges'; posForm.roundOff = s.roundOff || 0; posForm.notes = s.notes || ''; posForm.cashTendered = ''; posForm.splitCash = s.splitCash || ''; posForm.splitUpi = s.splitUpi || ''; posForm.splitBank = s.splitBank || '';
             posCart = (s.items || []).map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn, mrp: it.mrp || 0, qty: it.qty, rate: it.rate, discountPct: it.discountPct || 0, gst: it.gst }));
             posForm.subTab = 'pos'; renderRoot();
           }));
@@ -8873,7 +9130,7 @@ STRICT RULES:
             </div>
             ${inv.irn ? `<div class="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[9px] font-mono break-all"><strong>IRN:</strong> ${escapeHtml(inv.irn)}${inv.ackNo ? ` · <strong>Ack:</strong> ${escapeHtml(inv.ackNo)} (${escapeHtml(inv.ackDate || '')})` : ''}</div>` : ''}
             <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item (HSN)</th><th class="inv-mrp-col py-1.5 px-1 text-right">MRP</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">${inv.items.map(it => { const mVal = resolveItemMrp(it); return `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)} <span class="text-slate-400">(${escapeHtml(it.hsn || '0000')})</span></td><td class="inv-mrp-col py-1.5 px-1 text-right text-slate-600">${mVal > 0 ? fmtINR(mVal) : '-'}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`; }).join('')}</tbody></table>
-            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable Value</span><span>${fmtINR(inv.taxableTotal)}</span></div>${inv.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(inv.cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(inv.sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(inv.igstTotal)}</span></div>`}${inv.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount</span><span>-${fmtINR(inv.billDiscount)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Grand Total</span><span>${fmtINR(inv.grandTotal)}</span></div></div>
+            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable Value</span><span>${fmtINR(inv.taxableTotal)}</span></div>${inv.taxType === 'INTRA' ? `<div class="flex justify-between"><span>CGST</span><span>${fmtINR(inv.cgstTotal)}</span></div><div class="flex justify-between"><span>SGST</span><span>${fmtINR(inv.sgstTotal)}</span></div>` : `<div class="flex justify-between"><span>IGST</span><span>${fmtINR(inv.igstTotal)}</span></div>`}${inv.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount${inv.billDiscountPct ? ` (${inv.billDiscountPct}%)` : ''}</span><span>-${fmtINR(inv.billDiscount)}</span></div>` : ''}${inv.freightCharge ? `<div class="flex justify-between text-slate-700"><span>Freight / Loading</span><span>+${fmtINR(inv.freightCharge)}</span></div>` : ''}${inv.otherCharges ? `<div class="flex justify-between text-slate-700"><span>${escapeHtml(inv.otherChargesLabel || 'Other Charges')}</span><span>+${fmtINR(inv.otherCharges)}</span></div>` : ''}${inv.roundOff ? `<div class="flex justify-between text-slate-500"><span>Round Off</span><span>${inv.roundOff > 0 ? '+' : ''}${fmtINR(inv.roundOff)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Grand Total</span><span>${fmtINR(inv.grandTotal)}</span></div></div>${inv.notes ? `<div class="text-[10px] text-slate-600 pt-1"><strong>Remarks:</strong> ${escapeHtml(inv.notes)}</div>` : ''}
             <div class="inv-a4-extra text-[10px] text-slate-700 border-t border-slate-200 pt-2">
               <div><strong>Amount in Words:</strong> ${escapeHtml(numberToIndianWords(inv.grandTotal))}</div>
               ${(() => {
@@ -9033,7 +9290,7 @@ STRICT RULES:
               <div class="text-right"><div><strong>Bill #:</strong> ${escapeHtml(pur.billNo)}</div><div>Date: ${pur.date}</div><div>${escapeHtml(pur.paymentStatus)}</div></div>
             </div>
             <table class="w-full text-left border-t border-b border-slate-200"><thead class="bg-slate-50 text-[11px] uppercase"><tr><th class="py-1.5 px-2">Item</th><th class="py-1.5 px-1 text-center">Qty</th><th class="py-1.5 px-1 text-right">Rate</th><th class="py-1.5 px-1 text-right">GST</th><th class="py-1.5 px-2 text-right">Total</th></tr></thead><tbody class="divide-y">${(pur.items || []).map(it => `<tr><td class="py-1.5 px-2">${escapeHtml(it.name)}${it.isRsp ? `<div class="text-[10px] text-purple-700 font-semibold">RSP on MRP ${fmtINR(it.mrp)} · Tax ${fmtINR((it.cgst||0)+(it.sgst||0)+(it.igst||0))}</div>` : ''}</td><td class="py-1.5 px-1 text-center">${it.qty}</td><td class="py-1.5 px-1 text-right">${fmtINR(it.rate)}</td><td class="py-1.5 px-1 text-right">${it.gst || 0}%${it.isRsp ? ' (RSP)' : ''}</td><td class="py-1.5 px-2 text-right font-semibold">${fmtINR(it.total)}</td></tr>`).join('')}</tbody></table>
-            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable</span><span>${fmtINR(pur.taxableTotal)}</span></div><div class="flex justify-between"><span>Input GST (ITC)</span><span>${fmtINR(pur.cgstTotal + pur.sgstTotal + pur.igstTotal)}</span></div><div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Net Purchase Total</span><span>${fmtINR(pur.grandTotal)}</span></div></div>
+            <div class="space-y-1 max-w-xs ml-auto"><div class="flex justify-between"><span>Taxable</span><span>${fmtINR(pur.taxableTotal)}</span></div><div class="flex justify-between"><span>Input GST (ITC)</span><span>${fmtINR(pur.cgstTotal + pur.sgstTotal + pur.igstTotal)}</span></div>${pur.billDiscount ? `<div class="flex justify-between text-emerald-700"><span>Extra Discount${pur.billDiscountPct ? ` (${pur.billDiscountPct}%)` : ''}</span><span>-${fmtINR(pur.billDiscount)}</span></div>` : ''}${pur.freightCharge ? `<div class="flex justify-between text-slate-700"><span>Lorry / Vehicle Freight</span><span>+${fmtINR(pur.freightCharge)}</span></div>` : ''}${pur.otherCharges ? `<div class="flex justify-between text-slate-700"><span>${escapeHtml(pur.otherChargesLabel || 'Loading / Others')}</span><span>+${fmtINR(pur.otherCharges)}</span></div>` : ''}${pur.roundOff ? `<div class="flex justify-between text-slate-500"><span>Round Off</span><span>${pur.roundOff > 0 ? '+' : ''}${fmtINR(pur.roundOff)}</span></div>` : ''}<div class="flex justify-between text-sm font-extrabold border-t pt-1.5"><span>Net Purchase Total</span><span>${fmtINR(pur.grandTotal)}</span></div></div>${pur.vehicleNo ? `<div class="text-[10px] text-slate-600 pt-1"><strong>Vehicle / LR / Note:</strong> ${escapeHtml(pur.vehicleNo)}</div>` : ''}
           </div>
           ${DOC_EXPORT_BAR_HTML}
         `;
@@ -9284,30 +9541,150 @@ STRICT RULES:
                   </button>
                 </div>
 
-                <div class="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-slate-200">
-                  <div class="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5 text-xs space-y-1 min-w-[240px]">
-                    <div class="flex justify-between"><span>Taxable Value</span><span id="pur-taxable-total">${fmtINR(taxableTotal)}</span></div>
-                    <div class="flex justify-between"><span>Input GST (ITC)</span><span id="pur-gst-total">${fmtINR(cgstTotal + sgstTotal + igstTotal)}</span></div>
-                    <div class="flex items-center justify-between gap-2">
-                      <span>Round Off (± ₹)</span>
-                      <div class="flex items-center gap-1">
-                        <input id="pur-roundoff-inp" type="number" step="0.01" value="${Number(purchaseForm.roundOff || 0)}" class="w-20 px-1.5 py-0.5 text-right font-bold border border-blue-200 rounded bg-white text-xs" />
-                        <button type="button" id="pur-roundoff-auto" class="px-1.5 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold" title="Auto round to nearest rupee">Auto</button>
+                ${(() => {
+                  const purNetPreview = Math.max(0, Number((grandTotal - (Number(purchaseForm.billDiscount) || 0) + (Number(purchaseForm.freightCharge) || 0) + (Number(purchaseForm.otherCharges) || 0) + (Number(purchaseForm.roundOff) || 0)).toFixed(2)));
+                  return `
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-slate-200 items-start">
+                  <div class="lg:col-span-5 space-y-2.5 text-xs">
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">🚚 Lorry / Vehicle No · LR No · Remarks (Optional)</label>
+                      <input id="pur-vehicle-no" type="text" value="${escapeHtml(purchaseForm.vehicleNo || '')}" placeholder="e.g., KL-07-AB-1234 / Transport Name / Notes" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                    </div>
+                    <div class="flex flex-wrap gap-2 pt-1">
+                      <button id="pur-clear-btn" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50">Clear</button>
+                      <button id="pur-save-btn" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm"><i data-lucide="check-circle-2" class="w-4 h-4"></i> ${purchaseForm.editingId ? 'Confirm &amp; Update Purchase' : 'Confirm &amp; Final Save'}</button>
+                    </div>
+                  </div>
+
+                  <div class="lg:col-span-7 bg-blue-50/70 border border-blue-200 rounded-2xl p-4 text-xs space-y-2">
+                    <div class="flex justify-between text-slate-700"><span>Taxable Value</span><span id="pur-taxable-total" class="font-semibold">${fmtINR(taxableTotal)}</span></div>
+                    <div class="flex justify-between text-slate-700"><span>Input GST (ITC)</span><span id="pur-gst-total" class="font-semibold">${fmtINR(cgstTotal + sgstTotal + igstTotal)}</span></div>
+                    <!-- Additional / Cash Discount (% & ₹ synced) -->
+                    <div class="flex items-center justify-between gap-2 pt-1 border-t border-blue-200/70">
+                      <span class="font-semibold text-slate-800">Additional Discount (−)</span>
+                      <div class="flex items-center gap-1.5">
+                        <div class="relative w-16">
+                          <input id="pur-bill-disc-pct" type="number" step="0.1" min="0" max="100" value="${Number(purchaseForm.billDiscountPct || 0)}" placeholder="0" class="w-full pr-4 pl-1.5 py-1 text-right font-bold border border-blue-200 rounded-lg bg-white text-xs" title="Discount %" />
+                          <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">%</span>
+                        </div>
+                        <div class="relative w-24">
+                          <span class="absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">₹</span>
+                          <input id="pur-bill-disc" type="number" step="0.5" min="0" value="${Number(purchaseForm.billDiscount || 0)}" class="w-full pl-4 pr-1.5 py-1 text-right font-bold border border-blue-200 rounded-lg bg-white text-xs" title="Discount Amount ₹" />
+                        </div>
                       </div>
                     </div>
-                    <div class="flex justify-between text-sm font-bold border-t border-blue-200 pt-1"><span>Net Purchase Bill</span><span id="pur-grand-total" class="text-blue-700">${fmtINR(grandTotal + (Number(purchaseForm.roundOff) || 0))}</span></div>
-                  </div>
-                  <div class="flex gap-2">
-                    <button id="pur-clear-btn" class="px-4 py-2.5 rounded-xl border text-xs font-semibold">Clear</button>
-                    <button id="pur-save-btn" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm"><i data-lucide="check-circle-2" class="w-4 h-4"></i> ${purchaseForm.editingId ? 'Confirm &amp; Update Purchase' : 'Confirm &amp; Final Save'}</button>
+                    <!-- Lorry / Vehicle Freight -->
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-semibold text-slate-800">Lorry / Vehicle Freight (+)</span>
+                      <div class="relative w-24">
+                        <span class="absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">₹</span>
+                        <input id="pur-freight-inp" type="number" step="0.5" min="0" value="${Number(purchaseForm.freightCharge || 0)}" class="w-full pl-4 pr-1.5 py-1 text-right font-bold border border-blue-200 rounded-lg bg-white text-xs" />
+                      </div>
+                    </div>
+                    <!-- Loading / Coolie / Other Charges -->
+                    <div class="flex items-center justify-between gap-2">
+                      <input id="pur-other-label" type="text" value="${escapeHtml(purchaseForm.otherChargesLabel || 'Loading / Others')}" placeholder="Loading / Others" class="w-36 px-2 py-1 border border-blue-200 rounded-lg bg-white text-slate-800 font-semibold text-xs" title="Rename Other Charges (e.g. Coolie, Hamali, Packing)" />
+                      <div class="relative w-24">
+                        <span class="absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">₹</span>
+                        <input id="pur-other-inp" type="number" step="0.5" min="0" value="${Number(purchaseForm.otherCharges || 0)}" class="w-full pl-4 pr-1.5 py-1 text-right font-bold border border-blue-200 rounded-lg bg-white text-xs" />
+                      </div>
+                    </div>
+                    <!-- Round Off -->
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-slate-700">Round Off (± ₹)</span>
+                      <div class="flex items-center gap-1">
+                        <input id="pur-roundoff-inp" type="number" step="0.01" value="${Number(purchaseForm.roundOff || 0)}" class="w-20 px-1.5 py-1 text-right font-bold border border-blue-200 rounded-lg bg-white text-xs" />
+                        <button type="button" id="pur-roundoff-auto" class="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold" title="Auto round to nearest rupee">Auto</button>
+                      </div>
+                    </div>
+                    <div class="flex justify-between text-base font-extrabold border-t border-blue-200 pt-2"><span>Net Purchase Bill</span><span id="pur-grand-total" class="text-blue-700">${fmtINR(purNetPreview)}</span></div>
                   </div>
                 </div>
+                  `;
+                })()}
               </div>
             ` : `
-              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="px-5 py-4 border-b border-slate-200 flex justify-between"><div class="text-sm font-bold">Saved Purchases</div><button id="export-pur-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export / Save As</button></div>
-                ${biz.purchases.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Bill No</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Supplier</th><th class="px-4 py-3 text-right">ITC</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-slate-100">${biz.purchases.slice().reverse().map(p => `<tr><td class="px-4 py-3 font-semibold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-4 py-3">${p.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(p.supplierName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(p.supplierGstin || '')}</div></td><td class="px-4 py-3 text-right text-blue-700">${fmtINR(p.cgstTotal + p.sgstTotal + p.igstTotal)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(p.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-print-pur="${p.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-pur="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-pur="${p.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : `<span class="text-[11px] text-slate-400">Locked</span>`}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">No purchases recorded yet.</div>`}
-              </div>
+              ${(() => {
+                const pf = purchaseHistoryFilter;
+                const q = (pf.search || '').trim().toLowerCase();
+                const minA = pf.minAmt !== '' ? Number(pf.minAmt) : null;
+                const maxA = pf.maxAmt !== '' ? Number(pf.maxAmt) : null;
+                const filteredPur = biz.purchases.slice().reverse().filter(p => {
+                  if (q && !(
+                    (p.supplierName || '').toLowerCase().includes(q) ||
+                    (p.billNo || '').toLowerCase().includes(q) ||
+                    (p.supplierGstin || '').toLowerCase().includes(q) ||
+                    (p.vehicleNo || '').toLowerCase().includes(q)
+                  )) return false;
+                  if (pf.fromDate && (p.date || '') < pf.fromDate) return false;
+                  if (pf.toDate && (p.date || '') > pf.toDate) return false;
+                  if (pf.paymentStatus && pf.paymentStatus !== 'ALL') {
+                    const ps = (p.paymentStatus || '').toLowerCase();
+                    if (pf.paymentStatus === 'Credit' && !ps.includes('credit')) return false;
+                    if (pf.paymentStatus === 'Cash' && !ps.includes('cash')) return false;
+                    if (pf.paymentStatus === 'Bank / UPI' && !(ps.includes('bank') || ps.includes('upi'))) return false;
+                  }
+                  const gt = Number(p.grandTotal) || 0;
+                  if (minA !== null && !isNaN(minA) && gt < minA) return false;
+                  if (maxA !== null && !isNaN(maxA) && gt > maxA) return false;
+                  return true;
+                });
+                const filtPurTotal = filteredPur.reduce((acc, p) => acc + (Number(p.grandTotal) || 0), 0);
+                const filtPurItc = filteredPur.reduce((acc, p) => acc + (Number(p.cgstTotal) || 0) + (Number(p.sgstTotal) || 0) + (Number(p.igstTotal) || 0), 0);
+                const hasActivePurFilter = !!(q || pf.fromDate || pf.toDate || pf.minAmt !== '' || pf.maxAmt !== '' || (pf.paymentStatus && pf.paymentStatus !== 'ALL'));
+                return `
+                  <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div class="text-sm font-bold text-slate-900">Saved Purchases</div>
+                        <div class="text-xs text-slate-500">Showing <strong>${filteredPur.length}</strong> of ${biz.purchases.length} bills · ITC: <strong class="text-blue-700">${fmtINR(filtPurItc)}</strong> · Filtered Total: <strong class="text-slate-900">${fmtINR(filtPurTotal)}</strong></div>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        ${hasActivePurFilter ? `<button type="button" id="pur-hist-reset" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">✕ Clear Filters</button>` : ''}
+                        <button id="export-pur-csv" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Export / Save As</button>
+                      </div>
+                    </div>
+                    <!-- Advanced Filter Bar -->
+                    <div class="p-3.5 bg-slate-50/80 border-b border-slate-200 space-y-2.5">
+                      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs">
+                        <div class="sm:col-span-2">
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Search Supplier / Bill # / GSTIN</label>
+                          <input id="ph-search" type="text" value="${escapeHtml(pf.search)}" placeholder="Type supplier name, bill no or GSTIN..." class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                        </div>
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">From Date</label>
+                          <input id="ph-from-date" type="date" value="${escapeHtml(pf.fromDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                        </div>
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">To Date</label>
+                          <input id="ph-to-date" type="date" value="${escapeHtml(pf.toDate)}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                        </div>
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Amount Range (₹)</label>
+                          <div class="flex items-center gap-1">
+                            <input id="ph-min-amt" type="number" min="0" value="${escapeHtml(pf.minAmt)}" placeholder="Min" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                            <input id="ph-max-amt" type="number" min="0" value="${escapeHtml(pf.maxAmt)}" placeholder="Max" class="w-1/2 px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs" />
+                          </div>
+                        </div>
+                        <div>
+                          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Payment Status</label>
+                          <select id="ph-pay-status" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold">
+                            ${['ALL', 'Bank / UPI', 'Cash', 'Credit'].map(m => `<option value="${m}" ${pf.paymentStatus === m ? 'selected' : ''}>${m === 'ALL' ? 'All Modes' : m}</option>`).join('')}
+                          </select>
+                        </div>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span class="text-slate-400 font-semibold">Quick Date:</span>
+                        <button type="button" data-ph-preset="today" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-blue-400 font-semibold text-slate-700">Today</button>
+                        <button type="button" data-ph-preset="7d" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-blue-400 font-semibold text-slate-700">Last 7 Days</button>
+                        <button type="button" data-ph-preset="month" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-blue-400 font-semibold text-slate-700">This Month</button>
+                        <button type="button" data-ph-preset="all" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-blue-400 font-semibold text-slate-700">All Dates</button>
+                      </div>
+                    </div>
+                    ${filteredPur.length ? `<div class="overflow-x-auto"><table class="w-full text-left text-xs sm:text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th class="px-4 py-3">Bill No</th><th class="px-4 py-3">Date</th><th class="px-4 py-3">Supplier</th><th class="px-4 py-3 text-right">ITC</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-slate-100">${filteredPur.map(p => `<tr><td class="px-4 py-3 font-semibold text-blue-700">${escapeHtml(p.billNo)}</td><td class="px-4 py-3 whitespace-nowrap">${p.date}</td><td class="px-4 py-3"><div class="font-medium">${escapeHtml(p.supplierName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(p.supplierGstin || '')}${(p.freightCharge || p.otherCharges || p.billDiscount) ? ` · ${p.billDiscount ? `Disc -${fmtINR(p.billDiscount)} ` : ''}${p.freightCharge ? `Freight +${fmtINR(p.freightCharge)} ` : ''}${p.otherCharges ? `${escapeHtml(p.otherChargesLabel || 'Others')} +${fmtINR(p.otherCharges)}` : ''}` : ''}</div></td><td class="px-4 py-3 text-right text-blue-700">${fmtINR(p.cgstTotal + p.sgstTotal + p.igstTotal)}</td><td class="px-4 py-3 text-right font-bold">${fmtINR(p.grandTotal)}</td><td class="px-4 py-3 text-right whitespace-nowrap space-x-2"><button data-print-pur="${p.id}" class="text-xs font-semibold text-emerald-600 hover:underline">Print / Save</button>${hasPerm('editBills') ? `<button data-edit-pur="${p.id}" class="text-xs font-semibold text-blue-600 hover:underline">Edit</button><button data-del-pur="${p.id}" class="text-xs font-semibold text-rose-600 hover:underline">Cancel / Del</button>` : `<span class="text-[11px] text-slate-400">Locked</span>`}</td></tr>`).join('')}</tbody></table></div>` : `<div class="p-10 text-center text-sm text-slate-500">${biz.purchases.length ? 'No purchase bills match your current filters.' : 'No purchases recorded yet.'}</div>`}
+                  </div>
+                `;
+              })()}
             `}
           </div>
         `;
@@ -9502,7 +9879,13 @@ STRICT RULES:
             const grEl = document.getElementById('pur-grand-total');
             if (tEl) tEl.textContent = fmtINR(taxSum);
             if (gEl) gEl.textContent = fmtINR(gstSum);
-            if (grEl) grEl.textContent = fmtINR(grandSum);
+            if ((Number(purchaseForm.billDiscountPct) || 0) > 0) {
+              purchaseForm.billDiscount = Number(((grandSum * Number(purchaseForm.billDiscountPct)) / 100).toFixed(2));
+              const dInp = document.getElementById('pur-bill-disc');
+              if (dInp) dInp.value = purchaseForm.billDiscount;
+            }
+            const netLivePur = Math.max(0, Number((grandSum - (Number(purchaseForm.billDiscount) || 0) + (Number(purchaseForm.freightCharge) || 0) + (Number(purchaseForm.otherCharges) || 0) + (Number(purchaseForm.roundOff) || 0)).toFixed(2)));
+            if (grEl) grEl.textContent = fmtINR(netLivePur);
             savePurchaseDraft();
           };
 
@@ -9735,27 +10118,69 @@ STRICT RULES:
             purchaseForm.editingId = null; purchaseCart = []; purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = ''; purchaseForm.scanNeedsReview = false; purchaseForm.roundOff = 0;
             renderRoot();
           });
+          const getPurLiveBaseTotal = () => {
+            return purchaseCart.reduce((s, l) => {
+              const calc = computeLineGST(Number(l.qty) || 0, Number(l.rate) || 0, 0, Number(l.gst) || 0, 'EXCLUSIVE', purchaseForm.taxType, Number(l.mrp) || 0, l.hsn, !!l.taxOnMrp);
+              return s + calc.total;
+            }, 0);
+          };
+          const updatePurLiveGrandTotal = () => {
+            const base = getPurLiveBaseTotal();
+            const pre = Math.max(0, base - (Number(purchaseForm.billDiscount) || 0) + (Number(purchaseForm.freightCharge) || 0) + (Number(purchaseForm.otherCharges) || 0));
+            const net = Math.max(0, Number((pre + (Number(purchaseForm.roundOff) || 0)).toFixed(2)));
+            const gtEl = document.getElementById('pur-grand-total');
+            if (gtEl) gtEl.textContent = fmtINR(net);
+            return { base, pre, net };
+          };
           document.getElementById('pur-clear-btn').addEventListener('click', () => {
             clearPurchaseDraft();
             purchaseCart = []; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
             purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
+            purchaseForm.billDiscount = 0; purchaseForm.billDiscountPct = 0; purchaseForm.freightCharge = 0;
+            purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = '';
             renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
           });
+
+          const purDiscPctEl = document.getElementById('pur-bill-disc-pct');
+          const purDiscAmtEl = document.getElementById('pur-bill-disc');
+          if (purDiscPctEl) purDiscPctEl.addEventListener('input', e => {
+            const base = getPurLiveBaseTotal();
+            const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+            purchaseForm.billDiscountPct = pct;
+            purchaseForm.billDiscount = Number(((base * pct) / 100).toFixed(2));
+            if (purDiscAmtEl) purDiscAmtEl.value = purchaseForm.billDiscount;
+            updatePurLiveGrandTotal();
+          });
+          if (purDiscAmtEl) purDiscAmtEl.addEventListener('input', e => {
+            const base = getPurLiveBaseTotal();
+            const amt = Math.max(0, Number(e.target.value) || 0);
+            purchaseForm.billDiscount = amt;
+            purchaseForm.billDiscountPct = base > 0 ? Number(((amt * 100) / base).toFixed(2)) : 0;
+            if (purDiscPctEl) purDiscPctEl.value = purchaseForm.billDiscountPct;
+            updatePurLiveGrandTotal();
+          });
+          const purFreightEl = document.getElementById('pur-freight-inp');
+          if (purFreightEl) purFreightEl.addEventListener('input', e => { purchaseForm.freightCharge = Math.max(0, Number(e.target.value) || 0); updatePurLiveGrandTotal(); });
+          const purOtherEl = document.getElementById('pur-other-inp');
+          if (purOtherEl) purOtherEl.addEventListener('input', e => { purchaseForm.otherCharges = Math.max(0, Number(e.target.value) || 0); updatePurLiveGrandTotal(); });
+          const purOtherLblEl = document.getElementById('pur-other-label');
+          if (purOtherLblEl) purOtherLblEl.addEventListener('input', e => { purchaseForm.otherChargesLabel = e.target.value; });
+          const purVehEl = document.getElementById('pur-vehicle-no');
+          if (purVehEl) purVehEl.addEventListener('input', e => { purchaseForm.vehicleNo = e.target.value; });
 
           // CONFIRMATION MODAL BEFORE FINAL SAVE TO STOCK!
           const roInp = document.getElementById('pur-roundoff-inp');
           if (roInp) roInp.addEventListener('input', e => {
             purchaseForm.roundOff = Number(e.target.value) || 0;
-            const gtEl = document.getElementById('pur-grand-total');
-            if (gtEl) gtEl.textContent = fmtINR(grandTotal + purchaseForm.roundOff);
+            updatePurLiveGrandTotal();
           });
           const roAuto = document.getElementById('pur-roundoff-auto');
           if (roAuto) roAuto.addEventListener('click', () => {
-            const diff = Number((Math.round(grandTotal) - grandTotal).toFixed(2));
+            const { pre } = updatePurLiveGrandTotal();
+            const diff = Number((Math.round(pre) - pre).toFixed(2));
             purchaseForm.roundOff = diff;
             if (roInp) roInp.value = diff;
-            const gtEl = document.getElementById('pur-grand-total');
-            if (gtEl) gtEl.textContent = fmtINR(grandTotal + diff);
+            updatePurLiveGrandTotal();
           });
           document.getElementById('pur-save-btn').addEventListener('click', () => {
             const purDt = purchaseForm.date || todayISO(0);
@@ -9775,8 +10200,14 @@ STRICT RULES:
             cgstTotal = liveLines.reduce((s, l) => s + l.cgst, 0);
             sgstTotal = liveLines.reduce((s, l) => s + l.sgst, 0);
             igstTotal = liveLines.reduce((s, l) => s + l.igst, 0);
+            const purBillDisc = Math.max(0, Number(purchaseForm.billDiscount) || 0);
+            const purBillDiscPct = Math.max(0, Number(purchaseForm.billDiscountPct) || 0);
+            const purFreight = Math.max(0, Number(purchaseForm.freightCharge) || 0);
+            const purOtherChg = Math.max(0, Number(purchaseForm.otherCharges) || 0);
+            const purOtherLbl = (purchaseForm.otherChargesLabel || 'Loading / Others').trim() || 'Loading / Others';
             const purRoundOff = Number(purchaseForm.roundOff) || 0;
-            grandTotal = Number((liveLines.reduce((s, l) => s + l.total, 0) + purRoundOff).toFixed(2));
+            const purItemsTotal = liveLines.reduce((s, l) => s + l.total, 0);
+            grandTotal = Math.max(0, Number((purItemsTotal - purBillDisc + purFreight + purOtherChg + purRoundOff).toFixed(2)));
             const validLines = liveLines.filter(l => l.name.trim() && l.qty > 0);
             if (!validLines.length) { showToast('Add at least one valid item', 'error'); return; }
 
@@ -9824,8 +10255,16 @@ STRICT RULES:
                     </tbody>
                   </table>
                 </div>
+                ${(purBillDisc || purFreight || purOtherChg || purRoundOff) ? `
+                  <div class="p-3 rounded-xl bg-blue-50/60 border border-blue-100 text-xs space-y-1">
+                    ${purBillDisc ? `<div class="flex justify-between text-emerald-700 font-semibold"><span>Additional Discount${purBillDiscPct ? ` (${purBillDiscPct}%)` : ''}</span><span>-${fmtINR(purBillDisc)}</span></div>` : ''}
+                    ${purFreight ? `<div class="flex justify-between text-slate-700 font-semibold"><span>Lorry / Vehicle Freight</span><span>+${fmtINR(purFreight)}</span></div>` : ''}
+                    ${purOtherChg ? `<div class="flex justify-between text-slate-700 font-semibold"><span>${escapeHtml(purOtherLbl)}</span><span>+${fmtINR(purOtherChg)}</span></div>` : ''}
+                    ${purRoundOff ? `<div class="flex justify-between text-slate-500"><span>Round Off</span><span>${purRoundOff > 0 ? '+' : ''}${fmtINR(purRoundOff)}</span></div>` : ''}
+                  </div>
+                ` : ''}
                 <div class="flex justify-between items-center font-bold text-base px-1">
-                  <span>Final Bill Amount (incl. GST)</span>
+                  <span>Final Bill Amount (incl. GST &amp; Charges)</span>
                   <span class="text-blue-700">${fmtINR(grandTotal)}</span>
                 </div>
                 <div class="flex justify-end gap-2 pt-3 border-t">
@@ -9854,7 +10293,11 @@ STRICT RULES:
                 supplierAddress: purchaseForm.supplierAddress.trim(), taxType: purchaseForm.taxType,
                 paymentStatus: purchaseForm.paymentStatus, createdBy: getActiveUser().name, createdAtTime: nowTimeIST(), counterName: getCounterLabel(), items: validLines,
                 taxableTotal: Number(taxableTotal.toFixed(2)), cgstTotal: Number(cgstTotal.toFixed(2)),
-                sgstTotal: Number(sgstTotal.toFixed(2)), igstTotal: Number(igstTotal.toFixed(2)), roundOff: purRoundOff, grandTotal: Number(grandTotal.toFixed(2))
+                sgstTotal: Number(sgstTotal.toFixed(2)), igstTotal: Number(igstTotal.toFixed(2)),
+                billDiscount: purBillDisc, billDiscountPct: purBillDiscPct,
+                freightCharge: purFreight, otherCharges: purOtherChg, otherChargesLabel: purOtherLbl,
+                vehicleNo: (purchaseForm.vehicleNo || '').trim(),
+                roundOff: purRoundOff, grandTotal: Number(grandTotal.toFixed(2))
               };
               validLines.forEach(line => {
                 const landingCost = line.qty > 0 ? Number((line.total / line.qty).toFixed(2)) : Number((line.rate * (1 + (line.gst || 0) / 100)).toFixed(2));
@@ -9935,7 +10378,7 @@ STRICT RULES:
               savePlatform(biz.id);
               closeModal();
               clearPurchaseDraft();
-              purchaseCart = []; purchaseForm.editingId = null; purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = ''; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
+              purchaseCart = []; purchaseForm.editingId = null; purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = ''; purchaseForm.billDiscount = 0; purchaseForm.billDiscountPct = 0; purchaseForm.freightCharge = 0; purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = ''; purchaseForm.scanStatus = ''; purchaseForm.scanNeedsReview = false;
               showToast(isEdit ? `Purchase ${record.billNo} updated!` : `Purchase ${record.billNo} confirmed & stock updated with ESP!`);
               if (getComplianceAlerts(biz).purCash10k && (record.paymentStatus || '').toLowerCase().includes('cash') && (Number(record.grandTotal) || 0) > 10000) {
                 setTimeout(() => showToast('⚠️ IT Act Sec 40A(3): Cash purchase exceeds ₹10,000! Cash payments above ₹10,000/day may be disallowed under Income Tax.', 'error'), 900);
@@ -9944,6 +10387,42 @@ STRICT RULES:
             });
           });
         } else {
+          const bindPurHistFilters = () => {
+            const pSearch = document.getElementById('ph-search');
+            const pFrom = document.getElementById('ph-from-date');
+            const pTo = document.getElementById('ph-to-date');
+            const pMin = document.getElementById('ph-min-amt');
+            const pMax = document.getElementById('ph-max-amt');
+            const pPay = document.getElementById('ph-pay-status');
+            const pReset = document.getElementById('pur-hist-reset');
+            const rerenderPH = (focusId, selPos) => {
+              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              if (focusId) {
+                const fEl = document.getElementById(focusId);
+                if (fEl) { fEl.focus(); if (typeof selPos === 'number' && fEl.setSelectionRange) { try { fEl.setSelectionRange(selPos, selPos); } catch (e) {} } }
+              }
+            };
+            if (pSearch) pSearch.addEventListener('input', e => { purchaseHistoryFilter.search = e.target.value; rerenderPH('ph-search', e.target.selectionStart); });
+            if (pFrom) pFrom.addEventListener('change', e => { purchaseHistoryFilter.fromDate = e.target.value; rerenderPH(); });
+            if (pTo) pTo.addEventListener('change', e => { purchaseHistoryFilter.toDate = e.target.value; rerenderPH(); });
+            if (pMin) pMin.addEventListener('change', e => { purchaseHistoryFilter.minAmt = e.target.value; rerenderPH(); });
+            if (pMax) pMax.addEventListener('change', e => { purchaseHistoryFilter.maxAmt = e.target.value; rerenderPH(); });
+            if (pPay) pPay.addEventListener('change', e => { purchaseHistoryFilter.paymentStatus = e.target.value; rerenderPH(); });
+            if (pReset) pReset.addEventListener('click', () => {
+              purchaseHistoryFilter = { search: '', fromDate: '', toDate: '', minAmt: '', maxAmt: '', paymentStatus: 'ALL' };
+              rerenderPH();
+            });
+            el.querySelectorAll('[data-ph-preset]').forEach(btn => btn.addEventListener('click', () => {
+              const p = btn.dataset.phPreset;
+              const td = todayISO(0);
+              if (p === 'today') { purchaseHistoryFilter.fromDate = td; purchaseHistoryFilter.toDate = td; }
+              else if (p === '7d') { purchaseHistoryFilter.fromDate = todayISO(-6); purchaseHistoryFilter.toDate = td; }
+              else if (p === 'month') { purchaseHistoryFilter.fromDate = td.slice(0, 8) + '01'; purchaseHistoryFilter.toDate = td; }
+              else { purchaseHistoryFilter.fromDate = ''; purchaseHistoryFilter.toDate = ''; }
+              rerenderPH();
+            }));
+          };
+          bindPurHistFilters();
           el.querySelectorAll('[data-print-pur]').forEach(btn => btn.addEventListener('click', () => {
             const p = biz.purchases.find(x => x.id === btn.dataset.printPur); if (p) openPurchaseBillModal(p, biz);
           }));
@@ -9952,7 +10431,7 @@ STRICT RULES:
             const p = biz.purchases.find(x => x.id === btn.dataset.editPur); if (!p) return;
             purchaseForm.editingId = p.id; purchaseForm.supplierName = p.supplierName; purchaseForm.supplierGstin = p.supplierGstin || '';
             purchaseForm.supplierAddress = p.supplierAddress || ''; purchaseForm.billNo = p.billNo; purchaseForm.date = p.date;
-            purchaseForm.taxType = p.taxType || 'INTRA'; purchaseForm.paymentStatus = p.paymentStatus || 'Bank / UPI';
+            purchaseForm.taxType = p.taxType || 'INTRA'; purchaseForm.paymentStatus = p.paymentStatus || 'Bank / UPI'; purchaseForm.billDiscount = p.billDiscount || 0; purchaseForm.billDiscountPct = p.billDiscountPct || 0; purchaseForm.freightCharge = p.freightCharge || 0; purchaseForm.otherCharges = p.otherCharges || 0; purchaseForm.otherChargesLabel = p.otherChargesLabel || 'Loading / Others'; purchaseForm.roundOff = p.roundOff || 0; purchaseForm.vehicleNo = p.vehicleNo || '';
             purchaseCart = (p.items || []).map(it => ({ productId: it.productId, isNewProduct: false, name: it.name, hsn: it.hsn, mrp: it.mrp || 0, qty: it.qty, rate: it.rate, gst: it.gst, esp: it.esp || Number((it.rate * (1 + (it.gst || 0) / 100) * 1.10).toFixed(2)) }));
             purchaseForm.subTab = 'entry'; renderRoot();
           }));
