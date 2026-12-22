@@ -1040,6 +1040,15 @@ create policy "Allow public access to erp_store"
             { key: 'activityLog', label: 'Daily Activity / Day Book (All Entries)' },
             { key: 'users', label: 'Staff Logins & Permissions' }
           ]
+        },
+        {
+          group: 'Staff Portal & Privacy Controls', color: 'teal', items: [
+            { key: 'myAttendance', label: 'My Attendance & Live Work Timer' },
+            { key: 'mySalary', label: 'View My Salary & Payslip' },
+            { key: 'myActivity', label: 'View My Own Activities' },
+            { key: 'viewDashboardKpis', label: 'View Store Sales / Cash / Bank Totals on Home' },
+            { key: 'switchFY', label: 'Switch Financial Year (FY Dropdown)' }
+          ]
         }
       ];
 
@@ -1047,6 +1056,7 @@ create policy "Allow public access to erp_store"
 
       const TENANT_NAV_ITEMS = [
         { id: 'dashboard', label: 'Home (Quick Entry)', icon: 'home', perm: 'dashboard', kbd: 'Alt+H', subtitle: 'Select an action below to start recording entries' },
+        { id: 'my_attendance', label: 'My Attendance & Timer', icon: 'clock', perm: 'myAttendance', staffOnly: true, subtitle: 'Punch In/Out, Live Working Timer, My Attendance, Salary & Activities' },
         { id: 'activity_log', label: 'Daily Activity / Day Book', icon: 'activity', perm: 'activityLog', kbd: 'Alt+Y', subtitle: 'All sales, purchases, payments, receipts & expenses in one live timeline' },
         { id: 'sales', label: 'Sales / New Bill', icon: 'receipt', perm: 'sales', kbd: 'F8', subtitle: 'Fast GST billing with automatic CGST/SGST & IGST' },
         { id: 'purchase', label: 'Purchase Entry', icon: 'truck', perm: 'purchase', kbd: 'F9', subtitle: 'Upload a purchase bill to auto-read items & GST, or enter manually' },
@@ -1943,6 +1953,7 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         if (perm === 'addParty') return !!(p.purchase || p.accounts);
         if (['enterPayment', 'enterReceipt', 'counterMgmt', 'partyDetails'].includes(perm)) return !!p.accounts;
         if (perm === 'gstReports') return !!p.reports;
+        if (perm === 'myAttendance') return typeof p.myAttendance === 'boolean' ? p.myAttendance : true;
         if (perm === 'staff_self') return true;
         return false;
       }
@@ -4926,6 +4937,11 @@ STRICT RULES:
         loginEl.classList.add('hidden'); loginEl.classList.remove('flex');
         shellEl.classList.remove('hidden'); shellEl.classList.add('flex');
 
+        if (window.__lastRenderedView && window.__lastRenderedView !== currentView) {
+          if (typeof posForm !== 'undefined') posForm._draftDismissed = false;
+          if (typeof purchaseForm !== 'undefined') purchaseForm._draftDismissed = false;
+        }
+        window.__lastRenderedView = currentView;
         if (typeof pushAppHistory === 'function') pushAppHistory(currentView);
         if (platform.session.type === 'superadmin' && !platform.session.impersonating) {
           renderSuperAdminShell();
@@ -5558,11 +5574,12 @@ STRICT RULES:
         if (platform.session.impersonating) { returnSaBtn.classList.remove('hidden'); returnSaBtn.classList.add('inline-flex'); }
         else { returnSaBtn.classList.add('hidden'); returnSaBtn.classList.remove('inline-flex'); }
 
-        const allowedNavs = TENANT_NAV_ITEMS.filter(n => hasPerm(n.perm));
+        const isOwnerUser = !!(user && (user.isOwner || user.isSuperAdmin || user.role === 'Business Owner'));
+        const allowedNavs = TENANT_NAV_ITEMS.filter(n => (!n.staffOnly || !isOwnerUser) && hasPerm(n.perm));
         if (!allowedNavs.some(n => n.id === currentView)) currentView = allowedNavs.length ? allowedNavs[0].id : 'denied';
 
         const navEl = document.getElementById('sidebar-nav');
-        navEl.innerHTML = TENANT_NAV_ITEMS.map(item => {
+        navEl.innerHTML = TENANT_NAV_ITEMS.filter(item => !item.staffOnly || !isOwnerUser).map(item => {
           const allowed = hasPerm(item.perm), isActive = currentView === item.id;
           if (!allowed) return `<div class="px-3 py-2 rounded-lg text-xs text-slate-400 flex items-center justify-between cursor-not-allowed select-none"><span class="flex items-center gap-2.5"><i data-lucide="${item.icon}" class="w-4 h-4 opacity-50"></i><span>${item.label}</span></span><i data-lucide="lock" class="w-3.5 h-3.5 opacity-60"></i></div>`;
           const divWrap = item.isDividerTop ? '<div class="my-2 border-t border-slate-200"></div>' : '';
@@ -5631,6 +5648,7 @@ STRICT RULES:
 
         try {
           if (currentView === 'dashboard') renderHomeActionHub(container, biz);
+          else if (currentView === 'my_attendance') renderMyAttendance(container, biz);
           else if (currentView === 'sales') renderSales(container, biz);
           else if (currentView === 'purchase') renderPurchase(container, biz);
           else if (currentView === 'inventory') renderInventory(container, biz);
@@ -6548,7 +6566,8 @@ STRICT RULES:
         ].filter(q => hasPerm(q.perm));
 
         const primaryIds = new Set(['dashboard', 'sales', 'purchase', 'accounts']);
-        const moreModules = TENANT_NAV_ITEMS.filter(item => !primaryIds.has(item.id) && item.id !== 'shortcuts_guide' && hasPerm(item.perm));
+        const isOwnM = !!(user && (user.isOwner || user.isSuperAdmin || user.role === 'Business Owner'));
+        const moreModules = TENANT_NAV_ITEMS.filter(item => (!item.staffOnly || !isOwnM) && !primaryIds.has(item.id) && item.id !== 'shortcuts_guide' && hasPerm(item.perm));
         const tilePalette = [
           'bg-emerald-100 text-emerald-700', 'bg-blue-100 text-blue-700', 'bg-amber-100 text-amber-700',
           'bg-violet-100 text-violet-700', 'bg-rose-100 text-rose-700', 'bg-cyan-100 text-cyan-700',
@@ -6931,6 +6950,46 @@ STRICT RULES:
       }
 
       function renderHomeActionHub(el, biz) {
+        const activeUser = getActiveUser();
+        const isRegularStaffHome = !!(activeUser && !activeUser.isOwner && !activeUser.isSuperAdmin && activeUser.role !== 'Business Owner');
+        const showStoreKpis = !isRegularStaffHome || hasPerm('viewDashboardKpis');
+        const staffTodayRec = isRegularStaffHome ? (biz.attendance || []).find(a => a.userId === activeUser.id && a.date === todayISO(0)) : null;
+        const staffIsWorking = !!(staffTodayRec && !staffTodayRec.outTime && !staffTodayRec.isPaused);
+        const staffIsPaused = !!(staffTodayRec && !staffTodayRec.outTime && staffTodayRec.isPaused);
+        const staffIsDone = !!(staffTodayRec && staffTodayRec.outTime);
+
+        const staffPunchCardHtml = (isRegularStaffHome && hasPerm('myAttendance')) ? `
+          <div class="bg-white rounded-2xl border border-emerald-200 p-3.5 sm:p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                ${activeUser.photo
+                  ? `<img src="${activeUser.photo}" class="w-11 h-11 rounded-xl object-cover border border-emerald-200 shrink-0" />`
+                  : `<div class="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-800 font-extrabold text-sm flex items-center justify-center shrink-0">${escapeHtml((activeUser.name || 'S').slice(0,2).toUpperCase())}</div>`}
+                <div class="min-w-0">
+                  <div class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(activeUser.name)}</div>
+                  <div class="text-[11px] font-semibold ${staffIsWorking ? 'text-emerald-700' : staffIsPaused ? 'text-amber-600' : 'text-slate-500'}">${staffIsWorking ? '● Working Live' : staffIsPaused ? '⏸ On Break' : staffIsDone ? '✓ Shift Done' : '○ Not Punched In'}</div>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-[10px] font-bold uppercase text-slate-400">Work Time</div>
+                <div data-home-staff-clock="1" class="text-base sm:text-lg font-extrabold font-mono ${staffIsWorking ? 'text-emerald-700' : staffIsPaused ? 'text-amber-600' : 'text-slate-800'}">${formatWorkDuration(getLiveWorkedMs(staffTodayRec))}</div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${!staffTodayRec || staffIsDone ? `
+                <button type="button" data-home-staff-act="start" class="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">▶ Punch In</button>
+              ` : staffIsPaused ? `
+                <button type="button" data-home-staff-act="resume" class="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">▶ Resume</button>
+                <button type="button" data-home-staff-act="out" class="flex-1 py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm">■ Punch Out</button>
+              ` : `
+                <button type="button" data-home-staff-act="pause" class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold shadow-sm">⏸ Pause</button>
+                <button type="button" data-home-staff-act="out" class="flex-1 py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm">■ Punch Out</button>
+              `}
+              <button type="button" data-mtile-view="my_attendance" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold shrink-0">My Attendance →</button>
+            </div>
+          </div>
+        ` : '';
+
         const boxes = [
           { id: 'sales', perm: 'sales', title: 'Sales / New Bill Entry', subtitle: 'Create customer GST bills (CGST/SGST or IGST) & print receipts', cta: 'Open Sales Billing', icon: 'receipt', bg: 'bg-emerald-50', iconBg: 'bg-emerald-600 text-white', border: 'border-emerald-200 hover:border-emerald-400', badgeText: biz.sales.length ? `${biz.sales.length} bills recorded` : 'Start billing', ctaColor: 'text-emerald-700' },
           { id: 'purchase', perm: 'purchase', title: 'Purchase Entry', subtitle: 'Upload a supplier bill to auto-read items & GST, or enter manually', cta: 'Add / Scan Purchase', icon: 'file-scan', bg: 'bg-blue-50', iconBg: 'bg-blue-600 text-white', border: 'border-blue-200 hover:border-blue-400', badgeText: biz.purchases.length ? `${biz.purchases.length} purchases` : 'Auto-read bill supported', ctaColor: 'text-blue-700' },
@@ -6981,8 +7040,10 @@ STRICT RULES:
               </div>
             </div>
 
-            <!-- Live 2x2 KPI Summary Strip -->
-            <div class="grid grid-cols-2 gap-2.5">
+            ${staffPunchCardHtml}
+
+            <!-- Live 2x2 KPI Summary Strip (Admin / Permitted Staff Only) -->
+            ${showStoreKpis ? `<div class="grid grid-cols-2 gap-2.5">` : `<div class="hidden">`}
               <button type="button" data-mtile-view="sales" class="mobile-tile-btn text-left bg-white rounded-2xl border border-emerald-200 p-3 shadow-sm">
                 <div class="flex items-center justify-between text-[11px] font-semibold text-slate-500">
                   <span>Today's Sales</span>
@@ -7020,7 +7081,13 @@ STRICT RULES:
                 <span class="text-[10px] font-semibold text-slate-400">1-Tap Access</span>
               </div>
               <div class="grid grid-cols-4 gap-2">
-                ${mobileQuickTiles.map(t => {
+                ${(isRegularStaffHome
+                  ? [
+                      ...(hasPerm('myAttendance') ? [{ key: 'my_att', label: 'Attendance', icon: 'clock', bg: 'bg-teal-600 text-white', perm: 'myAttendance', view: 'my_attendance' }] : []),
+                      ...mobileQuickTiles.filter(t => hasPerm(t.perm))
+                    ]
+                  : mobileQuickTiles
+                ).map(t => {
                   const allowed = hasPerm(t.perm);
                   return `
                     <button type="button" ${allowed ? '' : 'disabled'} data-mtile-view="${t.view}" ${t.subTab ? `data-mtile-subtab="${t.subTab}"` : ''} ${t.formType ? `data-mtile-formtype="${t.formType}"` : ''} class="mobile-tile-btn flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-2xl border transition ${allowed ? 'bg-slate-50/80 border-slate-200/90 hover:border-emerald-300' : 'bg-slate-50 border-slate-100 opacity-45 cursor-not-allowed'}">
@@ -7060,8 +7127,9 @@ STRICT RULES:
             ` : ''}
           </div>
 
-          <!-- ================= DESKTOP DASHBOARD (100% UNCHANGED ON >= 768px) ================= -->
+          <!-- ================= DESKTOP DASHBOARD (100% UNCHANGED FOR OWNER; STAFF-AWARE FOR STAFF) ================= -->
           <div class="hidden md:block max-w-5xl mx-auto py-4 sm:py-6 space-y-6">
+            ${staffPunchCardHtml}
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="text-center sm:text-left">
                 <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">${escapeHtml(biz.settings.storeName)}</h2>
@@ -7134,6 +7202,9 @@ STRICT RULES:
           if (currentView === 'sales') posForm.subTab = 'pos';
           if (currentView === 'purchase') purchaseForm.subTab = 'entry';
           renderRoot();
+        }));
+        el.querySelectorAll('[data-home-staff-act]').forEach(btn => btn.addEventListener('click', () => {
+          staffQuickPunchAction(biz, btn.dataset.homeStaffAct);
         }));
         el.querySelectorAll('[data-mtile-view]').forEach(btn => btn.addEventListener('click', () => {
           const target = btn.dataset.mtileView;
@@ -7594,9 +7665,9 @@ STRICT RULES:
 
               ${(() => {
                 const validRows = posCart.filter(r => (r.name || '').trim() || r.productId);
-                const hasDraft = !posForm.editingId && (validRows.length > 0 || (posForm.customerName && posForm.customerName !== 'Walk-in Customer') || (Number(posForm.billDiscount) || 0) > 0 || (Number(posForm.freightCharge) || 0) > 0 || (Number(posForm.otherCharges) || 0) > 0 || (posForm.notes || '').trim().length > 0);
+                const hasDraft = !posForm.editingId && !posForm._draftDismissed && (validRows.length > 0 || (posForm.customerName && posForm.customerName !== 'Walk-in Customer') || (Number(posForm.billDiscount) || 0) > 0 || (Number(posForm.freightCharge) || 0) > 0 || (Number(posForm.otherCharges) || 0) > 0 || (posForm.notes || '').trim().length > 0);
                 return hasDraft ? `
-                  <div class="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
+                  <div id="pos-draft-banner" class="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
                     <div class="min-w-0">
                       <span class="font-extrabold">📝 Unsaved Bill Draft</span>
                       <span class="text-amber-800"> · ${validRows.length} item${validRows.length === 1 ? '' : 's'} · <strong>${fmtINR(netGrandTotal)}</strong></span>
@@ -8673,6 +8744,13 @@ STRICT RULES:
           };
           document.getElementById('pos-clear-btn')?.addEventListener('click', doClearSales);
           document.getElementById('pos-top-clear-btn')?.addEventListener('click', doClearSales);
+          const dismissPosDraftBanner = () => {
+            posForm._draftDismissed = true;
+            document.getElementById('pos-draft-banner')?.remove();
+          };
+          el.addEventListener('input', dismissPosDraftBanner, { once: true });
+          el.addEventListener('keydown', (ev) => { if (ev.key && ev.key.length === 1) dismissPosDraftBanner(); }, { once: true });
+          document.getElementById('pos-add-row-btn')?.addEventListener('click', dismissPosDraftBanner);
 
           document.getElementById('pos-rules-btn').addEventListener('click', () => {
             const rules = biz.settings.salesRules || { blockBelowLandingCost: true, allowNegativeStock: false };
@@ -10107,9 +10185,9 @@ STRICT RULES:
 
               ${(() => {
                 const validPurRows = purchaseCart.filter(x => (x.name || '').trim() || Number(x.rate) > 0 || Number(x.esp) > 0);
-                const hasPurDraft = !purchaseForm.editingId && (validPurRows.length > 0 || (purchaseForm.supplierName || '').trim().length > 0 || (purchaseForm.billNo || '').trim().length > 0 || (purchaseForm.notes || '').trim().length > 0 || !!purchaseForm.scanStatus);
+                const hasPurDraft = !purchaseForm.editingId && !purchaseForm._draftDismissed && (validPurRows.length > 0 || (purchaseForm.supplierName || '').trim().length > 0 || (purchaseForm.billNo || '').trim().length > 0 || (purchaseForm.notes || '').trim().length > 0 || !!purchaseForm.scanStatus);
                 return hasPurDraft ? `
-                  <div class="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
+                  <div id="pur-draft-banner" class="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
                     <div class="min-w-0">
                       <span class="font-extrabold">📝 Purchase Draft in Progress</span>
                       <span class="text-amber-800"> · ${validPurRows.length} item${validPurRows.length === 1 ? '' : 's'}${purchaseForm.supplierName ? ' · ' + escapeHtml(purchaseForm.supplierName) : ''} · <strong>${fmtINR(purNetGrandTotal)}</strong></span>
@@ -10947,6 +11025,13 @@ STRICT RULES:
           document.getElementById('pur-clear-btn')?.addEventListener('click', doClearPurchase);
           document.getElementById('pur-top-clear-btn')?.addEventListener('click', doClearPurchase);
           document.getElementById('pur-header-clear-btn')?.addEventListener('click', doClearPurchase);
+          const dismissPurDraftBanner = () => {
+            purchaseForm._draftDismissed = true;
+            document.getElementById('pur-draft-banner')?.remove();
+          };
+          el.addEventListener('input', dismissPurDraftBanner, { once: true });
+          el.addEventListener('keydown', (ev) => { if (ev.key && ev.key.length === 1) dismissPurDraftBanner(); }, { once: true });
+          document.getElementById('add-manual-row-btn')?.addEventListener('click', dismissPurDraftBanner);
 
           const purDiscPctEl = document.getElementById('pur-bill-disc-pct');
           const purDiscAmtEl = document.getElementById('pur-bill-disc');
@@ -16297,29 +16382,267 @@ STRICT RULES:
         }
       }
 
+      function getLiveWorkedMs(rec) {
+        if (!rec) return 0;
+        const base = Number(rec.accumulatedMs) || 0;
+        if (rec.outTime) return base;
+        if (rec.isPaused) return base;
+        if (rec.workStartTs) return base + Math.max(0, Date.now() - Number(rec.workStartTs));
+        return base;
+      }
+
+      function formatWorkDuration(ms, compact = false) {
+        const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        if (compact) return `${pad(h)}:${pad(m)}:${pad(s)}`;
+        return `${pad(h)}h ${pad(m)}m ${pad(s)}s`;
+      }
+
+      function staffQuickPunchAction(biz, action) {
+        ensureHrData(biz);
+        const u = getActiveUser();
+        if (!u) return;
+        const today = todayISO(0);
+        let rec = biz.attendance.find(a => a.userId === u.id && a.date === today);
+        const nowT = nowTimeIST();
+        if (action === 'start') {
+          if (!rec) {
+            rec = {
+              id: 'att_' + Date.now(), userId: u.id, userName: u.name, date: today,
+              inTime: nowT, outTime: '', status: 'Present',
+              workStartTs: Date.now(), accumulatedMs: 0, isPaused: false,
+              pauseLog: [{ action: 'Punch In', time: nowT }]
+            };
+            biz.attendance.push(rec);
+          } else if (rec.outTime) {
+            // Re-open shift if needed
+            rec.outTime = '';
+            rec.workStartTs = Date.now();
+            rec.isPaused = false;
+            rec.pauseLog = rec.pauseLog || [];
+            rec.pauseLog.push({ action: 'Resumed Shift', time: nowT });
+          } else if (rec.isPaused) {
+            rec.isPaused = false;
+            rec.workStartTs = Date.now();
+            rec.pauseLog = rec.pauseLog || [];
+            rec.pauseLog.push({ action: 'Resume', time: nowT });
+          }
+          showToast('Working timer started ▶', 'success');
+        } else if (action === 'pause' && rec && !rec.outTime && !rec.isPaused) {
+          rec.accumulatedMs = getLiveWorkedMs(rec);
+          rec.workStartTs = null;
+          rec.isPaused = true;
+          rec.pauseLog = rec.pauseLog || [];
+          rec.pauseLog.push({ action: 'Break / Pause', time: nowT });
+          showToast('Working timer paused ⏸', 'info');
+        } else if (action === 'resume' && rec && !rec.outTime && rec.isPaused) {
+          rec.isPaused = false;
+          rec.workStartTs = Date.now();
+          rec.pauseLog = rec.pauseLog || [];
+          rec.pauseLog.push({ action: 'Resume', time: nowT });
+          showToast('Working timer resumed ▶', 'success');
+        } else if (action === 'out' && rec && !rec.outTime) {
+          rec.accumulatedMs = getLiveWorkedMs(rec);
+          rec.workStartTs = null;
+          rec.isPaused = false;
+          rec.outTime = nowT;
+          rec.pauseLog = rec.pauseLog || [];
+          rec.pauseLog.push({ action: 'Punch Out', time: nowT });
+          showToast(`Punched Out · Total worked: ${formatWorkDuration(rec.accumulatedMs)} ✓`, 'success');
+        }
+        savePlatform(biz.id);
+        updateQuickStaffPunchBtn(biz);
+        renderRoot();
+      }
+
       function updateQuickStaffPunchBtn(biz) {
         const btn = document.getElementById('quick-staff-punch-btn');
         const lbl = document.getElementById('quick-staff-punch-label');
         if (!btn || !lbl) return;
         const u = getActiveUser();
-        const isRegularStaff = !!(biz && !biz.needsSetup && u && !u.isOwner && !u.isSuperAdmin && u.role !== 'Business Owner' && !(platform.session && platform.session.impersonating));
+        const isRegularStaff = !!(biz && !biz.needsSetup && u && !u.isOwner && !u.isSuperAdmin && u.role !== 'Business Owner' && !(platform.session && platform.session.impersonating) && hasPerm('myAttendance'));
         if (!isRegularStaff) {
           btn.classList.add('hidden'); btn.classList.remove('inline-flex');
           return;
         }
         const todayRec = (biz.attendance || []).find(a => a.userId === u.id && a.date === todayISO(0));
-        btn.classList.remove('hidden', 'bg-emerald-600', 'hover:bg-emerald-700', 'bg-rose-600', 'hover:bg-rose-700', 'bg-emerald-100', 'hover:bg-emerald-200', 'text-white', 'text-emerald-800', 'border', 'border-emerald-300');
+        btn.classList.remove('hidden', 'bg-emerald-600', 'hover:bg-emerald-700', 'bg-amber-500', 'hover:bg-amber-600', 'bg-rose-600', 'hover:bg-rose-700', 'bg-emerald-100', 'hover:bg-emerald-200', 'text-white', 'text-emerald-800', 'border', 'border-emerald-300');
         btn.classList.add('inline-flex');
         if (!todayRec) {
           btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
           lbl.textContent = '▶ Punch In';
+        } else if (!todayRec.outTime && todayRec.isPaused) {
+          btn.classList.add('bg-amber-500', 'hover:bg-amber-600', 'text-white');
+          lbl.textContent = '⏸ ' + formatWorkDuration(getLiveWorkedMs(todayRec), true);
         } else if (!todayRec.outTime) {
-          btn.classList.add('bg-rose-600', 'hover:bg-rose-700', 'text-white');
-          lbl.textContent = '■ Punch Out';
+          btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
+          lbl.textContent = '⏱ ' + formatWorkDuration(getLiveWorkedMs(todayRec), true);
         } else {
           btn.classList.add('bg-emerald-100', 'hover:bg-emerald-200', 'text-emerald-800', 'border', 'border-emerald-300');
-          lbl.textContent = '✓ Punched Out';
+          lbl.textContent = '✓ ' + formatWorkDuration(getLiveWorkedMs(todayRec), true);
         }
+      }
+
+      if (!window.__fbWorkTimerInt) {
+        window.__fbWorkTimerInt = setInterval(() => {
+          try {
+            const biz = typeof getCurrentBusiness === 'function' ? getCurrentBusiness() : null;
+            const u = typeof getActiveUser === 'function' ? getActiveUser() : null;
+            if (!biz || !u || u.isOwner) return;
+            const todayRec = (biz.attendance || []).find(a => a.userId === u.id && a.date === todayISO(0));
+            if (!todayRec || todayRec.outTime || todayRec.isPaused) return;
+            const ms = getLiveWorkedMs(todayRec);
+            const hLbl = document.getElementById('quick-staff-punch-label');
+            if (hLbl) hLbl.textContent = '⏱ ' + formatWorkDuration(ms, true);
+            const c1 = document.getElementById('my-att-live-clock');
+            if (c1) c1.textContent = formatWorkDuration(ms);
+            document.querySelectorAll('[data-home-staff-clock]').forEach(c2 => { c2.textContent = formatWorkDuration(ms); });
+          } catch (e) {}
+        }, 1000);
+      }
+
+      function renderMyAttendance(el, biz) {
+        ensureHrData(biz);
+        updateQuickStaffPunchBtn(biz);
+        const u = getActiveUser();
+        const today = todayISO(0);
+        const todayRec = biz.attendance.find(a => a.userId === u.id && a.date === today);
+        const thisMonth = today.slice(0, 7);
+        const myMonthRecs = biz.attendance.filter(a => a.userId === u.id && (a.date || '').startsWith(thisMonth)).slice().reverse();
+        const totalMonthMs = myMonthRecs.reduce((s, r) => s + getLiveWorkedMs(r), 0);
+        const salRec = (biz.staffSalaries || []).find(s => s.userId === u.id) || { monthlySalary: 0, advance: 0 };
+        const daysWorked = myMonthRecs.length;
+        const estEarned = salRec.monthlySalary > 0 ? Math.round((salRec.monthlySalary / 30) * daysWorked) : 0;
+        const estNet = Math.max(0, estEarned - (Number(salRec.advance) || 0));
+
+        // My Own Activities (strictly filtered to this staff user!)
+        const myActs = [];
+        if (hasPerm('myActivity')) {
+          (biz.sales || []).filter(s => s.createdBy === u.name).slice(-15).forEach(s => myActs.push({ date: s.date, time: s.createdAtTime || '', type: 'Sale', label: `${s.invoiceNo} · ${s.customerName || 'Walk-in'}`, amt: s.grandTotal, color: 'text-emerald-700' }));
+          (biz.purchases || []).filter(p => p.createdBy === u.name).slice(-15).forEach(p => myActs.push({ date: p.date, time: p.createdAtTime || '', type: 'Purchase', label: `${p.billNo} · ${p.supplierName || ''}`, amt: p.grandTotal, color: 'text-blue-700' }));
+          (biz.ledger || []).filter(l => l.createdBy === u.name).slice(-15).forEach(l => myActs.push({ date: l.date, time: l.createdAtTime || '', type: l.type, label: `${l.partyName || l.category}`, amt: l.amount, color: l.type === 'Receipt' ? 'text-teal-700' : 'text-rose-600' }));
+          (biz.expenses || []).filter(ex => ex.createdBy === u.name).slice(-10).forEach(ex => myActs.push({ date: ex.date, time: ex.createdAtTime || '', type: 'Expense', label: ex.category || ex.notes || 'Expense', amt: ex.netAmount || ex.amount || 0, color: 'text-amber-700' }));
+          myActs.sort((a, b) => (b.date + ' ' + b.time).localeCompare(a.date + ' ' + a.time));
+        }
+
+        const isWorking = !!(todayRec && !todayRec.outTime && !todayRec.isPaused);
+        const isPaused = !!(todayRec && !todayRec.outTime && todayRec.isPaused);
+        const isDone = !!(todayRec && todayRec.outTime);
+
+        el.innerHTML = `
+          <div class="max-w-3xl mx-auto space-y-4">
+            <!-- Staff Profile & Live Working Time Card -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  ${u.photo
+                    ? `<img src="${u.photo}" alt="${escapeHtml(u.name)}" class="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-200 shrink-0" />`
+                    : `<div class="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-800 font-extrabold text-lg flex items-center justify-center shrink-0">${escapeHtml((u.name || 'S').slice(0,2).toUpperCase())}</div>`}
+                  <div class="min-w-0">
+                    <div class="text-base font-extrabold text-slate-900 truncate">${escapeHtml(u.name)}</div>
+                    <div class="text-xs text-slate-500">${escapeHtml(u.designation || u.role || 'Staff')}${u.phone ? ' · ' + escapeHtml(u.phone) : ''}</div>
+                    <div class="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold ${isWorking ? 'bg-emerald-100 text-emerald-800' : isPaused ? 'bg-amber-100 text-amber-800' : isDone ? 'bg-slate-100 text-slate-700' : 'bg-slate-100 text-slate-500'}">
+                      <span>${isWorking ? '● On Duty (Working)' : isPaused ? '⏸ On Break (Paused)' : isDone ? '✓ Shift Completed' : '○ Not Punched In'}</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-[10px] font-bold uppercase text-slate-400">Today's Work Time</div>
+                  <div id="my-att-live-clock" class="text-xl sm:text-2xl font-extrabold font-mono ${isWorking ? 'text-emerald-700' : isPaused ? 'text-amber-600' : 'text-slate-800'}">${formatWorkDuration(getLiveWorkedMs(todayRec))}</div>
+                  ${todayRec ? `<div class="text-[11px] text-slate-500">In: ${escapeHtml(todayRec.inTime || '-')}${todayRec.outTime ? ' · Out: ' + escapeHtml(todayRec.outTime) : ''}</div>` : ''}
+                </div>
+              </div>
+
+              <!-- Big Start / Pause / Resume / Punch Out Controls -->
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                ${!todayRec || isDone ? `
+                  <button type="button" data-staff-act="start" class="col-span-2 sm:col-span-3 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-sm">
+                    ${isDone ? '▶ Resume / Start Shift Again' : '▶ Punch In &amp; Start Working Timer'}
+                  </button>
+                ` : isPaused ? `
+                  <button type="button" data-staff-act="resume" class="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-sm">▶ Resume Work</button>
+                  <button type="button" data-staff-act="out" class="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-extrabold shadow-sm">■ Punch Out</button>
+                ` : `
+                  <button type="button" data-staff-act="pause" class="py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-extrabold shadow-sm">⏸ Pause / Break</button>
+                  <button type="button" data-staff-act="out" class="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-extrabold shadow-sm">■ Punch Out</button>
+                `}
+              </div>
+
+              ${todayRec && todayRec.pauseLog && todayRec.pauseLog.length ? `
+                <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                  ${todayRec.pauseLog.map(pl => `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-semibold">${escapeHtml(pl.action)}: ${escapeHtml(pl.time)}</span>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- My Salary Card (ONLY if Admin granted mySalary) -->
+            ${hasPerm('mySalary') ? `
+              <div class="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm space-y-2.5">
+                <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">My Salary Summary (${thisMonth})</div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                  <div class="p-2.5 rounded-xl bg-slate-50 border"><div class="text-[10px] font-bold text-slate-500">Monthly Salary</div><div class="text-sm font-extrabold text-slate-900">${fmtINR(salRec.monthlySalary)}</div></div>
+                  <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-bold text-emerald-700">Days Present</div><div class="text-sm font-extrabold text-emerald-800">${daysWorked} days</div></div>
+                  <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200"><div class="text-[10px] font-bold text-amber-700">Advance Taken</div><div class="text-sm font-extrabold text-amber-800">${fmtINR(salRec.advance || 0)}</div></div>
+                  <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200"><div class="text-[10px] font-bold text-blue-700">Est. Payable</div><div class="text-sm font-extrabold text-blue-800">${fmtINR(estNet)}</div></div>
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- My Attendance Log -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                <span class="text-xs sm:text-sm font-extrabold text-slate-900">My Attendance (${thisMonth})</span>
+                <span class="text-xs font-bold text-emerald-700">${daysWorked} Days · ${formatWorkDuration(totalMonthMs)}</span>
+              </div>
+              ${myMonthRecs.length ? `
+                <div class="divide-y divide-slate-100">
+                  ${myMonthRecs.map(r => `
+                    <div class="px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <div class="font-bold text-slate-900">${escapeHtml(r.date)}</div>
+                        <div class="text-[11px] text-slate-500">In: ${escapeHtml(r.inTime || '-')} · Out: ${escapeHtml(r.outTime || 'Working')}</div>
+                      </div>
+                      <div class="text-right">
+                        <div class="font-extrabold font-mono text-slate-800">${formatWorkDuration(getLiveWorkedMs(r))}</div>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">${escapeHtml(r.status || 'Present')}</span>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `<div class="p-6 text-center text-xs text-slate-500">No attendance punched yet this month. Tap Punch In above to start!</div>`}
+            </div>
+
+            <!-- My Own Activities (ONLY if Admin granted myActivity) -->
+            ${hasPerm('myActivity') ? `
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                  <span class="text-xs sm:text-sm font-extrabold text-slate-900">My Activities (${myActs.length})</span>
+                  <span class="text-[11px] text-slate-500">Entries made by you</span>
+                </div>
+                ${myActs.length ? `
+                  <div class="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                    ${myActs.slice(0, 25).map(a => `
+                      <div class="px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0">
+                          <div class="font-bold text-slate-900 truncate"><span class="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] mr-1">${escapeHtml(a.type)}</span>${escapeHtml(a.label)}</div>
+                          <div class="text-[11px] text-slate-500">${escapeHtml(a.date)} ${escapeHtml(a.time)}</div>
+                        </div>
+                        <div class="font-extrabold shrink-0 ${a.color}">${fmtINR(a.amt)}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : `<div class="p-6 text-center text-xs text-slate-500">No entries recorded by you yet.</div>`}
+              </div>
+            ` : ''}
+          </div>
+        `;
+
+        el.querySelectorAll('[data-staff-act]').forEach(btn => btn.addEventListener('click', () => {
+          staffQuickPunchAction(biz, btn.dataset.staffAct);
+        }));
       }
 
       function renderStaffHR(el, biz) {
@@ -19450,9 +19773,10 @@ STRICT RULES:
                     <div class="space-y-1.5">
                       <div class="font-bold text-slate-700">Quick Permission Presets:</div>
                       <div class="flex flex-wrap gap-1.5">
-                        <button type="button" data-preset="attendance" class="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold hover:bg-emerald-100">📍 Attendance &amp; My Salary Only</button>
-                        <button type="button" data-preset="cashier" class="px-2.5 py-1.5 rounded-lg bg-white border border-blue-300 text-blue-800 font-bold hover:bg-blue-100">🧾 Billing / Cashier + Attendance</button>
-                        <button type="button" data-preset="manager" class="px-2.5 py-1.5 rounded-lg bg-white border border-indigo-300 text-indigo-800 font-bold hover:bg-indigo-100">🏪 Manager + Attendance</button>
+                        <button type="button" data-preset="attendance" class="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold hover:bg-emerald-100">📍 Sales Rep / Floor Staff</button>
+                        <button type="button" data-preset="cashier" class="px-2.5 py-1.5 rounded-lg bg-white border border-blue-300 text-blue-800 font-bold hover:bg-blue-100">🧾 Cashier / Billing</button>
+                        <button type="button" data-preset="accountant" class="px-2.5 py-1.5 rounded-lg bg-white border border-violet-300 text-violet-800 font-bold hover:bg-violet-100">📊 Accountant (FY + GST)</button>
+                        <button type="button" data-preset="manager" class="px-2.5 py-1.5 rounded-lg bg-white border border-indigo-300 text-indigo-800 font-bold hover:bg-indigo-100">🏪 Store Manager</button>
                       </div>
                     </div>
 
@@ -19500,13 +19824,15 @@ STRICT RULES:
           document.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
             const preset = btn.dataset.preset;
             const map = {
-              attendance: [],
-              cashier: ['sales', 'parties'],
-              manager: ['dashboard', 'sales', 'purchase', 'products', 'parties', 'reports', 'expenses']
+              attendance: ['dashboard', 'myAttendance', 'mySalary'],
+              cashier: ['dashboard', 'sales', 'myAttendance', 'mySalary', 'myActivity'],
+              accountant: ['dashboard', 'accounts', 'enterPayment', 'enterReceipt', 'partyDetails', 'reports', 'gstReports', 'activityLog', 'switchFY', 'viewDashboardKpis', 'myAttendance', 'mySalary', 'myActivity'],
+              manager: ['dashboard', 'sales', 'editSalePrice', 'giveDiscount', 'viewBillInfo', 'purchase', 'addParty', 'inventory', 'accounts', 'enterPayment', 'enterReceipt', 'counterMgmt', 'partyDetails', 'reports', 'activityLog', 'viewDashboardKpis', 'myAttendance', 'mySalary', 'myActivity']
             };
             const allow = map[preset] || [];
             document.querySelectorAll('[data-modal-perm]').forEach(cb => { cb.checked = allow.includes(cb.dataset.modalPerm); });
-            showToast(preset === 'attendance' ? 'Set to Attendance & My Salary Only ✓' : preset === 'cashier' ? 'Set to Billing + Attendance ✓' : 'Set to Manager + Attendance ✓', 'info');
+            const lblMap = { attendance: 'Sales Rep / Floor Staff (Punch & Attendance Only) ✓', cashier: 'Cashier / Billing + My Attendance ✓', accountant: 'Accountant (Accounts, GST & FY Switch) ✓', manager: 'Store Manager (Full Ops + Attendance) ✓' };
+            showToast(lblMap[preset] || 'Preset applied ✓', 'info');
           }));
 
           document.getElementById('staff-modal-form').addEventListener('submit', e => {
@@ -19879,13 +20205,20 @@ STRICT RULES:
         const btn = document.getElementById('header-fy-btn');
         const lbl = document.getElementById('header-fy-label');
         if (!btn || !lbl || !biz) return;
+        if (!hasPerm('switchFY')) {
+          btn.classList.add('hidden');
+          btn.classList.remove('inline-flex');
+          return;
+        }
         const activeFy = biz.activeFy || detectCurrentIndianFy();
         const isLocked = !!(biz.settings && biz.settings.booksLockedUpTo);
         const shortFy = activeFy === 'ALL' ? 'All FY' : activeFy.replace(/^20/, '');
         lbl.innerHTML = `<span class="sm:hidden">${shortFy}</span><span class="hidden sm:inline">${activeFy === 'ALL' ? 'All Years' : 'FY ' + activeFy}</span>${isLocked ? ' 🔒' : ''}`;
         btn.classList.remove('hidden');
+        btn.classList.add('inline-flex');
       }
       function openFinancialYearModal() {
+        if (!hasPerm('switchFY')) { showToast('Financial Year switching is restricted to Admin / Accountant', 'error'); return; }
         const biz = getCurrentBusiness();
         if (!biz) return;
         const curFy = biz.activeFy || detectCurrentIndianFy();
@@ -21196,7 +21529,7 @@ STRICT RULES:
         if (lb) lb.click();
       });
       document.getElementById('quick-new-sale-btn').addEventListener('click', () => { if (hasPerm('sales')) { currentView = 'sales'; posForm.subTab = 'pos'; renderRoot(); } });
-      document.getElementById('quick-staff-punch-btn').addEventListener('click', () => { hrState.tab = 'punch'; currentView = 'staff_hr'; renderRoot(); });
+      document.getElementById('quick-staff-punch-btn').addEventListener('click', () => { currentView = 'my_attendance'; renderRoot(); });
 
       // ================= TELEGRAM / WHATSAPP-STYLE THEME & WALLPAPER STUDIO =================
       const THEME_STORE_KEY = 'freshbooks_theme_v1';
