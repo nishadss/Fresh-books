@@ -14090,8 +14090,8 @@ STRICT RULES:
       function renderItemDetails(el, biz) {
         const q = itemDetailsSearch.trim().toLowerCase();
         const matches = biz.products.filter(p => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || (p.hsn || '').includes(q));
-        let selected = biz.products.find(p => p.id === selectedItemId) || (matches.length ? matches[0] : null);
-        if (selected) selectedItemId = selected.id;
+        let selected = selectedItemId ? (biz.products.find(p => p.id === selectedItemId) || null) : null;
+        if (!selected) selectedItemId = '';
 
         // Build complete purchase & sales history for selected product
         let purHistory = [];
@@ -14238,10 +14238,10 @@ STRICT RULES:
                   ` : `<div class="p-6 text-center text-xs text-slate-400">No sales recorded for this item yet.</div>`}
                 </div>
               ` : `
-                <div class="bg-white rounded-2xl border border-slate-200 p-12 text-center">
-                  <i data-lucide="search-code" class="w-10 h-10 text-slate-300 mx-auto mb-2"></i>
-                  <h3 class="text-sm font-bold text-slate-800">Select or Add a Product</h3>
-                  <p class="text-xs text-slate-500 mt-1">Once you add stock or save a purchase bill, search any product here to view its supplier, landing cost, and total sales.</p>
+                <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center">
+                  <i data-lucide="search-code" class="w-8 h-8 text-slate-300 mx-auto mb-1.5"></i>
+                  <h3 class="text-xs sm:text-sm font-bold text-slate-800">Search or Tap Any Product</h3>
+                  <p class="text-xs text-slate-500 mt-1">Select an item above to view its supplier, landing cost, purchase history, and sales history.</p>
                 </div>
               `}
             </div>
@@ -15612,8 +15612,8 @@ STRICT RULES:
           return true;
         });
 
-        let activeLedger = filteredLedgers.find(l => l.name === ledgerViewState.selectedName) || (filteredLedgers.length ? filteredLedgers[0] : null);
-        if (activeLedger) ledgerViewState.selectedName = activeLedger.name;
+        let activeLedger = ledgerViewState.selectedName ? (filteredLedgers.find(l => l.name === ledgerViewState.selectedName) || null) : null;
+        if (!activeLedger) ledgerViewState.selectedName = '';
 
         const isSup = activeLedger && activeLedger.kind === 'supplier';
         const isParty = activeLedger && (activeLedger.kind === 'customer' || activeLedger.kind === 'supplier');
@@ -15711,7 +15711,7 @@ STRICT RULES:
                       </table>
                     </div>
                   </div>
-                ` : `<div class="bg-white rounded-2xl border p-12 text-center text-sm text-slate-500">Select or create any ledger to view its complete transaction statement.</div>`}
+                ` : `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">Search or tap any customer, supplier, or account above to view their statement.</div>`}
               </div>
             </div>
           </div>
@@ -16102,8 +16102,8 @@ STRICT RULES:
         const rawList = isSup ? suppliers : customers;
         const q = partyRepState.search.trim().toLowerCase();
         const list = rawList.filter(p => !q || (p.name || '').toLowerCase().includes(q) || (p.phone || '').toLowerCase().includes(q));
-        let active = list.find(p => p.name === partyRepState.selected) || (list.length ? list[0] : null);
-        if (active) partyRepState.selected = active.name;
+        let active = partyRepState.selected ? (list.find(p => p.name === partyRepState.selected) || null) : null;
+        if (!active) partyRepState.selected = '';
 
         const totalDue = list.reduce((s, p) => s + Math.max(0, Number(p.balance) || 0), 0);
         const totalBilled = list.reduce((s, p) => s + (Number(p.totalBilled) || 0), 0);
@@ -16246,7 +16246,7 @@ STRICT RULES:
                       </table>
                     </div>
                   </div>
-                ` : `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-400">Select a ${isSup ? 'supplier' : 'customer'} on the left to view full details &amp; shortcuts.</div>`}
+                ` : `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">Search or tap any ${isSup ? 'supplier' : 'customer'} above to view their full history &amp; balance.</div>`}
               </div>
             </div>
           </div>
