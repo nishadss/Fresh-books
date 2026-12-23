@@ -1,4 +1,4 @@
-const CACHE_NAME = 'freshbooks-erp-v14';
+const CACHE_NAME = 'freshbooks-erp-v15';
 const SHARE_CACHE = 'freshbooks-shared-bills';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 

@@ -1424,14 +1424,26 @@ create policy "Allow public access to erp_store"
       // Auto-translate dynamically opened modals & re-rendered views whenever Malayalam mode is ON!
       if (typeof MutationObserver !== 'undefined') {
         let _mlTimer = null;
-        const _mlObs = new MutationObserver(() => {
+        const _mlObs = new MutationObserver((mutations) => {
           if (appLang !== 'ml' || _mlApplying) return;
+          let hasMeaningful = false;
+          for (let i = 0; i < mutations.length; i++) {
+            const added = mutations[i].addedNodes;
+            for (let j = 0; j < added.length; j++) {
+              const nd = added[j];
+              if (nd.nodeType === 1 && nd.tagName !== 'SVG' && nd.tagName !== 'svg') { hasMeaningful = true; break; }
+            }
+            if (hasMeaningful) break;
+          }
+          if (!hasMeaningful) return;
           clearTimeout(_mlTimer);
-          _mlTimer = setTimeout(() => applyAppLanguageToDOM(document.body), 25);
+          _mlTimer = setTimeout(() => {
+            if (appLang === 'ml' && !_mlApplying) applyAppLanguageToDOM(document.body);
+          }, 120);
         });
         window.addEventListener('DOMContentLoaded', () => {
           _mlObs.observe(document.body, { childList: true, subtree: true });
-          applyAppLanguageToDOM(document.body);
+          if (appLang === 'ml') applyAppLanguageToDOM(document.body);
         });
       }
 
@@ -4396,7 +4408,7 @@ STRICT RULES:
 
           for (let pIdx = 0; pIdx < pages.length; pIdx++) {
             purchaseForm.scanStatus = `Straightening & Scanning Page ${pIdx + 1} of ${pages.length}... please wait.`;
-            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+            renderPurchase(el, biz); refreshIcons();
 
             const straightenedUrl = await renderStraightenedPageDataUrl(pages[pIdx]);
             if (pIdx === 0) purchaseForm.scanPreviewUrl = straightenedUrl;
@@ -4451,7 +4463,7 @@ STRICT RULES:
             ? `Scanned ${pages.length} page(s)! Detected ${firstSupplier || purchaseForm.supplierName || 'Party'} & ${totalItemsAdded} item(s). Verify Qty/Rate/MRP & set ESP.`
             : `Scanned ${pages.length} page(s) — tap Crop / Rotate to align the 4 corners tightly, or connect a free Gemini AI Key for dense/creased paper bills.`;
           showToast(totalItemsAdded ? `Detected ${totalItemsAdded} item(s) across ${pages.length} page(s)!` : 'Items not clear enough — enhance sharpness or retake photo', totalItemsAdded ? 'success' : 'error');
-          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          renderPurchase(el, biz); refreshIcons();
           if (totalItemsAdded === 0) {
             openModal('Low Clarity — Items Could Not Be Read', `
               <div class="space-y-3 text-xs">
@@ -5389,7 +5401,14 @@ STRICT RULES:
         if (__iconRafId) cancelAnimationFrame(__iconRafId);
         __iconRafId = requestAnimationFrame(() => {
           __iconRafId = null;
-          try { lucide.createIcons(); } catch (e) {}
+          if (!document.querySelector('i[data-lucide]')) return;
+          const prevMl = typeof _mlApplying !== 'undefined' ? _mlApplying : false;
+          try {
+            if (typeof _mlApplying !== 'undefined') _mlApplying = true;
+            lucide.createIcons();
+          } catch (e) {} finally {
+            if (typeof _mlApplying !== 'undefined') _mlApplying = prevMl;
+          }
         });
       }
       function renderApp() { renderRoot(); }
@@ -5708,7 +5727,7 @@ STRICT RULES:
             saveLocalOnly();
             try { await cloudDeleteRow('biz_' + biz.id); } catch (e) {}
             showToast('Deleted "' + biz.settings.storeName + '" from Cloud & device!', 'info');
-            renderSuperAdminClients(el); if (window.lucide) lucide.createIcons();
+            renderSuperAdminClients(el); refreshIcons();
           });
         }));
 
@@ -5733,7 +5752,7 @@ STRICT RULES:
             savePlatform(biz.id);
             closeModal();
             showToast('Updated login & password and synced to Cloud!', 'success');
-            renderSuperAdminClients(el); if (window.lucide) lucide.createIcons();
+            renderSuperAdminClients(el); refreshIcons();
           });
         }));
 
@@ -5804,7 +5823,7 @@ STRICT RULES:
             savePlatform(biz.id);
             closeModal();
             showToast('Customer module controls saved & synced!', 'success');
-            renderSuperAdminClients(el); if (window.lucide) lucide.createIcons();
+            renderSuperAdminClients(el); refreshIcons();
           });
         }));
 
@@ -5828,7 +5847,7 @@ STRICT RULES:
         // Super Admin 1-Click Approve (Paid / Free) or Dismiss Incoming Access Requests
         el.querySelectorAll('[data-req-dismiss]').forEach(btn => btn.addEventListener('click', () => {
           const r = (platform.accessRequests || []).find(x => x.id === btn.dataset.reqDismiss);
-          if (r) { r.status = 'dismissed'; savePlatform(); renderSuperAdminClients(el); if (window.lucide) lucide.createIcons(); }
+          if (r) { r.status = 'dismissed'; savePlatform(); renderSuperAdminClients(el); refreshIcons(); }
         }));
         el.querySelectorAll('[data-req-approve]').forEach(btn => btn.addEventListener('click', () => {
           const r = (platform.accessRequests || []).find(x => x.id === btn.dataset.reqApprove);
@@ -5849,7 +5868,7 @@ STRICT RULES:
           r.status = 'dismissed';
           savePlatform(newBiz.id);
           showToast(`Approved ${r.shopName} (${plan}) — ID: ${uname} / Pass: ${pwd}`, 'success');
-          renderSuperAdminClients(el); if (window.lucide) lucide.createIcons();
+          renderSuperAdminClients(el); refreshIcons();
         }));
       }
 
@@ -5946,7 +5965,7 @@ STRICT RULES:
         el.querySelectorAll('[data-cloud-tab]').forEach(btn => btn.addEventListener('click', () => {
           cloudSetupTab = btn.dataset.cloudTab;
           renderSuperAdminCloud(el);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
         }));
 
         const copyFbBtn = document.getElementById('copy-fb-rules-btn');
@@ -6946,7 +6965,7 @@ STRICT RULES:
         document.getElementById('dc-date').addEventListener('change', e => {
           closingState.date = e.target.value || todayISO(0);
           closingState.openingCash = '';
-          renderDailyClosing(el, biz); if (window.lucide) lucide.createIcons();
+          renderDailyClosing(el, biz); refreshIcons();
         });
         document.getElementById('dc-opening-cash').addEventListener('input', e => { closingState.openingCash = e.target.value; updateLiveClosing(); });
         const dcSaveOpenBtn = document.getElementById('dc-save-open-btn');
@@ -6989,7 +7008,7 @@ STRICT RULES:
           else biz.dailyClosings.push(entry);
           savePlatform(biz.id);
           showToast(`Daily Closing saved for ${d}!`, 'success');
-          renderDailyClosing(el, biz); if (window.lucide) lucide.createIcons();
+          renderDailyClosing(el, biz); refreshIcons();
         });
 
         document.getElementById('dc-print-btn').addEventListener('click', () => {
@@ -7188,7 +7207,7 @@ STRICT RULES:
         sheet.classList.remove('hidden');
         sheet.classList.add('flex');
         sheet.style.display = 'flex';
-        if (window.lucide) lucide.createIcons();
+        refreshIcons();
       }
 
       function syncMobileBottomNav(biz) {
@@ -7475,7 +7494,7 @@ STRICT RULES:
         `;
 
         const rerenderAct = (focusId, selPos) => {
-          renderActivityLog(el, biz); if (window.lucide) lucide.createIcons();
+          renderActivityLog(el, biz); refreshIcons();
           if (focusId) {
             const fEl = document.getElementById(focusId);
             if (fEl) { fEl.focus(); if (typeof selPos === 'number' && fEl.setSelectionRange) { try { fEl.setSelectionRange(selPos, selPos); } catch (e) {} } }
@@ -8700,7 +8719,7 @@ STRICT RULES:
           const ptVal = Number((biz.settings && biz.settings.loyaltyPointValue) ?? 1) || 1;
           posForm.loyaltyRedeemPts = cleanPts;
           posForm.billDiscount = Number((cleanPts * ptVal).toFixed(2));
-          renderSales(el, biz); if (window.lucide) lucide.createIcons();
+          renderSales(el, biz); refreshIcons();
         };
         if (lPtsInp) lPtsInp.addEventListener('change', e => applyLoyaltyPts(e.target.value));
         if (lMaxBtn) lMaxBtn.addEventListener('click', () => applyLoyaltyPts(Number(lPtsInp?.max) || 0));
@@ -8859,7 +8878,7 @@ STRICT RULES:
             posCart = (doc.items || []).map(it => ({ productId: it.productId, name: it.name, hsn: it.hsn || '0000', qty: it.qty, rate: it.rate, discountPct: 0, gst: it.gst || 0 }));
             posForm.subTab = 'pos';
             showToast(`Loaded ${doc.refNo} into Sales Bill!`);
-            renderSales(el, biz); if (window.lucide) lucide.createIcons();
+            renderSales(el, biz); refreshIcons();
           }
         });
 
@@ -8874,7 +8893,7 @@ STRICT RULES:
           const addNewRowAndFocus = () => {
             posCart.push(createBlankPosRow());
             renderSales(el, biz, { type: 'search', idx: posCart.length - 1 });
-            if (window.lucide) lucide.createIcons();
+            refreshIcons();
           };
 
           const applyBatchToPosRow = (idx, prod, batch) => {
@@ -8895,7 +8914,7 @@ STRICT RULES:
               isDraft: false
             };
             renderSales(el, biz, { type: 'qty', idx });
-            if (window.lucide) lucide.createIcons();
+            refreshIcons();
           };
 
           const selectProductForRow = (idx, prod) => {
@@ -8980,7 +8999,7 @@ STRICT RULES:
                   posCart[idx] = { productId: smartW.prod.id, name: smartW.prod.name, hsn: smartW.prod.hsn || '0000', mrp: smartW.prod.mrp || 0, qty: smartW.qty, rate: smartW.rate, discountPct: 0, gst: smartW.prod.gst || 0 };
                   if (idx === posCart.length - 1) posCart.push(createBlankPosRow());
                   showToast(`Weight Scan (${smartW.mode}): ${smartW.prod.name} · ${smartW.qty} Kg = ${fmtINR(smartW.packEsp)} ✓`, 'success');
-                  renderSales(el, biz); if (window.lucide) lucide.createIcons();
+                  renderSales(el, biz); refreshIcons();
                   return;
                 }
                 const q = inp.value.trim().toLowerCase();
@@ -9009,7 +9028,7 @@ STRICT RULES:
                   posCart[idx].rate = getTierPrice(prod, val);
                 }
               }
-              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+              renderSales(el, biz); refreshIcons();
             });
             inp.addEventListener('keydown', e => {
               if (e.key === 'Enter') {
@@ -9026,7 +9045,7 @@ STRICT RULES:
                   addNewRowAndFocus();
                 } else {
                   renderSales(el, biz, { type: 'search', idx: idx + 1 });
-                  if (window.lucide) lucide.createIcons();
+                  refreshIcons();
                 }
               }
             });
@@ -9035,7 +9054,7 @@ STRICT RULES:
           el.querySelectorAll('[data-pos-del]').forEach(btn => btn.addEventListener('click', () => {
             posCart.splice(Number(btn.dataset.posDel), 1);
             if (!posCart.length) posCart.push(createBlankPosRow());
-            renderSales(el, biz); if (window.lucide) lucide.createIcons();
+            renderSales(el, biz); refreshIcons();
           }));
 
           document.getElementById('pos-add-next-row-btn').addEventListener('click', addNewRowAndFocus);
@@ -9102,10 +9121,10 @@ STRICT RULES:
             syncB2bStateFromPhone(e.target.value);
           });
           document.getElementById('pos-date').addEventListener('change', e => { posForm.date = e.target.value; });
-          document.getElementById('pos-tax-type').addEventListener('change', e => { posForm.taxType = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
-          document.getElementById('pos-tax-mode').addEventListener('change', e => { posForm.taxMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
-          document.getElementById('pos-payment').addEventListener('change', e => { posForm.paymentMode = e.target.value; renderSales(el, biz); if (window.lucide) lucide.createIcons(); });
-          el.querySelectorAll('[data-pos-qpay]').forEach(btn => btn.addEventListener('click', () => { posForm.paymentMode = btn.dataset.posQpay; renderSales(el, biz); if (window.lucide) lucide.createIcons(); }));
+          document.getElementById('pos-tax-type').addEventListener('change', e => { posForm.taxType = e.target.value; renderSales(el, biz); refreshIcons(); });
+          document.getElementById('pos-tax-mode').addEventListener('change', e => { posForm.taxMode = e.target.value; renderSales(el, biz); refreshIcons(); });
+          document.getElementById('pos-payment').addEventListener('change', e => { posForm.paymentMode = e.target.value; renderSales(el, biz); refreshIcons(); });
+          el.querySelectorAll('[data-pos-qpay]').forEach(btn => btn.addEventListener('click', () => { posForm.paymentMode = btn.dataset.posQpay; renderSales(el, biz); refreshIcons(); }));
           const updatePosLiveGrandTotal = () => {
             const pre = Math.max(0, grandTotal - (Number(posForm.billDiscount) || 0) + (Number(posForm.freightCharge) || 0) + (Number(posForm.otherCharges) || 0));
             const net = Math.max(0, Number((pre + (Number(posForm.roundOff) || 0)).toFixed(2)));
@@ -9303,7 +9322,7 @@ STRICT RULES:
               posForm.billDiscount = 0; posForm.billDiscountPct = 0; posForm.freightCharge = 0; posForm.otherCharges = 0;
               posForm.otherChargesLabel = 'Other Charges'; posForm.roundOff = 0; posForm.cashTendered = ''; posForm.cashDenoms = null; posForm.notes = '';
               posForm.splitCash = ''; posForm.splitUpi = ''; posForm.splitBank = '';
-              renderSales(el, biz, { type: 'search', idx: 0 }); if (window.lucide) lucide.createIcons();
+              renderSales(el, biz, { type: 'search', idx: 0 }); refreshIcons();
               showToast('Sales bill cleared — ready for new entry', 'info');
             };
             if (hasData) confirmClearForm('Clear Current Sales Bill?', 'You have unsaved items or customer details in this bill. Clear everything and start a fresh bill?', run);
@@ -9383,7 +9402,7 @@ STRICT RULES:
               biz.settings.complianceAlerts.salesCash10k = !!fd.get('alertSalesCash10k');
               savePlatform(biz.id); closeModal();
               showToast('Sales Billing Rules & Alerts updated!', 'success');
-              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+              renderSales(el, biz); refreshIcons();
             });
           });
 
@@ -9403,7 +9422,7 @@ STRICT RULES:
             posCart = [createBlankPosRow()]; posForm.customerName = 'Walk-in Customer'; posForm.customerPhone = ''; posForm.billDiscount = 0;
             clearPosDraft();
             showToast(`Bill held (${validItems.length} items) — counter ready for next customer ✓`, 'info');
-            renderSales(el, biz); if (window.lucide) lucide.createIcons();
+            renderSales(el, biz); refreshIcons();
           });
 
           const resumeBtn = document.getElementById('pos-resume-btn');
@@ -9434,12 +9453,12 @@ STRICT RULES:
                 posCart = [...pick.items, createBlankPosRow()];
               }
               closeModal(); showToast('Held bill resumed ✓', 'success');
-              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+              renderSales(el, biz); refreshIcons();
             }));
             document.querySelectorAll('[data-del-hold]').forEach(b => b.addEventListener('click', () => {
               held.splice(Number(b.dataset.delHold), 1);
               saveHeldBills(biz.id, held);
-              closeModal(); renderSales(el, biz); if (window.lucide) lucide.createIcons();
+              closeModal(); renderSales(el, biz); refreshIcons();
             }));
           });
 
@@ -9453,7 +9472,7 @@ STRICT RULES:
                 if (blankIdx > -1) posCart[blankIdx] = newRow; else posCart.push(newRow);
                 posCart.push(createBlankPosRow());
                 showToast(`Weight Scan: ${smartW.prod.name} (${smartW.qty} Kg = ${fmtINR(smartW.packEsp)}) ✓`, 'success');
-                renderSales(el, biz); if (window.lucide) lucide.createIcons();
+                renderSales(el, biz); refreshIcons();
                 return;
               }
               const codeLow = codeVal.toLowerCase();
@@ -9471,7 +9490,7 @@ STRICT RULES:
                 posCart.push(createBlankPosRow());
               }
               showToast(`Scanned & added: ${matched.name} ✓`, 'success');
-              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+              renderSales(el, biz); refreshIcons();
             });
           });
 
@@ -9710,7 +9729,7 @@ STRICT RULES:
             const sPay = document.getElementById('sh-pay-mode');
             const sReset = document.getElementById('sales-hist-reset');
             const rerenderSH = (focusId, selPos) => {
-              renderSales(el, biz); if (window.lucide) lucide.createIcons();
+              renderSales(el, biz); refreshIcons();
               if (focusId) {
                 const fEl = document.getElementById(focusId);
                 if (fEl) { fEl.focus(); if (typeof selPos === 'number' && fEl.setSelectionRange) { try { fEl.setSelectionRange(selPos, selPos); } catch (e) {} } }
@@ -10234,7 +10253,7 @@ STRICT RULES:
           </div>
         `;
 
-        el.querySelectorAll('[data-prod-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.prodTab; renderProduction(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-prod-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.prodTab; renderProduction(el, biz); refreshIcons(); }));
 
         const srcSel = document.getElementById('pr-src-sel');
         if (srcSel) srcSel.addEventListener('change', e => { st.sourceId = e.target.value; st.packName = ''; st.packMrp = ''; st.packEsp = ''; renderProduction(el, biz); });
@@ -10461,7 +10480,7 @@ STRICT RULES:
           if (pBtn) {
             pBtn.focus();
             pBtn.innerHTML = '<i data-lucide="printer" class="w-3.5 h-3.5"></i> Print (Enter)';
-            if (window.lucide) lucide.createIcons();
+            refreshIcons();
           }
         }, 60);
         // Render Dynamic UPI QR Code (auto-fills exact invoice amount)
@@ -11196,7 +11215,7 @@ STRICT RULES:
             const parsed = parseBillText(SAMPLE_BILL_TEXT, biz.settings.gstin);
             const count = applyParsedBillToPurchaseForm(parsed, biz);
             purchaseForm.scanStatus = `Sample GST Bill loaded! Detected ${parsed.supplierName} & ${count} items. Review ESP and click Confirm & Final Save.`;
-            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+            renderPurchase(el, biz); refreshIcons();
           });
 
           const purSupInp = document.getElementById('pur-supplier');
@@ -11272,13 +11291,13 @@ STRICT RULES:
           document.getElementById('pur-address').addEventListener('input', e => { purchaseForm.supplierAddress = e.target.value; });
           document.getElementById('pur-billno').addEventListener('input', e => { purchaseForm.billNo = e.target.value; });
           document.getElementById('pur-date').addEventListener('change', e => { purchaseForm.date = e.target.value; });
-          document.getElementById('pur-tax-type').addEventListener('change', e => { purchaseForm.taxType = e.target.value; renderPurchase(el, biz); if (window.lucide) lucide.createIcons(); });
+          document.getElementById('pur-tax-type').addEventListener('change', e => { purchaseForm.taxType = e.target.value; renderPurchase(el, biz); refreshIcons(); });
           document.getElementById('pur-payment').addEventListener('change', e => { purchaseForm.paymentStatus = e.target.value; });
           el.querySelectorAll('[data-pur-qpay]').forEach(btn => btn.addEventListener('click', () => { purchaseForm.paymentStatus = btn.dataset.purQpay; const sel = document.getElementById('pur-payment'); if (sel) sel.value = btn.dataset.purQpay; el.querySelectorAll('[data-pur-qpay]').forEach(b => { const active = b.dataset.purQpay === purchaseForm.paymentStatus; b.className = 'py-1.5 px-1 rounded-lg text-[11px] font-bold text-center transition truncate ' + (active ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-700'); }); }));
           const addPurchaseRowAndFocus = () => {
             purchaseCart.push({ productId: 'new_' + Date.now(), isNewProduct: true, name: '', barcode: '', hsn: '0000', qty: 1, mrp: 0, rate: 0, gst: 5, esp: 0, priceTiers: [] });
             renderPurchase(el, biz, { idx: purchaseCart.length - 1, field: 'name' });
-            if (window.lucide) lucide.createIcons();
+            refreshIcons();
           };
 
           document.getElementById('pur-add-blank-row-btn').addEventListener('click', addPurchaseRowAndFocus);
@@ -11535,14 +11554,14 @@ STRICT RULES:
               purchaseForm.billNo = po.refNo || '';
               purchaseCart = (po.items || []).map(it => ({ productId: it.productId, isNewProduct: false, name: it.name, barcode: it.barcode || '', hsn: it.hsn || '0000', qty: it.qty, rate: it.rate, gst: it.gst || 0, esp: Number((it.rate * (1 + (it.gst || 0) / 100) * 1.1).toFixed(2)), priceTiers: [] }));
               showToast(`Loaded Purchase Order ${po.refNo}!`);
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              renderPurchase(el, biz); refreshIcons();
             }
           });
           el.querySelectorAll('[data-pur-tier]').forEach(btn => btn.addEventListener('click', () => {
             const idx = Number(btn.dataset.purTier);
             openMultiPriceModal(purchaseCart[idx], (tiers) => {
               purchaseCart[idx].priceTiers = tiers;
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              renderPurchase(el, biz); refreshIcons();
             });
           }));
           el.querySelectorAll('[data-pur-nobatch]').forEach(btn => btn.addEventListener('click', () => {
@@ -11550,11 +11569,11 @@ STRICT RULES:
             if (purchaseCart[idx]) {
               purchaseCart[idx].noBatch = !purchaseCart[idx].noBatch;
               savePurchaseDraft();
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              renderPurchase(el, biz); refreshIcons();
             }
           }));
           el.querySelectorAll('[data-pur-del]').forEach(btn => btn.addEventListener('click', () => {
-            purchaseCart.splice(Number(btn.dataset.purDel), 1); renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+            purchaseCart.splice(Number(btn.dataset.purDel), 1); renderPurchase(el, biz); refreshIcons();
           }));
           const cancelEditPurBtn = document.getElementById('cancel-edit-pur-btn');
           if (cancelEditPurBtn) cancelEditPurBtn.addEventListener('click', () => {
@@ -11588,7 +11607,7 @@ STRICT RULES:
               purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
               purchaseForm.billDiscount = 0; purchaseForm.billDiscountPct = 0; purchaseForm.freightCharge = 0;
               purchaseForm.otherCharges = 0; purchaseForm.otherChargesLabel = 'Loading / Others'; purchaseForm.roundOff = 0; purchaseForm.vehicleNo = ''; purchaseForm.notes = '';
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              renderPurchase(el, biz); refreshIcons();
               showToast('Purchase bill cleared — ready for new entry', 'info');
             };
             if (hasData) confirmClearForm('Clear Current Purchase Bill?', 'You have unsaved items or supplier details in this purchase bill. Clear everything and start a fresh bill?', run);
@@ -11862,7 +11881,7 @@ STRICT RULES:
             const pPay = document.getElementById('ph-pay-status');
             const pReset = document.getElementById('pur-hist-reset');
             const rerenderPH = (focusId, selPos) => {
-              renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+              renderPurchase(el, biz); refreshIcons();
               if (focusId) {
                 const fEl = document.getElementById(focusId);
                 if (fEl) { fEl.focus(); if (typeof selPos === 'number' && fEl.setSelectionRange) { try { fEl.setSelectionRange(selPos, selPos); } catch (e) {} } }
@@ -12249,11 +12268,11 @@ STRICT RULES:
 
         el.querySelectorAll('[data-inv-tab]').forEach(b => b.addEventListener('click', () => {
           inventoryTab = b.dataset.invTab;
-          renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+          renderInventory(el, biz); refreshIcons();
         }));
         el.querySelectorAll('[data-exp-f]').forEach(b => b.addEventListener('click', () => {
           expiryFilterMode = b.dataset.expF;
-          renderExpiryTracker(el, biz); if (window.lucide) lucide.createIcons();
+          renderExpiryTracker(el, biz); refreshIcons();
         }));
         const assignForm = document.getElementById('exp-assign-form');
         if (assignForm) assignForm.addEventListener('submit', e => {
@@ -12263,7 +12282,7 @@ STRICT RULES:
           p.expiryDate = (fd.get('expiryDate') || '').trim();
           savePlatform(biz.id);
           showToast(`Expiry date saved for ${p.name}!`, 'success');
-          renderExpiryTracker(el, biz); if (window.lucide) lucide.createIcons();
+          renderExpiryTracker(el, biz); refreshIcons();
         });
         el.querySelectorAll('[data-exp-clear]').forEach(btn => btn.addEventListener('click', () => {
           const p = (biz.products || []).find(x => x.id === btn.dataset.expClear);
@@ -12271,7 +12290,7 @@ STRICT RULES:
           p.expiryDate = '';
           savePlatform(biz.id);
           showToast(`Expiry date cleared for ${p.name}`);
-          renderExpiryTracker(el, biz); if (window.lucide) lucide.createIcons();
+          renderExpiryTracker(el, biz); refreshIcons();
         }));
         el.querySelectorAll('[data-exp-dmg]').forEach(btn => btn.addEventListener('click', () => {
           const p = (biz.products || []).find(x => x.id === btn.dataset.expDmg);
@@ -12305,7 +12324,7 @@ STRICT RULES:
             });
             savePlatform(biz.id); closeModal();
             showToast(`Moved ${qty} × ${p.name} to Damage Entry!`, 'success');
-            renderExpiryTracker(el, biz); if (window.lucide) lucide.createIcons();
+            renderExpiryTracker(el, biz); refreshIcons();
           });
         }));
       }
@@ -12485,13 +12504,13 @@ STRICT RULES:
 
         el.querySelectorAll('[data-inv-tab]').forEach(btn => btn.addEventListener('click', () => {
           inventoryTab = btn.dataset.invTab;
-          renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+          renderInventory(el, biz); refreshIcons();
         }));
 
         const searchInp = document.getElementById('inv-search');
         if (searchInp) searchInp.addEventListener('input', e => {
           inventorySearch = e.target.value;
-          renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+          renderInventory(el, biz); refreshIcons();
           const fInp = document.getElementById('inv-search');
           if (fInp) { fInp.focus(); fInp.setSelectionRange(fInp.value.length, fInp.value.length); }
         });
@@ -12512,7 +12531,7 @@ STRICT RULES:
           });
           savePlatform(biz.id);
           showToast('Stock item added!', 'success');
-          renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+          renderInventory(el, biz); refreshIcons();
         });
 
         el.querySelectorAll('[data-edit-stk]').forEach(btn => btn.addEventListener('click', () => {
@@ -12549,7 +12568,7 @@ STRICT RULES:
             p.minStock = Math.max(0, Number(fd.get('minStock')) || 0);
             p.expiryDate = (fd.get('expiryDate') || '').trim();
             savePlatform(biz.id); closeModal(); showToast('Stock item updated!', 'success');
-            renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+            renderInventory(el, biz); refreshIcons();
           });
         }));
 
@@ -12568,7 +12587,7 @@ STRICT RULES:
               logAuditEvent(biz, 'Delete', 'Product', `Deleted product ${p.name}`);
               biz.products = biz.products.filter(x => x.id !== p.id);
             savePlatform(biz.id); closeModal(); showToast('Item deleted', 'info');
-            renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+            renderInventory(el, biz); refreshIcons();
           });
         }));
 
@@ -12604,7 +12623,7 @@ STRICT RULES:
           });
           savePlatform(biz.id);
           showToast(`Updated "${p.name}" stock: ${oldQty} → ${newQty}`, 'success');
-          renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+          renderInventory(el, biz); refreshIcons();
         });
 
         el.querySelectorAll('[data-phys-pid]').forEach(inp => {
@@ -12651,7 +12670,7 @@ STRICT RULES:
           if (!updatedCount) { showToast('Enter at least one changed physical count first', 'info'); return; }
           savePlatform(biz.id);
           showToast(`Physical Stock applied for ${updatedCount} item(s)!`, 'success');
-          renderInventory(el, biz); if (window.lucide) lucide.createIcons();
+          renderInventory(el, biz); refreshIcons();
         });
       }
 
@@ -12896,7 +12915,7 @@ STRICT RULES:
           accountsFilter.selectedParty = '';
           accountsFilter.prefillAmount = '';
           accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '' }];
-          renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccounts(el, biz); refreshIcons();
           showToast('Payment / Receipt entry cleared', 'info');
         });
         const bankSel = document.getElementById('cb-bank-sel');
@@ -13113,7 +13132,7 @@ STRICT RULES:
         el.querySelectorAll('[data-chq-tab]').forEach(btn => btn.addEventListener('click', () => {
           chequesFilter.tab = btn.dataset.chqTab;
           renderChequesView(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
         }));
         const chqSearch = document.getElementById('chq-search-inp');
         if (chqSearch) {
@@ -13660,7 +13679,7 @@ STRICT RULES:
           accountsFilter.prefillAmount = '';
           accountsFilter.splitModes = [{ account: 'Cash Counter', amount: '', refNo: '', chequeDate: '' }];
           renderAccounts(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
         }));
 
         // Mobile More Options Toggle (Date, Note, Category, Compliance)
@@ -13689,7 +13708,7 @@ STRICT RULES:
           accountsFilter.prefillAmount = (obj && obj.balance > 0) ? String(obj.balance) : '';
           accountsFilter.splitModes = [{ account: (accountsFilter.splitModes[0]?.account || 'Cash Counter'), amount: accountsFilter.prefillAmount, refNo: '' }];
           renderAccounts(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
           if (partyNameVal) setTimeout(() => document.getElementById('acc-amount-inp')?.focus(), 50);
         };
 
@@ -13780,7 +13799,7 @@ STRICT RULES:
         }));
         el.querySelectorAll('[data-acc-vfilt]').forEach(btn => btn.addEventListener('click', () => {
           accountsFilter.voucherFilter = btn.dataset.accVfilt;
-          renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccounts(el, biz); refreshIcons();
         }));
         const updateAccSplitSummary = () => {
           const tot = accountsFilter.splitModes.reduce((s, r) => s + (Number(r.amount) || 0), 0);
@@ -13799,12 +13818,12 @@ STRICT RULES:
           const curSum = accountsFilter.splitModes.reduce((s, r) => s + (Number(r.amount) || 0), 0);
           const autoRem = (selectedPartyObj && selectedPartyObj.balance > curSum) ? String(Number((selectedPartyObj.balance - curSum).toFixed(2))) : '';
           accountsFilter.splitModes.push({ account: nextAcc, amount: autoRem, refNo: '' });
-          renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccounts(el, biz); refreshIcons();
         });
         el.querySelectorAll('[data-acc-del-mode]').forEach(btn => btn.addEventListener('click', () => {
           const idx = Number(btn.dataset.accDelMode);
           if (accountsFilter.splitModes.length > 1) accountsFilter.splitModes.splice(idx, 1);
-          renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccounts(el, biz); refreshIcons();
         }));
         el.querySelectorAll('[data-acc-mode-idx]').forEach(sel => sel.addEventListener('change', e => {
           const idx = Number(sel.dataset.accModeIdx);
@@ -13813,7 +13832,7 @@ STRICT RULES:
             accountsFilter.splitModes[idx].account = e.target.value;
             const nowChq = String(e.target.value || '').toLowerCase().includes('cheque');
             if (nowChq && !accountsFilter.splitModes[idx].chequeDate) accountsFilter.splitModes[idx].chequeDate = todayISO(0);
-            if (prevChq !== nowChq) { renderAccounts(el, biz); if (window.lucide) lucide.createIcons(); }
+            if (prevChq !== nowChq) { renderAccounts(el, biz); refreshIcons(); }
           }
         }));
         el.querySelectorAll('[data-acc-amt-idx]').forEach(inp => inp.addEventListener('input', e => {
@@ -13840,7 +13859,7 @@ STRICT RULES:
             if (nowChq && !accountsFilter.splitModes[0].chequeDate) accountsFilter.splitModes[0].chequeDate = todayISO(0);
           }
           if (prevChq !== nowChq) {
-            renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+            renderAccounts(el, biz); refreshIcons();
             document.getElementById('acc-amount-inp')?.focus();
             return;
           }
@@ -13919,7 +13938,7 @@ STRICT RULES:
             if (entryType === 'Receipt' && caAcc.vouchRecCash2L && cashTotal >= 200000) {
               setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN!', 'error'), 900);
             }
-            renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+            renderAccounts(el, biz); refreshIcons();
           };
 
           const activeLabel = pName || searchTyped;
@@ -13963,13 +13982,13 @@ STRICT RULES:
         el.querySelectorAll('[data-acc-view]').forEach(btn => btn.addEventListener('click', () => {
           accountsFilter.viewTab = btn.dataset.accView;
           renderAccounts(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
         }));
 
         el.querySelectorAll('[data-book-filter]').forEach(btn => btn.addEventListener('click', () => {
           accountsFilter.book = btn.dataset.bookFilter;
           renderAccounts(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
         }));
 
         el.querySelectorAll('[data-pay-supplier]').forEach(btn => btn.addEventListener('click', () => {
@@ -13978,7 +13997,7 @@ STRICT RULES:
           accountsFilter.prefillAmount = btn.dataset.payDue || '';
           accountsFilter.splitModes = [{ account: 'Cash Counter', amount: accountsFilter.prefillAmount, refNo: '' }];
           renderAccounts(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }));
 
@@ -13993,7 +14012,7 @@ STRICT RULES:
           accountsFilter.prefillAmount = btn.dataset.recDue || '';
           accountsFilter.splitModes = [{ account: 'Cash Counter', amount: accountsFilter.prefillAmount, refNo: '' }];
           renderAccounts(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }));
 
@@ -14037,7 +14056,7 @@ STRICT RULES:
             entry.narration = (fd.get('narration') || '').trim();
             savePlatform(biz.id); closeModal();
             showToast('Voucher updated!', 'success');
-            renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+            renderAccounts(el, biz); refreshIcons();
           });
         }));
 
@@ -14074,7 +14093,7 @@ STRICT RULES:
             biz.ledger = biz.ledger.filter(x => x.id !== entry.id);
             savePlatform(biz.id); closeModal();
             showToast('Voucher deleted', 'info');
-            renderAccounts(el, biz); if (window.lucide) lucide.createIcons();
+            renderAccounts(el, biz); refreshIcons();
           });
         }));
 
@@ -14128,14 +14147,14 @@ STRICT RULES:
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <!-- Left: Search & Product List -->
             <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm flex flex-col">
-              <div class="flex items-center gap-2 ${(window._itemDetListOpen || !selected) ? 'mb-3' : 'lg:mb-3'}">
+              <div class="flex items-center gap-2 ${window._itemDetListOpen ? 'mb-3' : 'lg:mb-3'}">
                 <div class="relative flex-1 min-w-0">
                   <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
                   <input id="item-det-search" type="text" value="${escapeHtml(itemDetailsSearch)}" placeholder="Search item name, SKU, or HSN..." class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500" />
                 </div>
-                <button id="item-det-toggle-list" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${(window._itemDetListOpen || !selected) ? 'bg-slate-900 text-white border-slate-900' : 'bg-cyan-50 text-cyan-800 border-cyan-200'}">${(window._itemDetListOpen || !selected) ? 'Hide ▲' : `All (${matches.length}) ▾`}</button>
+                <button id="item-det-toggle-list" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${window._itemDetListOpen ? 'bg-slate-900 text-white border-slate-900' : 'bg-cyan-50 text-cyan-800 border-cyan-200'}">${window._itemDetListOpen ? 'Hide ▲' : `All (${matches.length}) ▾`}</button>
               </div>
-              <div id="item-det-list-wrap" class="${(window._itemDetListOpen || !selected) ? 'block' : 'hidden lg:block'} space-y-2 overflow-y-auto max-h-[340px] lg:max-h-[560px] scrollbar-thin pr-1">
+              <div id="item-det-list-wrap" class="${window._itemDetListOpen ? 'block' : 'hidden lg:block'} space-y-2 overflow-y-auto max-h-[340px] lg:max-h-[560px] scrollbar-thin pr-1">
                 ${matches.length ? matches.map(p => {
                   const lc = p.landingCost || Number((p.purchaseRate * (1 + (p.gst || 0) / 100)).toFixed(2));
                   const isSel = selected && selected.id === p.id;
@@ -14250,7 +14269,7 @@ STRICT RULES:
 
         document.getElementById('item-det-toggle-list')?.addEventListener('click', () => {
           window._itemDetListOpen = !window._itemDetListOpen;
-          renderItemDetails(el, biz); if (window.lucide) lucide.createIcons();
+          renderItemDetails(el, biz); refreshIcons();
         });
         const sInp = document.getElementById('item-det-search');
         if (sInp) {
@@ -14268,7 +14287,7 @@ STRICT RULES:
             window._itemDetListOpen = true;
             const pos = e.target.selectionStart;
             renderItemDetails(el, biz);
-            if (window.lucide) lucide.createIcons();
+            refreshIcons();
             const n = document.getElementById('item-det-search');
             if (n) { n.focus(); n.setSelectionRange(pos, pos); }
           });
@@ -14278,7 +14297,7 @@ STRICT RULES:
           selectedItemId = btn.dataset.selectItem;
           window._itemDetListOpen = false;
           renderItemDetails(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
         }));
       
         const idrForm = document.getElementById('item-det-reorder-form');
@@ -14290,7 +14309,7 @@ STRICT RULES:
             selected.category = (fd.get('category') || '').trim() || 'Supermarket';
             savePlatform(biz.id);
             showToast(`Saved Reorder Level (${ms}) & Category (${selected.category})!`, 'success');
-            renderItemDetails(el, biz); if (window.lucide) lucide.createIcons();
+            renderItemDetails(el, biz); refreshIcons();
           });
         }
       }
@@ -14468,12 +14487,12 @@ STRICT RULES:
         el.querySelectorAll('[data-exp-mode]').forEach(btn => btn.addEventListener('click', () => {
           expenseFormState.expType = btn.dataset.expMode;
           renderExpenses(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
         }));
         el.querySelectorAll('[data-exp-filter]').forEach(btn => btn.addEventListener('click', () => {
           expenseFormState.filterType = btn.dataset.expFilter;
           renderExpenses(el, biz);
-          if (window.lucide) lucide.createIcons();
+          refreshIcons();
         }));
 
         const expCash10kEl = document.getElementById('exp-cash10k-toggle');
@@ -15038,20 +15057,20 @@ STRICT RULES:
           </div>
         `;
         const sInp = document.getElementById('pm-search-inp');
-        sInp.addEventListener('input', e => { pmSearch = e.target.value; const pos = e.target.selectionStart; renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); const n = document.getElementById('pm-search-inp'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
-        document.getElementById('pm-sup-filter').addEventListener('change', e => { pmSupplierFilter = e.target.value; renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
-        document.getElementById('pm-cat-filter').addEventListener('change', e => { pmCategoryFilter = e.target.value; renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
+        sInp.addEventListener('input', e => { pmSearch = e.target.value; const pos = e.target.selectionStart; renderProductMaster(el, biz); refreshIcons(); const n = document.getElementById('pm-search-inp'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
+        document.getElementById('pm-sup-filter').addEventListener('change', e => { pmSupplierFilter = e.target.value; renderProductMaster(el, biz); refreshIcons(); });
+        document.getElementById('pm-cat-filter').addEventListener('change', e => { pmCategoryFilter = e.target.value; renderProductMaster(el, biz); refreshIcons(); });
         const rstBtn = document.getElementById('pm-reset-filters-btn');
-        if (rstBtn) rstBtn.addEventListener('click', () => { pmSearch = ''; pmSupplierFilter = ''; pmCategoryFilter = ''; pmSelectedIds.clear(); renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
+        if (rstBtn) rstBtn.addEventListener('click', () => { pmSearch = ''; pmSupplierFilter = ''; pmCategoryFilter = ''; pmSelectedIds.clear(); renderProductMaster(el, biz); refreshIcons(); });
 
         const selAll = document.getElementById('pm-select-all');
         if (selAll) selAll.addEventListener('change', e => {
           list.forEach(p => { if (e.target.checked) pmSelectedIds.add(p.id); else pmSelectedIds.delete(p.id); });
-          renderProductMaster(el, biz); if (window.lucide) lucide.createIcons();
+          renderProductMaster(el, biz); refreshIcons();
         });
         el.querySelectorAll('[data-pm-chk]').forEach(chk => chk.addEventListener('change', e => {
           if (e.target.checked) pmSelectedIds.add(chk.dataset.pmChk); else pmSelectedIds.delete(chk.dataset.pmChk);
-          renderProductMaster(el, biz); if (window.lucide) lucide.createIcons();
+          renderProductMaster(el, biz); refreshIcons();
         }));
 
         document.getElementById('pm-print-barcodes-btn').addEventListener('click', () => {
@@ -15060,7 +15079,7 @@ STRICT RULES:
         });
         document.getElementById('pm-bulk-rules-btn').addEventListener('click', () => {
           const targets = selectedInList.length ? selectedInList : list;
-          openCustomPriceRulesModal(targets, biz, () => { renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
+          openCustomPriceRulesModal(targets, biz, () => { renderProductMaster(el, biz); refreshIcons(); });
         });
 
         const openPmModal = (prod) => {
@@ -15148,7 +15167,7 @@ STRICT RULES:
           p.hideFromStock = !p.hideFromStock;
           savePlatform(biz.id);
           showToast(p.hideFromStock ? `"${p.name}" hidden from Stock & POS` : `"${p.name}" restored to Stock & POS!`);
-          renderProductMaster(el, biz); if (window.lucide) lucide.createIcons();
+          renderProductMaster(el, biz); refreshIcons();
         }));
         el.querySelectorAll('[data-pm-edit]').forEach(btn => btn.addEventListener('click', () => {
           const p = biz.products.find(x => x.id === btn.dataset.pmEdit); if (p) openPmModal(p);
@@ -15159,7 +15178,7 @@ STRICT RULES:
         }));
         el.querySelectorAll('[data-pm-rule]').forEach(btn => btn.addEventListener('click', () => {
           const p = biz.products.find(x => x.id === btn.dataset.pmRule); if (!p) return;
-          openCustomPriceRulesModal([p], biz, () => { renderProductMaster(el, biz); if (window.lucide) lucide.createIcons(); });
+          openCustomPriceRulesModal([p], biz, () => { renderProductMaster(el, biz); refreshIcons(); });
         }));
       }
 
@@ -15234,14 +15253,14 @@ STRICT RULES:
           </div>
         `;
 
-        el.querySelectorAll('[data-oq-tab]').forEach(btn => btn.addEventListener('click', () => { oqState.tab = btn.dataset.oqTab; oqState.items = []; oqState.partyName = ''; oqState.partyPhone = ''; oqState.partyAddress = ''; renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-oq-tab]').forEach(btn => btn.addEventListener('click', () => { oqState.tab = btn.dataset.oqTab; oqState.items = []; oqState.partyName = ''; oqState.partyPhone = ''; oqState.partyAddress = ''; renderOrdersQuotes(el, biz); refreshIcons(); }));
         document.getElementById('oq-party').addEventListener('change', e => {
           oqState.partyName = e.target.value;
           const match = (biz.parties || []).find(p => p.name.toLowerCase() === e.target.value.trim().toLowerCase());
           if (match) {
             oqState.partyPhone = match.phone || '';
             oqState.partyAddress = match.address || '';
-            renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons();
+            renderOrdersQuotes(el, biz); refreshIcons();
           }
         });
         document.getElementById('oq-party').addEventListener('input', e => { oqState.partyName = e.target.value; });
@@ -15253,18 +15272,18 @@ STRICT RULES:
         if (addProdBtn) addProdBtn.addEventListener('click', () => {
           const p = biz.products.find(x => x.id === document.getElementById('oq-prod-sel').value); if (!p) return;
           oqState.items.push({ productId: p.id, name: p.name, hsn: p.hsn || '0000', barcode: p.barcode || '', qty: 1, rate: oqState.tab === 'po' ? p.purchaseRate : p.saleRate, gst: p.gst });
-          renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons();
+          renderOrdersQuotes(el, biz); refreshIcons();
         });
         document.getElementById('oq-add-blank').addEventListener('click', () => {
           oqState.items.push({ productId: 'custom_' + Date.now(), name: '', hsn: '0000', qty: 1, rate: 0, gst: 5 });
-          renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons();
+          renderOrdersQuotes(el, biz); refreshIcons();
         });
         el.querySelectorAll('[data-oqi]').forEach(inp => inp.addEventListener('change', e => {
           const i = Number(inp.dataset.oqi), f = inp.dataset.oqf;
           oqState.items[i][f] = f === 'name' ? e.target.value : (Number(e.target.value) || 0);
-          renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons();
+          renderOrdersQuotes(el, biz); refreshIcons();
         }));
-        el.querySelectorAll('[data-oqdel]').forEach(btn => btn.addEventListener('click', () => { oqState.items.splice(Number(btn.dataset.oqdel), 1); renderOrdersQuotes(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-oqdel]').forEach(btn => btn.addEventListener('click', () => { oqState.items.splice(Number(btn.dataset.oqdel), 1); renderOrdersQuotes(el, biz); refreshIcons(); }));
         document.getElementById('oq-save-btn').addEventListener('click', () => {
           if (!oqState.partyName.trim() || !oqState.items.length) { showToast('Enter party name and at least one item', 'error'); return; }
           const rec = { id: 'oq_' + Date.now(), refNo: tabMeta.prefix + String(tabMeta.list.length + 101), date: oqState.date || todayISO(0), partyName: oqState.partyName.trim(), partyPhone: oqState.partyPhone.trim(), partyAddress: oqState.partyAddress.trim(), notes: oqState.notes.trim(), items: oqState.items.filter(x => x.name.trim()), total: Number(draftTotal.toFixed(2)) };
@@ -15383,7 +15402,7 @@ STRICT RULES:
 
         el.querySelectorAll('[data-ret-tab]').forEach(btn => btn.addEventListener('click', () => {
           retState.tab = btn.dataset.retTab; retState.selectedBillId = ''; retState.billItems = []; retState.billSearch = '';
-          renderReturns(el, biz); if (window.lucide) lucide.createIcons();
+          renderReturns(el, biz); refreshIcons();
         }));
         const pickDmgBtn = document.getElementById('ret-pick-damage-btn');
         if (pickDmgBtn) pickDmgBtn.addEventListener('click', () => {
@@ -15460,20 +15479,20 @@ STRICT RULES:
             savePlatform(biz.id);
             closeModal();
             showToast(`Debit Note created for ${picked.length} damaged item(s) & marked Returned!`);
-            renderReturns(el, biz); if (window.lucide) lucide.createIcons();
+            renderReturns(el, biz); refreshIcons();
           });
         });
         const bSearch = document.getElementById('ret-bill-search');
         bSearch.addEventListener('input', e => {
           retState.billSearch = e.target.value; const pos = e.target.selectionStart;
-          renderReturns(el, biz); if (window.lucide) lucide.createIcons();
+          renderReturns(el, biz); refreshIcons();
           const n = document.getElementById('ret-bill-search'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
         });
         document.getElementById('ret-bill-select').addEventListener('change', e => {
           retState.selectedBillId = e.target.value;
           const b = sourceBills.find(x => x.id === e.target.value);
           retState.billItems = b ? (b.items || []).map(it => ({ selected: false, productId: it.productId, name: it.name, maxQty: it.qty, retQty: it.qty, rate: it.rate, gst: it.gst || 0 })) : [];
-          renderReturns(el, biz); if (window.lucide) lucide.createIcons();
+          renderReturns(el, biz); refreshIcons();
         });
         el.querySelectorAll('[data-ret-chk]').forEach(cb => cb.addEventListener('change', () => {
           retState.billItems[Number(cb.dataset.retChk)].selected = cb.checked;
@@ -15642,9 +15661,9 @@ STRICT RULES:
               <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm space-y-2.5">
                 <div class="flex items-center gap-2">
                   <input id="lv-search" value="${escapeHtml(ledgerViewState.search)}" placeholder="Search any ledger (Customer, Supplier, Bank...)" class="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-xl" />
-                  <button id="lv-toggle-list-btn" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${(ledgerViewState.listOpen || !activeLedger) ? 'bg-slate-900 text-white border-slate-900' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}">${(ledgerViewState.listOpen || !activeLedger) ? 'Hide ▲' : `All (${filteredLedgers.length}) ▾`}</button>
+                  <button id="lv-toggle-list-btn" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${ledgerViewState.listOpen ? 'bg-slate-900 text-white border-slate-900' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}">${ledgerViewState.listOpen ? 'Hide ▲' : `All (${filteredLedgers.length}) ▾`}</button>
                 </div>
-                <div id="lv-list-wrap" class="${(ledgerViewState.listOpen || !activeLedger) ? 'block' : 'hidden lg:block'} space-y-1.5 max-h-[340px] lg:max-h-[540px] overflow-y-auto scrollbar-thin">
+                <div id="lv-list-wrap" class="${ledgerViewState.listOpen ? 'block' : 'hidden lg:block'} space-y-1.5 max-h-[340px] lg:max-h-[540px] overflow-y-auto scrollbar-thin">
                   ${filteredLedgers.length ? filteredLedgers.map(p => `
                     <button data-lv-pick="${escapeHtml(p.name)}" class="w-full text-left p-3 rounded-xl border transition ${activeLedger && activeLedger.name === p.name ? 'border-emerald-500 bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'}">
                       <div class="flex items-center justify-between gap-2">
@@ -15721,10 +15740,10 @@ STRICT RULES:
         document.getElementById('lv-goto-cheques-btn')?.addEventListener('click', () => { currentView = 'cheques'; renderRoot(); });
         document.getElementById('lv-toggle-list-btn')?.addEventListener('click', () => {
           ledgerViewState.listOpen = !ledgerViewState.listOpen;
-          renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+          renderLedgerView(el, biz); refreshIcons();
         });
-        el.querySelectorAll('[data-lv-type]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.partyType = btn.dataset.lvType; ledgerViewState.selectedName = ''; ledgerViewState.listOpen = true; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
-        el.querySelectorAll('[data-lv-pick]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.selectedName = btn.dataset.lvPick; ledgerViewState.listOpen = false; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-lv-type]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.partyType = btn.dataset.lvType; ledgerViewState.selectedName = ''; ledgerViewState.listOpen = true; renderLedgerView(el, biz); refreshIcons(); }));
+        el.querySelectorAll('[data-lv-pick]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.selectedName = btn.dataset.lvPick; ledgerViewState.listOpen = false; renderLedgerView(el, biz); refreshIcons(); }));
         el.querySelectorAll('[data-lv-quick-vouch]').forEach(btn => btn.addEventListener('click', () => {
           const vt = btn.dataset.lvQuickVouch;
           if (isParty && (vt === 'Payment' || vt === 'Receipt')) {
@@ -15754,7 +15773,7 @@ STRICT RULES:
             ledgerViewState.search = e.target.value;
             ledgerViewState.listOpen = true;
             const pos = e.target.selectionStart;
-            renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+            renderLedgerView(el, biz); refreshIcons();
             const n = document.getElementById('lv-search'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
           });
         }
@@ -15981,7 +16000,7 @@ STRICT RULES:
           pRec.hideFromSales = !pRec.hideFromSales;
           savePlatform(biz.id);
           showToast(pRec.hideFromSales ? `"${activeLedger.name}" hidden from Sales Billing window!` : `"${activeLedger.name}" visible in Sales Billing window again!`);
-          renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+          renderLedgerView(el, biz); refreshIcons();
         });
         const lvCredBtn = document.getElementById('lv-edit-credit-btn');
         if (lvCredBtn && activeParty) {
@@ -16014,7 +16033,7 @@ STRICT RULES:
               }
               savePlatform(biz.id); closeModal();
               showToast(`Saved Limit (${fmtINR(lim)}) & Alert (${days} days) for ${activeParty.name}`, 'success');
-              renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+              renderLedgerView(el, biz); refreshIcons();
             });
           });
         }
@@ -16063,7 +16082,7 @@ STRICT RULES:
               ledgerViewState.selectedParty = '';
               savePlatform(biz.id); closeModal();
               showToast(`Deleted ledger "${activeParty.name}"`, 'info');
-              renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+              renderLedgerView(el, biz); refreshIcons();
             });
             document.getElementById('lv-admin-form').addEventListener('submit', e => {
               e.preventDefault(); const fd = new FormData(e.target);
@@ -16081,7 +16100,7 @@ STRICT RULES:
               ledgerViewState.selectedParty = updated.name;
               savePlatform(biz.id); closeModal();
               showToast('Admin Ledger settings updated!', 'success');
-              renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+              renderLedgerView(el, biz); refreshIcons();
             });
           });
         }
@@ -16172,9 +16191,9 @@ STRICT RULES:
               <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm space-y-2.5">
                 <div class="flex items-center gap-2">
                   <input id="pr-search" value="${escapeHtml(partyRepState.search)}" placeholder="Search ${isSup ? 'supplier' : 'customer'} by name or phone..." class="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-xl" />
-                  <button id="pr-toggle-list-btn" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${(partyRepState.listOpen || !active) ? 'bg-slate-900 text-white border-slate-900' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}">${(partyRepState.listOpen || !active) ? 'Hide ▲' : `All (${list.length}) ▾`}</button>
+                  <button id="pr-toggle-list-btn" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${partyRepState.listOpen ? 'bg-slate-900 text-white border-slate-900' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}">${partyRepState.listOpen ? 'Hide ▲' : `All (${list.length}) ▾`}</button>
                 </div>
-                <div id="pr-list-wrap" class="${(partyRepState.listOpen || !active) ? 'block' : 'hidden lg:block'} space-y-1.5 max-h-[340px] lg:max-h-[520px] overflow-y-auto scrollbar-thin">
+                <div id="pr-list-wrap" class="${partyRepState.listOpen ? 'block' : 'hidden lg:block'} space-y-1.5 max-h-[340px] lg:max-h-[520px] overflow-y-auto scrollbar-thin">
                   ${list.length ? list.map(p => {
                     const mInfo = getMsmeInfo(p);
                     return `
@@ -16254,10 +16273,10 @@ STRICT RULES:
 
         document.getElementById('pr-toggle-list-btn')?.addEventListener('click', () => {
           partyRepState.listOpen = !partyRepState.listOpen;
-          renderPartyReports(el, biz); if (window.lucide) lucide.createIcons();
+          renderPartyReports(el, biz); refreshIcons();
         });
-        el.querySelectorAll('[data-pr-tab]').forEach(b => b.addEventListener('click', () => { partyRepState.tab = b.dataset.prTab; partyRepState.selected = ''; partyRepState.listOpen = true; renderPartyReports(el, biz); if (window.lucide) lucide.createIcons(); }));
-        el.querySelectorAll('[data-pr-pick]').forEach(b => b.addEventListener('click', () => { partyRepState.selected = b.dataset.prPick; partyRepState.listOpen = false; renderPartyReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-pr-tab]').forEach(b => b.addEventListener('click', () => { partyRepState.tab = b.dataset.prTab; partyRepState.selected = ''; partyRepState.listOpen = true; renderPartyReports(el, biz); refreshIcons(); }));
+        el.querySelectorAll('[data-pr-pick]').forEach(b => b.addEventListener('click', () => { partyRepState.selected = b.dataset.prPick; partyRepState.listOpen = false; renderPartyReports(el, biz); refreshIcons(); }));
         const prS = document.getElementById('pr-search');
         if (prS) {
           prS.addEventListener('focus', () => {
@@ -16301,7 +16320,7 @@ STRICT RULES:
           rec.udyamNo = inp ? inp.value.trim().toUpperCase() : '';
           savePlatform(biz.id);
           showToast(rec.isMsme ? `MSME (Sec 43B(h)) enabled for ${active.name} ✓` : `MSME flag removed for ${active.name}`);
-          renderPartyReports(el, biz); if (window.lucide) lucide.createIcons();
+          renderPartyReports(el, biz); refreshIcons();
         };
         const msmeSaveBtn = document.getElementById('pr-msme-save');
         if (msmeSaveBtn) msmeSaveBtn.addEventListener('click', saveMsme);
@@ -16311,7 +16330,7 @@ STRICT RULES:
         if (prMsmeAlertEl) prMsmeAlertEl.addEventListener('change', () => {
           setComplianceAlertFlag(biz, 'msme43bh45d', prMsmeAlertEl.checked);
           showToast(prMsmeAlertEl.checked ? 'MSME 45-Day Overdue alert ON' : 'MSME 45-Day Overdue alert OFF', 'info');
-          renderPartyReports(el, biz); if (window.lucide) lucide.createIcons();
+          renderPartyReports(el, biz); refreshIcons();
         });
       }
 
@@ -17024,10 +17043,10 @@ STRICT RULES:
           </div>
         `;
 
-        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.apTab; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.apTab; renderAccountingPro(el, biz); refreshIcons(); }));
         const fySel = document.getElementById('ap-fy-sel');
-        if (fySel) fySel.addEventListener('change', e => { st.fy = e.target.value; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); });
-        el.querySelectorAll('[data-ap-vtype]').forEach(b => b.addEventListener('click', () => { st.vType = b.dataset.apVtype; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+        if (fySel) fySel.addEventListener('change', e => { st.fy = e.target.value; renderAccountingPro(el, biz); refreshIcons(); });
+        el.querySelectorAll('[data-ap-vtype]').forEach(b => b.addEventListener('click', () => { st.vType = b.dataset.apVtype; renderAccountingPro(el, biz); refreshIcons(); }));
         const multiVBtn = document.getElementById('ap-open-multi-voucher');
         if (multiVBtn) multiVBtn.addEventListener('click', () => {
           const { suppliers, customers } = getPartyLedgers(biz);
@@ -17184,7 +17203,7 @@ STRICT RULES:
           if (caV.vouchRecCash2L && st.vType === 'Receipt' && (dr || '').toLowerCase().includes('cash') && amt >= 200000) {
             setTimeout(() => showToast('⚠️ IT Act Sec 269ST & Rule 114B: Cash receipt ≥ ₹2,00,000 attracts 100% penalty & requires Buyer PAN!', 'error'), 900);
           }
-          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccountingPro(el, biz); refreshIcons();
         });
         el.querySelectorAll('[data-del-vouch]').forEach(b => b.addEventListener('click', () => {
           const target = biz.vouchers.find(v => v.id === b.dataset.delVouch);
@@ -17192,7 +17211,7 @@ STRICT RULES:
           biz.vouchers = biz.vouchers.filter(v => v.id !== b.dataset.delVouch);
           if (target) logAuditEvent(biz, 'Delete', 'Voucher', `Deleted ${target.type} ${fmtINR(target.amount)} (${target.debitAccount})`);
           savePlatform(biz.id); showToast('Voucher deleted', 'info');
-          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccountingPro(el, biz); refreshIcons();
         }));
 
         const openStkInp = document.getElementById('ap-opening-stock-inp');
@@ -17200,7 +17219,7 @@ STRICT RULES:
           biz.fyOpeningStock[st.fy] = Math.max(0, Number(e.target.value) || 0);
           logAuditEvent(biz, 'Update', 'P&L', `Set Opening Stock for FY ${st.fy} to ${fmtINR(biz.fyOpeningStock[st.fy])}`);
           savePlatform(biz.id); showToast('Opening Stock updated ✓', 'success');
-          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccountingPro(el, biz); refreshIcons();
         });
 
         const carryBtn = document.getElementById('ap-carry-fy-btn');
@@ -17213,7 +17232,7 @@ STRICT RULES:
 
         el.querySelectorAll('[data-brs-chk]').forEach(cb => cb.addEventListener('change', () => {
           biz.brsCleared[cb.dataset.brsChk] = cb.checked;
-          savePlatform(biz.id); renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          savePlatform(biz.id); renderAccountingPro(el, biz); refreshIcons();
         }));
 
         const expTbBtn = document.getElementById('ap-exp-tb-btn');
@@ -17276,7 +17295,7 @@ STRICT RULES:
               biz.accountHeads.push({ id: 'ah_' + Date.now(), name: hName, group: hGrp, opening: hOpen, drCr: hDc });
             }
             savePlatform(biz.id); closeModal(); showToast('Account Head created ✓', 'success');
-            renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+            renderAccountingPro(el, biz); refreshIcons();
           });
         });
 
@@ -17300,7 +17319,7 @@ STRICT RULES:
             const [bk, rt, lbl] = String(fd.get('block')).split('|');
             biz.fixedAssets.push({ id: 'fa_' + Date.now(), name: fd.get('name').trim(), blockKey: bk, blockLabel: lbl, depRate: Number(rt) || 15, cost: Number(fd.get('cost')) || 0, purchaseDate: fd.get('purchaseDate') || todayISO(0), putToUseHalfYear: fd.get('halfYear') === 'on' });
             savePlatform(biz.id); closeModal(); showToast('Fixed asset added!', 'success');
-            renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+            renderAccountingPro(el, biz); refreshIcons();
           });
         });
 
@@ -17308,7 +17327,7 @@ STRICT RULES:
         if (postDepBtn) postDepBtn.addEventListener('click', () => {
           biz.vouchers.push({ id: 'v_' + Date.now(), type: 'Journal', date: todayISO(0), debitAccount: 'Depreciation Account', creditAccount: 'Owner Capital Account', amount: Number(totalDepCalc.toFixed(2)), narration: `FY ${st.fy} IT Act WDV Depreciation Posted`, createdBy: getActiveUser().name });
           savePlatform(biz.id); showToast(`Posted Depreciation Journal of ${fmtINR(totalDepCalc)}!`, 'success');
-          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccountingPro(el, biz); refreshIcons();
         });
 
         const tdsForm = document.getElementById('ap-tds-form');
@@ -17319,17 +17338,17 @@ STRICT RULES:
           const taxAmt = Number(((base * rate) / 100).toFixed(2));
           biz.tdsEntries.push({ id: 'tds_' + Date.now(), kind: fd.get('kind'), date: fd.get('date') || todayISO(0), section: sec, rate, party: fd.get('party').trim(), pan: (fd.get('pan') || '').trim().toUpperCase(), baseAmt: base, taxAmt });
           savePlatform(biz.id); showToast(`${fd.get('kind')} ${sec}: ${fmtINR(taxAmt)} recorded!`, 'success');
-          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccountingPro(el, biz); refreshIcons();
         });
         el.querySelectorAll('[data-del-tds]').forEach(b => b.addEventListener('click', () => {
           markRecordDeleted(biz, 'tdsEntries', b.dataset.delTds);
           biz.tdsEntries = biz.tdsEntries.filter(t => t.id !== b.dataset.delTds);
           savePlatform(biz.id); showToast('TDS/TCS entry removed', 'info');
-          renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons();
+          renderAccountingPro(el, biz); refreshIcons();
         }));
 
         const dedInp = document.getElementById('ap-80c-inp');
-        if (dedInp) dedInp.addEventListener('change', e => { st.taxRegimeDed = Math.max(0, Number(e.target.value) || 0); renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); });
+        if (dedInp) dedInp.addEventListener('change', e => { st.taxRegimeDed = Math.max(0, Number(e.target.value) || 0); renderAccountingPro(el, biz); refreshIcons(); });
       }
 
       // ================= STAFF ATTENDANCE (SELFIE + GPS GEOFENCE + BIOMETRIC) & PAYROLL =================
@@ -17695,7 +17714,7 @@ STRICT RULES:
         const runGpsVerification = async () => {
           st.gpsLoading = true;
           st.gpsError = null;
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
           try {
             const { pos, source } = await getLivePositionWithFallback();
             const lat = pos.coords.latitude, lng = pos.coords.longitude;
@@ -17720,7 +17739,7 @@ STRICT RULES:
             st.gpsLoading = false;
             showToast(st.gpsError.message, 'error');
           }
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         };
 
         el.innerHTML = `
@@ -17993,9 +18012,9 @@ STRICT RULES:
           </div>
         `;
 
-        el.querySelectorAll('[data-hr-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.hrTab; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-hr-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.hrTab; renderStaffHR(el, biz); refreshIcons(); }));
         const mInp = document.getElementById('hr-month-inp');
-        if (mInp) mInp.addEventListener('change', e => { st.month = e.target.value; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); });
+        if (mInp) mInp.addEventListener('change', e => { st.month = e.target.value; renderStaffHR(el, biz); refreshIcons(); });
         const gotoStaffBtn = document.getElementById('hr-goto-create-staff');
         if (gotoStaffBtn) gotoStaffBtn.addEventListener('click', () => { currentView = 'users'; renderRoot(); setTimeout(() => { const b = document.getElementById('create-user-btn'); if (b) b.click(); }, 60); });
 
@@ -18042,7 +18061,7 @@ STRICT RULES:
           const r = await verifyDeviceBiometric(activeU.username || activeU.name);
           st.bioVerified = r.ok;
           showToast(r.msg, r.ok ? 'success' : 'info');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         });
 
         // 4. Mandatory Selfie + Verified Location Punch In
@@ -18069,7 +18088,7 @@ STRICT RULES:
           });
           st.lastGps = null; st.gpsError = null;
           savePlatform(biz.id); showToast('Punched In with verified Selfie & Location ✓', 'success');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         });
 
         // 4b. Request Punch In with Admin Approval (ONLY on GPS/Network Error)
@@ -18090,14 +18109,14 @@ STRICT RULES:
           });
           st.gpsError = null;
           savePlatform(biz.id); showToast('Punch In submitted for Admin Approval ⏳', 'info');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         });
 
         const brkStart = document.getElementById('hr-break-start-btn');
         if (brkStart && myTodayRec) brkStart.addEventListener('click', () => {
           myTodayRec.breakStartTs = Date.now();
           savePlatform(biz.id); showToast('Interval / Break started', 'info');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         });
         const brkEnd = document.getElementById('hr-break-end-btn');
         if (brkEnd && myTodayRec) brkEnd.addEventListener('click', () => {
@@ -18106,7 +18125,7 @@ STRICT RULES:
             myTodayRec.breakStartTs = null;
           }
           savePlatform(biz.id); showToast('Resumed from break ✓', 'success');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         });
 
         // 4c. Mandatory Verified Location Punch Out
@@ -18130,7 +18149,7 @@ STRICT RULES:
           myTodayRec.outDist = st.lastGps.dist; myTodayRec.outApprovalStatus = 'approved';
           st.lastGps = null; st.gpsError = null;
           savePlatform(biz.id); showToast('Punched Out with verified Location ✓', 'success');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         });
 
         // 4d. Request Punch Out with Admin Approval (ONLY on GPS/Network Error)
@@ -18150,7 +18169,7 @@ STRICT RULES:
           myTodayRec.outApprovalNote = note;
           st.gpsError = null;
           savePlatform(biz.id); showToast('Punch Out submitted for Admin Approval ⏳', 'info');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         });
 
         // Admin Approve / Reject Location-Error Punches
@@ -18165,7 +18184,7 @@ STRICT RULES:
             rec.approvedBy = activeU.name;
           }
           savePlatform(biz.id); showToast(`Approved ${rec.userName}'s punch ✓`, 'success');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         }));
         el.querySelectorAll('[data-hr-reject-id]').forEach(btn => btn.addEventListener('click', () => {
           const rec = biz.attendance.find(a => a.id === btn.dataset.hrRejectId);
@@ -18178,7 +18197,7 @@ STRICT RULES:
             rec.approvedBy = activeU.name;
           }
           savePlatform(biz.id); showToast(`Rejected ${rec.userName}'s punch`, 'info');
-          renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          renderStaffHR(el, biz); refreshIcons();
         }));
 
         // Pin Shop GPS (using robust 2-stage GPS + Network fallback)
@@ -18191,7 +18210,7 @@ STRICT RULES:
             biz.hrConfig.shopLng = pos.coords.longitude;
             biz.hrConfig.radiusMeters = Number(document.getElementById('hr-radius-sel').value) || 150;
             savePlatform(biz.id); showToast(`Shop GPS Location pinned (${source}) ✓`, 'success');
-            renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+            renderStaffHR(el, biz); refreshIcons();
           } catch (errObj) {
             showToast((errObj && errObj.message) || 'Allow GPS permission to pin shop location', 'error');
           }
@@ -18205,7 +18224,7 @@ STRICT RULES:
           let rec = biz.staffSalaries.find(s => s.userId === uid);
           if (!rec) { rec = { userId: uid, monthlySalary: val, advance: 0 }; biz.staffSalaries.push(rec); }
           else rec.monthlySalary = val;
-          savePlatform(biz.id); renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+          savePlatform(biz.id); renderStaffHR(el, biz); refreshIcons();
         }));
         el.querySelectorAll('[data-hr-pay]').forEach(btn => btn.addEventListener('click', () => {
           const u = (biz.users || []).find(x => x.id === btn.dataset.hrPay);
@@ -18232,7 +18251,7 @@ STRICT RULES:
             biz.expenses.push({ id: 'ex_' + Date.now(), date: todayISO(0), expenseType: 'Daily Expense', book: 'Cash', category: 'Staff Salary', vendorName: u.name, vendorGstin: '', billNo: `SAL-${st.month}`, taxableAmount: amt, gstPct: 0, gstAmount: 0, netAmount: amt, notes: note });
             closeModal(); savePlatform(biz.id);
             showToast(`Paid ${fmtINR(amt)} to ${u.name} & updated balance ✓`, 'success');
-            renderStaffHR(el, biz); if (window.lucide) lucide.createIcons();
+            renderStaffHR(el, biz); refreshIcons();
           });
         }));
       }
@@ -18563,7 +18582,7 @@ STRICT RULES:
           </div>
         `;
 
-        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { accProState.tab = b.dataset.apTab; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { accProState.tab = b.dataset.apTab; renderAccountingPro(el, biz); refreshIcons(); }));
         document.getElementById('cc-add-form').addEventListener('submit', e => {
           e.preventDefault(); const fd = new FormData(e.target);
           biz.costCentres.push({ id: 'cc_' + Date.now(), name: (fd.get('name') || '').trim(), category: fd.get('category') || 'Department', annualBudget: Number(fd.get('annualBudget')) || 0 });
@@ -18771,7 +18790,7 @@ STRICT RULES:
           document.getElementById('chq-prev-print').addEventListener('click', () => window.print());
         };
 
-        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { accProState.tab = b.dataset.apTab; renderAccountingPro(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { accProState.tab = b.dataset.apTab; renderAccountingPro(el, biz); refreshIcons(); }));
         const amtInp = document.getElementById('chq-amt-inp');
         const wordsEl = document.getElementById('chq-words-preview');
         amtInp.addEventListener('input', () => { wordsEl.textContent = amtInp.value ? numberToIndianWords(amtInp.value) : 'Rupees in words will appear here...'; });
@@ -18897,7 +18916,7 @@ STRICT RULES:
           </div>
         `;
 
-        el.querySelectorAll('[data-hr-tab]').forEach(b => b.addEventListener('click', () => { hrState.tab = b.dataset.hrTab; renderStaffHR(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-hr-tab]').forEach(b => b.addEventListener('click', () => { hrState.tab = b.dataset.hrTab; renderStaffHR(el, biz); refreshIcons(); }));
         document.getElementById('stat-month-inp').addEventListener('change', e => { hrState.month = e.target.value; renderStatutoryPayrollView(el, biz); });
         document.getElementById('stat-ecr-csv').addEventListener('click', () => {
           const csv = [['UAN', 'Staff Name', 'PAN', 'ESIC No', 'Gross Wages', 'EPF Wages', 'Emp EPF (12%)', 'EPS (8.33%)', 'Empr EPF (3.67%)', 'Emp ESI (0.75%)', 'Empr ESI (3.25%)', 'Prof Tax', 'Net Pay']];
@@ -19430,7 +19449,7 @@ STRICT RULES:
           </div>
         `;
 
-        el.querySelectorAll('[data-gf-tab]').forEach(b => b.addEventListener('click', () => { gstFilingState.tab = b.dataset.gfTab; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-gf-tab]').forEach(b => b.addEventListener('click', () => { gstFilingState.tab = b.dataset.gfTab; renderGstFilings(el, biz); refreshIcons(); }));
 
         // NIC E-Invoice IRP v1.1 JSON Builder (Strict Portal-Compliant Schema)
         const mapNicUqc = (u) => {
@@ -19545,7 +19564,7 @@ STRICT RULES:
           biz.city = locV; biz.pincode = pinV;
           savePlatform(biz.id);
           showToast('Seller Location & PIN saved for NIC E-Invoice!', 'success');
-          renderGstFilings(el, biz); if (window.lucide) lucide.createIcons();
+          renderGstFilings(el, biz); refreshIcons();
         });
         const dlJsonBlob = (obj, fname) => {
           const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
@@ -19599,10 +19618,10 @@ STRICT RULES:
             s.ackDate = (fd.get('ackDate') || '').trim();
             savePlatform(biz.id); closeModal();
             showToast(`IRN saved for ${s.invoiceNo} ✓`, 'success');
-            renderGstFilings(el, biz); if (window.lucide) lucide.createIcons();
+            renderGstFilings(el, biz); refreshIcons();
           });
         }));
-        document.getElementById('gf-period-type').addEventListener('change', e => { gstFilingState.periodType = e.target.value; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); });
+        document.getElementById('gf-period-type').addEventListener('change', e => { gstFilingState.periodType = e.target.value; renderGstFilings(el, biz); refreshIcons(); });
         const mInp = document.getElementById('gf-month'); if (mInp) mInp.addEventListener('change', e => { gstFilingState.month = e.target.value; renderGstFilings(el, biz); });
         const fyInp = document.getElementById('gf-fy'); if (fyInp) fyInp.addEventListener('change', e => { gstFilingState.fy = e.target.value; renderGstFilings(el, biz); });
         const qInp = document.getElementById('gf-quarter'); if (qInp) qInp.addEventListener('change', e => { gstFilingState.quarter = e.target.value; renderGstFilings(el, biz); });
@@ -19637,11 +19656,11 @@ STRICT RULES:
             const missingBooks = g2bInvs.filter((_, i) => !used2b.has(i));
             gstFilingState.recon2bResults = { matched, mismatch, missing2b, missingBooks };
             showToast(`Reconciled ${purs.length} purchases vs ${g2bInvs.length} GSTR-2B invoices!`, 'success');
-            renderGstFilings(el, biz); if (window.lucide) lucide.createIcons();
+            renderGstFilings(el, biz); refreshIcons();
           } catch (err) { showToast('Invalid GSTR-2B JSON file', 'error'); }
         });
 
-        el.querySelectorAll('[data-hsn-view]').forEach(b => b.addEventListener('click', () => { gf.hsnView = b.dataset.hsnView; renderGstFilings(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-hsn-view]').forEach(b => b.addEventListener('click', () => { gf.hsnView = b.dataset.hsnView; renderGstFilings(el, biz); refreshIcons(); }));
         const hsnCheckBtn = document.getElementById('gf-hsn-check-btn');
         if (hsnCheckBtn) hsnCheckBtn.addEventListener('click', () => {
           const val = (document.getElementById('gf-hsn-check-inp').value || '').trim();
@@ -20629,7 +20648,7 @@ STRICT RULES:
         el.querySelectorAll('[data-ag-mode]').forEach(btn => btn.addEventListener('click', () => {
           if (!window._ageingState) window._ageingState = { mode: 'receivables', search: '' };
           window._ageingState.mode = btn.dataset.agMode;
-          renderReports(el, biz); if (window.lucide) lucide.createIcons();
+          renderReports(el, biz); refreshIcons();
         }));
         const agSearch = document.getElementById('ag-search-inp');
         if (agSearch) agSearch.addEventListener('input', e => {
@@ -20651,12 +20670,12 @@ STRICT RULES:
           showToast('Bill-wise Ageing CSV exported for CA!', 'success');
         });
         const rvType = document.getElementById('rep-v-type');
-        if (rvType) rvType.addEventListener('change', e => { f.voucherType = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
+        if (rvType) rvType.addEventListener('change', e => { f.voucherType = e.target.value; renderReports(el, biz); refreshIcons(); });
         const rvMode = document.getElementById('rep-v-mode');
-        if (rvMode) rvMode.addEventListener('change', e => { f.voucherMode = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
+        if (rvMode) rvMode.addEventListener('change', e => { f.voucherMode = e.target.value; renderReports(el, biz); refreshIcons(); });
         const rvUser = document.getElementById('rep-v-user');
-        if (rvUser) rvUser.addEventListener('change', e => { f.voucherUser = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
-        el.querySelectorAll('[data-move-f]').forEach(btn => btn.addEventListener('click', () => { f.moveFilter = btn.dataset.moveF; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        if (rvUser) rvUser.addEventListener('change', e => { f.voucherUser = e.target.value; renderReports(el, biz); refreshIcons(); });
+        el.querySelectorAll('[data-move-f]').forEach(btn => btn.addEventListener('click', () => { f.moveFilter = btn.dataset.moveF; renderReports(el, biz); refreshIcons(); }));
         el.querySelectorAll('[data-sale-info]').forEach(btn => btn.addEventListener('click', () => {
           const s = (biz.sales || []).find(x => x.id === btn.dataset.saleInfo);
           if (!s) return;
@@ -20677,25 +20696,25 @@ STRICT RULES:
           `, 'max-w-md');
           document.getElementById('close-sinfo').addEventListener('click', closeModal);
         }));
-        el.querySelectorAll('[data-sales-sub]').forEach(btn => btn.addEventListener('click', () => { f.salesSub = btn.dataset.salesSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
-        el.querySelectorAll('[data-pur-sub]').forEach(btn => btn.addEventListener('click', () => { f.purSub = btn.dataset.purSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
-        el.querySelectorAll('[data-gst-sub]').forEach(btn => btn.addEventListener('click', () => { f.gstSub = btn.dataset.gstSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
-        el.querySelectorAll('[data-book-sub]').forEach(btn => btn.addEventListener('click', () => { f.bookSub = btn.dataset.bookSub; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-sales-sub]').forEach(btn => btn.addEventListener('click', () => { f.salesSub = btn.dataset.salesSub; renderReports(el, biz); refreshIcons(); }));
+        el.querySelectorAll('[data-pur-sub]').forEach(btn => btn.addEventListener('click', () => { f.purSub = btn.dataset.purSub; renderReports(el, biz); refreshIcons(); }));
+        el.querySelectorAll('[data-gst-sub]').forEach(btn => btn.addEventListener('click', () => { f.gstSub = btn.dataset.gstSub; renderReports(el, biz); refreshIcons(); }));
+        el.querySelectorAll('[data-book-sub]').forEach(btn => btn.addEventListener('click', () => { f.bookSub = btn.dataset.bookSub; renderReports(el, biz); refreshIcons(); }));
 
         const bindFilter = (id, key) => {
           const inp = document.getElementById(id);
           if (!inp) return;
-          inp.addEventListener('change', e => { f[key] = e.target.value; renderReports(el, biz); if (window.lucide) lucide.createIcons(); });
+          inp.addEventListener('change', e => { f[key] = e.target.value; renderReports(el, biz); refreshIcons(); });
         };
         bindFilter('rf-from', 'fromDate'); bindFilter('rf-to', 'toDate');
         bindFilter('rf-min', 'minAmt'); bindFilter('rf-max', 'maxAmt');
         bindFilter('rf-item', 'itemQuery'); bindFilter('rf-party', 'partyQuery');
 
-        el.querySelectorAll('[data-rf-pay]').forEach(btn => btn.addEventListener('click', () => { f.payMode = btn.dataset.rfPay; renderReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-rf-pay]').forEach(btn => btn.addEventListener('click', () => { f.payMode = btn.dataset.rfPay; renderReports(el, biz); refreshIcons(); }));
         const clearF = document.getElementById('rep-clear-filters');
         if (clearF) clearF.addEventListener('click', () => {
           f.fromDate = ''; f.toDate = ''; f.minAmt = ''; f.maxAmt = ''; f.itemQuery = ''; f.partyQuery = ''; f.payMode = 'ALL';
-          renderReports(el, biz); if (window.lucide) lucide.createIcons();
+          renderReports(el, biz); refreshIcons();
         });
 
         document.getElementById('export-report-csv').addEventListener('click', () => {
@@ -20986,7 +21005,7 @@ STRICT RULES:
           const uid = btn.dataset.togglePerms;
           if (expandedStaffPerms.has(uid)) expandedStaffPerms.delete(uid);
           else expandedStaffPerms.add(uid);
-          renderUsers(el, biz); if (window.lucide) lucide.createIcons();
+          renderUsers(el, biz); refreshIcons();
         }));
         el.querySelectorAll('[data-edit-user]').forEach(btn => btn.addEventListener('click', () => {
           const u = biz.users.find(x => x.id === btn.dataset.editUser);
@@ -22898,14 +22917,14 @@ STRICT RULES:
 
         if (apiKey && isPdf) {
           purchaseForm.scanStatus = `AI reading "${file.name}" with Gemini Vision...`;
-          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          renderPurchase(el, biz); refreshIcons();
           try {
             const aiRes = await extractBillWithGeminiAI(file, apiKey);
             purchaseForm.pasteText = aiRes.rawText;
             const count = applyParsedBillToPurchaseForm(aiRes.parsed, biz);
             purchaseForm.scanStatus = `AI Scan Complete! Detected ${aiRes.parsed.supplierName || 'Supplier'} & ${count} item(s). Verify details, set ESP, and confirm to save.`;
             showToast(`AI extracted ${count} items! Review & set ESP.`);
-            renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+            renderPurchase(el, biz); refreshIcons();
             return;
           } catch (err) {
             window.__lastAiScanErr = (err && err.message) ? err.message : 'Error';
@@ -22915,7 +22934,7 @@ STRICT RULES:
 
         if (isPdf) {
           purchaseForm.scanStatus = `Reading PDF "${file.name}"...`;
-          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          renderPurchase(el, biz); refreshIcons();
           try {
             const { parsed, rawText } = await extractStructuredPDF(file, biz.settings.gstin);
             purchaseForm.pasteText = rawText;
@@ -22929,10 +22948,10 @@ STRICT RULES:
             purchaseForm.scanStatus = `Could not read PDF "${file.name}" (${pdfMsg}). Try Camera Scan or Paste Text.`;
             showToast('PDF read failed: ' + pdfMsg, 'error');
           }
-          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          renderPurchase(el, biz); refreshIcons();
         } else if (isImg) {
           purchaseForm.scanStatus = 'Preparing photo (optimizing memory)... please wait.';
-          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          renderPurchase(el, biz); refreshIcons();
           const objUrl = URL.createObjectURL(file);
           const tmpImg = new Image();
           tmpImg.onload = async () => {
@@ -22957,7 +22976,7 @@ STRICT RULES:
           purchaseForm.pasteText = rawText;
           const count = applyParsedBillToPurchaseForm(parseBillText(rawText, biz.settings.gstin), biz);
           purchaseForm.scanStatus = `Read ${file.name}: extracted ${count} item(s). Review & set ESP.`;
-          renderPurchase(el, biz); if (window.lucide) lucide.createIcons();
+          renderPurchase(el, biz); refreshIcons();
         }
       }
 
@@ -23028,7 +23047,7 @@ STRICT RULES:
             currentView = 'purchase';
             purchaseForm.subTab = 'entry';
             renderTenantShell();
-            if (window.lucide) lucide.createIcons();
+            refreshIcons();
             const biz = getCurrentBusiness();
             const contentEl = document.getElementById('app-content');
             if (!biz || !contentEl) { __sharedBillBusy = false; return; }
@@ -23056,7 +23075,7 @@ STRICT RULES:
               purchaseForm.scanStatus = `Imported shared bill text (${cnt} item(s)). Review & set ESP.`;
               showToast(`Imported shared bill text (${cnt} items)!`, 'success');
               renderPurchase(contentEl, biz);
-              if (window.lucide) lucide.createIcons();
+              refreshIcons();
             }
           } catch (impErr) {
             showToast('Could not import shared bill: ' + (impErr && impErr.message ? impErr.message : 'Unknown error'), 'error');
