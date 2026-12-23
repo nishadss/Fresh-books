@@ -558,12 +558,16 @@ create policy "Allow public access to erp_store"
 
       let appLang = localStorage.getItem('fb_erp_lang') || 'en';
       const ML_LABELS = {
-        dashboard: 'ഹോം (ക്വിക്ക് എൻട്രി)', sales: 'സെയിൽസ് / പുതിയ ബിൽ', purchase: 'പർച്ചേസ് എൻട്രി',
-        inventory: 'സ്റ്റോക്ക് എൻട്രി & കറക്ഷൻ', product_master: 'പ്രോഡക്റ്റ് മാസ്റ്റർ', orders_quotes: 'ഓർഡറുകൾ & ക്വട്ടേഷൻ',
-        returns: 'റിട്ടേൺസ് (സെയിൽസ് / പർച്ചേസ്)', daily_closing: 'കൗണ്ടർ മാനേജ്മെന്റ് (ഓപ്പണിങ് / ക്ലോസിങ്)',
-        accounts: 'പേയ്മെന്റ് & റെസീപ്റ്റ്', party_reports: 'കസ്റ്റമർ & സപ്ലയേഴ്സ്', ledger_view: 'ലെഡ്ജർ മാസ്റ്റർ',
-        item_details: 'ഐറ്റം ഡീറ്റെയിൽസ്', expenses: 'ചെലവുകൾ (എക്സ്പെൻസ്)', reports: 'റിപ്പോർട്ടുകൾ',
-        gst_filings: 'ജി.എസ്.ടി ഫയലിംഗ് (GSTR)', accounting_pro: 'അക്കൗണ്ടിംഗ് & ഇൻകം ടാക്സ്', staff_hr: 'സ്റ്റാഫ് അറ്റൻഡൻസ് & സാലറി', users: 'സ്റ്റാഫ് & പെർമിഷൻസ്', settings: 'സെറ്റിംഗ്സ്'
+        dashboard: 'ഹോം (ക്വിക്ക് എൻട്രി)', my_attendance: 'എന്റെ അറ്റൻഡൻസ് & ടൈമർ', activity_log: 'ദൈനംദിന പ്രവർത്തനങ്ങൾ / ഡേ ബുക്ക്',
+        sales: 'സെയിൽസ് / പുതിയ ബിൽ', purchase: 'പർച്ചേസ് എൻട്രി',
+        inventory: 'സ്റ്റോക്ക് എൻട്രി & കറക്ഷൻ', production: 'പ്രൊഡക്ഷൻ & റീപാക്കിംഗ്', product_master: 'പ്രോഡക്റ്റ് മാസ്റ്റർ',
+        orders_quotes: 'ഓർഡറുകൾ & ക്വട്ടേഷൻ', returns: 'റിട്ടേൺസ് (സെയിൽസ് / പർച്ചേസ്)',
+        daily_closing: 'കൗണ്ടർ മാനേജ്മെന്റ് (ഓപ്പണിങ് / ക്ലോസിങ്)', accounts: 'പേയ്മെന്റ് & റെസീപ്റ്റ്',
+        cheques: 'ചെക്കുകൾ & PDC', party_reports: 'കസ്റ്റമർ & സപ്ലയേഴ്സ്', ledger_view: 'ലെഡ്ജർ വ്യൂ',
+        item_details: 'ഐറ്റം ഡീറ്റെയിൽസ്', expenses: 'ചെലവുകൾ (എക്സ്പെൻസ്)', reports: 'ബിസിനസ് റിപ്പോർട്ടുകൾ',
+        gst_filings: 'ജി.എസ്.ടി ഫയലിംഗ് (GSTR)', accounting_pro: 'അക്കൗണ്ടിംഗ് & ഇൻകം ടാക്സ്',
+        staff_hr: 'സ്റ്റാഫ് അറ്റൻഡൻസ് & സാലറി', users: 'സ്റ്റാഫ് & പെർമിഷൻസ്', settings: 'ബിസിനസ് സെറ്റിംഗ്സ്',
+        reminders: 'നോട്ട്സ് & റിമൈൻഡറുകൾ', shortcuts_guide: 'ഷോർട്ട്കട്ട് കീകൾ'
       };
       function trNav(id, fallback) { return appLang === 'ml' && ML_LABELS[id] ? ML_LABELS[id] : fallback; }
 
@@ -859,7 +863,277 @@ create policy "Allow public access to erp_store"
         '✂ Crop / Rotate': '✂ ക്രോപ്പ് / തിരിക്കുക',
         'Download Backup (JSON)': 'ബാക്കപ്പ് ഡൗൺലോഡ് (JSON)',
         'Restore from Backup': 'ബാക്കപ്പ് റീസ്റ്റോർ ചെയ്യുക',
-        'Save Settings': 'സെറ്റിംഗ്സ് സേവ് ചെയ്യുക'
+        'Save Settings': 'സെറ്റിംഗ്സ് സേവ് ചെയ്യുക',
+
+        // ================= COMPREHENSIVE FULL-APP MALAYALAM DICTIONARY =================
+        // Mobile & Desktop Dashboard, Quick Actions, Bottom Nav & Header
+        'Store Dashboard': 'സ്റ്റോർ ഡാഷ്ബോർഡ്',
+        'STORE DASHBOARD': 'സ്റ്റോർ ഡാഷ്ബോർഡ്',
+        "Today's Sales": 'ഇന്നത്തെ സെയിൽസ്',
+        'Cash + Bank': 'ക്യാഷ് + ബാങ്ക്',
+        'To Collect': 'കിട്ടാനുള്ളത്',
+        'To Pay': 'കൊടുക്കാനുള്ളത്',
+        'Quick Actions': 'ക്വിക്ക് ആക്ഷൻസ്',
+        '1-Tap Access': 'ഒറ്റ-ടാപ്പ് ആക്സസ്',
+        'Quick Bill': 'ക്വിക്ക് ബിൽ',
+        'Purchase': 'പർച്ചേസ്',
+        'Payment': 'പേയ്മെന്റ്',
+        'Receipt': 'റെസീപ്റ്റ്',
+        'Bank Book': 'ബാങ്ക് ബുക്ക്',
+        'Cash Book': 'ക്യാഷ് ബുക്ക്',
+        'Stock': 'സ്റ്റോക്ക്',
+        'Parties': 'പാർട്ടികൾ',
+        'Daily Activity': 'ദൈനംദിന പ്രവർത്തനങ്ങൾ',
+        'Daily Activity / Day Book': 'ദൈനംദിന പ്രവർത്തനങ്ങൾ / ഡേ ബുക്ക്',
+        'Live': 'ലൈവ്',
+        'Expenses': 'ചെലവുകൾ',
+        'Counter Close': 'കൗണ്ടർ ക്ലോസ്',
+        'GST & Reports': 'GST & റിപ്പോർട്ടുകൾ',
+        'Pay / Rec': 'പേ / റെസീപ്റ്റ്',
+        'Pay & Receipt': 'പേ & റെസീപ്റ്റ്',
+        'More': 'കൂടുതൽ',
+        'Banking & Quick Cash': 'ബാങ്കിംഗ് & ക്വിക്ക് ക്യാഷ്',
+        'All App Modules': 'എല്ലാ ആപ്പ് വിഭാഗങ്ങളും',
+        'All Modules': 'എല്ലാ വിഭാഗങ്ങളും',
+        'Quick App Menu': 'ക്വിക്ക് ആപ്പ് മെനു',
+        'Quick Jump': 'ക്വിക്ക് ജമ്പ്',
+        'Theme': 'തീം',
+        'Install App': 'ആപ്പ് ഇൻസ്റ്റാൾ',
+        'Upgrade': 'അപ്ഗ്രേഡ്',
+        'Back': 'തിരികെ',
+        'Super Admin': 'സൂപ്പർ അഡ്മിൻ',
+        'Popular': 'പോപ്പുലർ',
+        'Popular Items': 'പോപ്പുലർ ഐറ്റംസ്',
+        'Top Selling': 'ഏറ്റവും കൂടുതൽ വിറ്റത്',
+        'Top Selling Items': 'ഏറ്റവും കൂടുതൽ വിറ്റ ഐറ്റംസ്',
+        'Fast Moving': 'വേഗത്തിൽ വിൽക്കുന്നവ',
+        'Alerts': 'അലേർട്ടുകൾ',
+        'Smart Store Alerts': 'സ്റ്റോർ അലേർട്ടുകൾ',
+        'Record Entry': 'എൻട്രി രേഖപ്പെടുത്തുക',
+        'Check Item History': 'ഐറ്റം ഹിസ്റ്ററി കാണുക',
+        'Add Expense': 'ചെലവ് ചേർക്കുക',
+        'Business & Personal': 'ബിസിനസ് & പേഴ്സണൽ',
+        'Product Lookup': 'പ്രോഡക്റ്റ് തിരയുക',
+        'Daily / Petty / GST': 'ദൈനംദിന / പെറ്റി / GST',
+        'Attendance': 'അറ്റൻഡൻസ്',
+        'My Attendance': 'എന്റെ അറ്റൻഡൻസ്',
+        'My Attendance & Timer': 'എന്റെ അറ്റൻഡൻസ് & ടൈമർ',
+        'My Working Time': 'എന്റെ ജോലി സമയം',
+        'My Salary': 'എന്റെ ശമ്പളം',
+        'My Activity': 'എന്റെ പ്രവർത്തനങ്ങൾ',
+        'Punch In': 'പഞ്ച് ഇൻ',
+        'Punch Out': 'പഞ്ച് ഔട്ട്',
+        'Pause': 'പോസ്',
+        'Resume': 'തുടരുക',
+        'Working': 'ജോലിയിൽ',
+        'Paused': 'താൽക്കാലികമായി നിർത്തി',
+        'Not Punched In': 'പഞ്ച് ഇൻ ചെയ്തിട്ടില്ല',
+        'Present': 'ഹാജർ',
+        'Absent': 'അബ്സന്റ്',
+        'Half Day': 'ഹാഫ് ഡേ',
+        'Production & Repacking': 'പ്രൊഡക്ഷൻ & റീപാക്കിംഗ്',
+        'Orders & Quotations': 'ഓർഡറുകൾ & ക്വട്ടേഷൻ',
+        'Returns (Sales / Pur)': 'റിട്ടേൺസ് (സെയിൽസ് / പർച്ചേസ്)',
+        'Counter Management': 'കൗണ്ടർ മാനേജ്മെന്റ്',
+        'Cheques & PDC': 'ചെക്കുകൾ & PDC',
+        'Customer & Suppliers': 'കസ്റ്റമർ & സപ്ലയേഴ്സ്',
+        'Ledger View': 'ലെഡ്ജർ വ്യൂ',
+        'Item Details': 'ഐറ്റം ഡീറ്റെയിൽസ്',
+        'Business Reports': 'ബിസിനസ് റിപ്പോർട്ടുകൾ',
+        'GST Filings (GSTR)': 'ജി.എസ്.ടി ഫയലിംഗ് (GSTR)',
+        'Accounting & Tax': 'അക്കൗണ്ടിംഗ് & ടാക്സ്',
+        'Staff Attendance & Payroll': 'സ്റ്റാഫ് അറ്റൻഡൻസ് & സാലറി',
+        'Staff & Permissions': 'സ്റ്റാഫ് & പെർമിഷൻസ്',
+        'Business Settings': 'ബിസിനസ് സെറ്റിംഗ്സ്',
+        'Notes & Reminders': 'നോട്ട്സ് & റിമൈൻഡറുകൾ',
+        'Shortcut Keys': 'ഷോർട്ട്കട്ട് കീകൾ',
+        'Access Restricted': 'പ്രവേശനം പരിമിതപ്പെടുത്തിയിരിക്കുന്നു',
+
+        // Sales POS & Purchase Entry
+        'New Sales Bill': 'പുതിയ സെയിൽസ് ബിൽ',
+        'Saved Bills': 'സേവ് ചെയ്ത ബില്ലുകൾ',
+        'Day-End Z-Report': 'ഡേ-എൻഡ് Z-റിപ്പോർട്ട്',
+        'Walk-in Customer': 'വാക്ക്-ഇൻ കസ്റ്റമർ',
+        'Customer / Party': 'കസ്റ്റമർ / പാർട്ടി',
+        'CUSTOMER / PARTY': 'കസ്റ്റമർ / പാർട്ടി',
+        'Phone / GSTIN': 'ഫോൺ / GSTIN',
+        'PHONE / GSTIN': 'ഫോൺ / GSTIN',
+        'Bill Date': 'ബിൽ തീയതി',
+        'BILL DATE': 'ബിൽ തീയതി',
+        'GST & Rate': 'GST & നിരക്ക്',
+        'GST & RATE': 'GST & നിരക്ക്',
+        'Payment Mode': 'പേയ്മെന്റ് രീതി',
+        'PAYMENT MODE': 'പേയ്മെന്റ് രീതി',
+        'Cash': 'ക്യാഷ്',
+        'UPI': 'UPI',
+        'Card': 'കാർഡ്',
+        'Credit': 'ക്രെഡിറ്റ്',
+        'Split': 'സ്പ്ലിറ്റ്',
+        'Cheque': 'ചെക്ക്',
+        'Cash Counter': 'ക്യാഷ് കൗണ്ടർ',
+        'Bank / UPI': 'ബാങ്ക് / UPI',
+        'Cheque (Bank)': 'ചെക്ക് (ബാങ്ക്)',
+        'Cash Tendered': 'ലഭിച്ച ക്യാഷ്',
+        'Change Return': 'തിരിച്ചു നൽകേണ്ടത്',
+        'Clear Bill': 'ബിൽ ക്ലിയർ ചെയ്യുക',
+        'Clear': 'ക്ലിയർ',
+        'Save & Print': 'സേവ് & പ്രിന്റ്',
+        'Save Bill': 'ബിൽ സേവ് ചെയ്യുക',
+        'Confirm & Final Save': 'കൺഫേം & സേവ് ചെയ്യുക',
+        'Print / Save': 'പ്രിന്റ് / സേവ്',
+        'Taxable Value': 'ടാക്സബിൾ തുക',
+        'Taxable': 'ടാക്സബിൾ',
+        'Input GST (ITC)': 'ഇൻപുട്ട് GST (ITC)',
+        'Round Off': 'റൗണ്ട് ഓഫ്',
+        'Grand Total': 'ആകെ തുക',
+        'Bill Total': 'ബിൽ ആകെ',
+        'Net Total': 'ആകെ തുക',
+        'Sub Total': 'സബ് ടോട്ടൽ',
+        'Discount': 'ഡിസ്കൗണ്ട്',
+        'Incl.': 'ടാക്സ് ഉൾപ്പെടെ',
+        'Excl.': 'ടാക്സ് പുറമെ',
+        'Add Item': 'ഐറ്റം ചേർക്കുക',
+        'Quick Stock Entry': 'ക്വിക്ക് സ്റ്റോക്ക് എൻട്രി',
+        'Landing/Pc': 'ലാൻഡിംഗ്/പീസ്',
+        'Buy Rate': 'വാങ്ങിയ വില',
+        'Sale Rate': 'വിൽപ്പന വില',
+        'Margin %': 'മാർജിൻ %',
+        'HSN Code': 'HSN കോഡ്',
+        'Product Name': 'ഉൽപ്പന്നത്തിന്റെ പേര്',
+        'Item Name': 'ഐറ്റത്തിന്റെ പേര്',
+        'Total Qty': 'ആകെ എണ്ണം',
+        'Qty': 'എണ്ണം',
+        'Rate': 'നിരക്ക്',
+        'Amount': 'തുക',
+        'Total': 'ആകെ',
+        'Status': 'സ്റ്റാറ്റസ്',
+        'Action': 'നടപടി',
+        'Actions': 'നടപടികൾ',
+        'Edit': 'എഡിറ്റ്',
+        'Delete': 'ഡിലീറ്റ്',
+        'Del': 'നീക്കുക',
+        'Remove': 'നീക്കുക',
+        'Cancel': 'റദ്ദാക്കുക',
+        'Close': 'അടയ്ക്കുക',
+        'Save': 'സേവ്',
+        'Apply': 'പ്രയോഗിക്കുക',
+        'Search': 'തിരയുക',
+        'Filter': 'ഫിൽട്ടർ',
+        'Reset': 'റീസെറ്റ്',
+        'Showing': 'കാണിക്കുന്നത്',
+        'All': 'എല്ലാം',
+        'Today': 'ഇന്ന്',
+        'Yesterday': 'ഇന്നലെ',
+        'This Week': 'ഈ ആഴ്ച',
+        'This Month': 'ഈ മാസം',
+        'This Year': 'ഈ വർഷം',
+        'From Date': 'തീയതി മുതൽ',
+        'To Date': 'തീയതി വരെ',
+        'Date': 'തീയതി',
+        'Date & Time': 'തീയതിയും സമയവും',
+        'Time': 'സമയം',
+        'Mode': 'രീതി',
+        'Type': 'തരം',
+        'Category': 'വിഭാഗം',
+        'Party': 'പാർട്ടി',
+        'Customer': 'കസ്റ്റമർ',
+        'Customers': 'കസ്റ്റമേഴ്സ്',
+        'Supplier': 'സപ്ലയർ',
+        'Suppliers': 'സപ്ലയേഴ്സ്',
+        'Supermarket': 'സൂപ്പർമാർക്കറ്റ്',
+        'Personal': 'പേഴ്സണൽ',
+        'Personal / Owner': 'പേഴ്സണൽ / ഉടമ',
+        'Book': 'ബുക്ക്',
+        'Particulars': 'വിവരങ്ങൾ',
+        'Narration': 'കുറിപ്പ്',
+        'Remarks': 'കുറിപ്പുകൾ',
+        'Phone': 'ഫോൺ',
+        'Address': 'വിലാസം',
+        'Invoice #': 'ഇൻവോയ്സ് #',
+        'Bill #': 'ബിൽ #',
+        'Item': 'ഐറ്റം',
+        'Product': 'ഉൽപ്പന്നം',
+        'Products': 'ഉൽപ്പന്നങ്ങൾ',
+        'Purchases': 'പർച്ചേസുകൾ',
+        'Sales': 'സെയിൽസ്',
+        'Statement': 'സ്റ്റേറ്റ്മെന്റ്',
+        'Export / Save As': 'എക്സ്പോർട്ട് / സേവ്',
+        'Opening Balance': 'ഓപ്പണിംഗ് ബാലൻസ്',
+        'Closing Balance': 'ക്ലോസിംഗ് ബാലൻസ്',
+        'Pending Balance': 'ബാക്കി തുക',
+        'Pending Due': 'ബാക്കി തുക',
+        'Pending Payable': 'കൊടുക്കാനുള്ള ബാക്കി',
+        'Total Paid': 'ആകെ കൊടുത്തത്',
+        'Received': 'ലഭിച്ചത്',
+        'Paid': 'കൊടുത്തത്',
+        'Paid / Returns': 'കൊടുത്തത് / റിട്ടേൺസ്',
+        'Recd / Returns': 'ലഭിച്ചത് / റിട്ടേൺസ്',
+        'Total Debit (Dr)': 'ആകെ ഡെബിറ്റ് (Dr)',
+        'Total Credit (Cr)': 'ആകെ ക്രെഡിറ്റ് (Cr)',
+        'Debit (Dr)': 'ഡെബിറ്റ് (Dr)',
+        'Credit (Cr)': 'ക്രെഡിറ്റ് (Cr)',
+        'Balance': 'ബാലൻസ്',
+        'Due': 'ബാക്കി',
+
+        // Payment & Receipt + Cheques & PDC Reconciliation
+        'Record Payment or Receipt': 'പേയ്മെന്റ് അല്ലെങ്കിൽ റെസീപ്റ്റ് രേഖപ്പെടുത്തുക',
+        'Payment (Out)': 'പേയ്മെന്റ് (പുറത്തേക്ക്)',
+        'Receipt (In)': 'റെസീപ്റ്റ് (വരവ്)',
+        'Payment (To Supplier / Out)': 'പേയ്മെന്റ് (സപ്ലയർക്ക് / പുറത്തേക്ക്)',
+        'Receipt (From Customer / In)': 'റെസീപ്റ്റ് (കസ്റ്റമറിൽ നിന്ന് / വരവ്)',
+        'Mode & Amount': 'രീതിയും തുകയും',
+        'Split Mode': 'സ്പ്ലിറ്റ് മോഡ്',
+        'Fill Due': 'ബാക്കി നിറയ്ക്കുക',
+        'Go to Ledger': 'ലെഡ്ജറിലേക്ക് പോകുക',
+        'Ledger': 'ലെഡ്ജർ',
+        'Pay Now': 'പേയ്മെന്റ് നൽകുക',
+        'Receive Now': 'തുക സ്വീകരിക്കുക',
+        'All Entries': 'എല്ലാ എൻട്രികളും',
+        'Supplier Name': 'സപ്ലയറുടെ പേര്',
+        'Customer Name': 'കസ്റ്റമറുടെ പേര്',
+        'Cheques & PDC Bank Reconciliation': 'ചെക്കുകൾ & PDC ബാങ്ക് റീകൺസിലിയേഷൻ',
+        'Cheque Receipt': 'ചെക്ക് റെസീപ്റ്റ്',
+        'Cheque Payment': 'ചെക്ക് പേയ്മെന്റ്',
+        'In Hand (To Deposit)': 'കൈയിലുള്ളത് (നിക്ഷേപിക്കാൻ)',
+        'Deposited (Clearing)': 'ബാങ്കിൽ നൽകിയത് (ക്ലിയറിംഗ്)',
+        'Issued to Suppliers': 'സപ്ലയർക്ക് നൽകിയത്',
+        'Due Today / Next 7d': 'ഇന്ന് / അടുത്ത 7 ദിവസത്തിനുള്ളിൽ',
+        'In Hand': 'കൈയിലുള്ളത്',
+        'Deposited': 'നിക്ഷേപിച്ചു',
+        'Issued': 'നൽകിയത്',
+        'Cleared': 'ക്ലിയർ ആയി',
+        'Bounced': 'ബൗൺസ് ആയി',
+        'PDC / Clearing Date': 'PDC / ക്ലിയറിംഗ് തീയതി',
+        'Cheque / PDC Clearing Date': 'ചെക്ക് / PDC ക്ലിയറിംഗ് തീയതി',
+        'Party & Type': 'പാർട്ടിയും തരവും',
+        'Cheque No / Ref': 'ചെക്ക് നമ്പർ / റഫറൻസ്',
+        'Cheque Number': 'ചെക്ക് നമ്പർ',
+        'Bank Reconciliation': 'ബാങ്ക് റീകൺസിലിയേഷൻ',
+        'Reconcile / Cleared': 'ക്ലിയർ / റീകൺസൈൽ',
+        'Reconcile Cheques': 'ചെക്കുകൾ റീകൺസൈൽ ചെയ്യുക',
+        'Bounce': 'ബൗൺസ്',
+        'Reopen': 'വീണ്ടും തുറക്കുക',
+        'Customer Receipt': 'കസ്റ്റമർ റെസീപ്റ്റ്',
+        'Supplier Payment': 'സപ്ലയർ പേയ്മെന്റ്',
+        'DUE TODAY': 'ഇന്ന് ക്ലിയറിംഗ്',
+        'Bounce Date': 'ബൗൺസ് തീയതി',
+        'Bounce Reason': 'ബൗൺസ് കാരണം',
+        'Insufficient Funds': 'അക്കൗണ്ടിൽ പണമില്ല',
+        'Signature Mismatch': 'ഒപ്പ് പൊരുത്തപ്പെടുന്നില്ല',
+        'Stop Payment': 'പേയ്മെന്റ് തടഞ്ഞു',
+        'Account Closed': 'അക്കൗണ്ട് ക്ലോസ് ചെയ്തു',
+        'Stale / Expired': 'കാലാവധി കഴിഞ്ഞു',
+        'Confirm Bounce & Reverse Ledger': 'ബൗൺസ് കൺഫേം & ലെഡ്ജർ റിവേഴ്സ്',
+        'Update Cheque / PDC Details': 'ചെക്ക് / PDC വിവരങ്ങൾ പുതുക്കുക',
+        'Save PDC Update': 'PDC മാറ്റം സേവ് ചെയ്യുക',
+        'Create Customer / Supplier': 'കസ്റ്റമർ / സപ്ലയർ ചേർക്കുക',
+        'Create Account Head': 'അക്കൗണ്ട് ഹെഡ് ചേർക്കുക',
+        'Credit Limit / Days': 'ക്രെഡിറ്റ് പരിധി / ദിവസങ്ങൾ',
+        'Hide from Sales Window': 'സെയിൽസ് വിൻഡോയിൽ നിന്ന് മറയ്ക്കുക',
+        'Admin Settings': 'അഡ്മിൻ സെറ്റിംഗ്സ്',
+        'Journal (F7)': 'ജേണൽ (F7)',
+        'Payment (F5)': 'പേയ്മെന്റ് (F5)',
+        'Receipt (F6)': 'റെസീപ്റ്റ് (F6)'
       };
 
       const ML_PLACEHOLDERS = {
@@ -870,11 +1144,18 @@ create policy "Allow public access to erp_store"
         'Filter items...': 'ഐറ്റം ഫിൽട്ടർ ചെയ്യുക...',
         'Type to search supplier...': 'സപ്ലയറെ തിരയാൻ ടൈപ്പ് ചെയ്യുക...',
         'Type to search customer...': 'കസ്റ്റമറെ തിരയാൻ ടൈപ്പ് ചെയ്യുക...',
+        'Search party, cheque no, date...': 'പാർട്ടി, ചെക്ക് നമ്പർ, തീയതി തിരയുക...',
+        'Search any ledger (Customer, Supplier, Bank, Staff...)': 'ലെഡ്ജർ തിരയുക (കസ്റ്റമർ, സപ്ലയർ, ബാങ്ക്, സ്റ്റാഫ്...)',
+        'Amount ₹ *': 'തുക ₹ *',
+        'Cheque No *': 'ചെക്ക് നമ്പർ *',
+        'Cheque / UTR Ref': 'ചെക്ക് / UTR നമ്പർ',
+        'Phone or 15-digit': 'ഫോൺ അല്ലെങ്കിൽ GSTIN',
         'Item Name': 'ഐറ്റത്തിന്റെ പേര്',
         'Barcode(s)': 'ബാർകോഡ്',
         'Enter Qty': 'ക്വാണ്ടിറ്റി നൽകുക',
         'Enter GPay / PhonePe total': 'GPay / PhonePe ആകെ തുക നൽകുക',
-        'Optional shift note or shortage reason': 'കുറിപ്പുകൾ ഉണ്ടെങ്കിൽ എഴുതുക'
+        'Optional shift note or shortage reason': 'കുറിപ്പുകൾ ഉണ്ടെങ്കിൽ എഴുതുക',
+        'Enter reason (optional)': 'കാരണം എഴുതുക (നിർബന്ധമില്ല)'
       };
 
       const ML_WORD_MAP = [
@@ -883,21 +1164,103 @@ create policy "Allow public access to erp_store"
         [/^Daily Expenses \((\d+)\)$/, 'ദൈനംദിന ചെലവുകൾ ($1)'],
         [/^Customers \((\d+)\)$/, 'കസ്റ്റമേഴ്സ് ($1)'],
         [/^Suppliers \((\d+)\)$/, 'സപ്ലയേഴ്സ് ($1)'],
+        [/^Banks, Staff & Accounts \((\d+)\)$/, 'ബാങ്കുകൾ, സ്റ്റാഫ് & അക്കൗണ്ടുകൾ ($1)'],
         [/^Current Stock List \((\d+)\)$/, 'നിലവിലെ സ്റ്റോക്ക് പട്ടിക ($1)'],
         [/^Smart Store Alerts \((\d+)\)$/, 'സ്റ്റോർ അലേർട്ടുകൾ ($1)'],
+        [/^Alerts \((\d+)\)$/, 'അലേർട്ടുകൾ ($1)'],
+        [/^Saved Bills \((\d+)\)$/, 'സേവ് ചെയ്ത ബില്ലുകൾ ($1)'],
+        [/^Saved Purchases \((\d+)\)$/, 'സേവ് ചെയ്ത പർച്ചേസുകൾ ($1)'],
+        [/^ALL \((\d+)\)$/, 'എല്ലാം ($1)'],
+        [/^All \((\d+)\)$/, 'എല്ലാം ($1)'],
+        [/^In Hand \((\d+)\)$/, 'കൈയിലുള്ളത് ($1)'],
+        [/^Deposited \((\d+)\)$/, 'നിക്ഷേപിച്ചു ($1)'],
+        [/^Issued \((\d+)\)$/, 'നൽകിയത് ($1)'],
+        [/^Cleared \((\d+)\)$/, 'ക്ലിയർ ($1)'],
+        [/^Bounced \((\d+)\)$/, 'ബൗൺസ് ($1)'],
         [/^Low Stock \((\d+) items\)$/, 'കുറഞ്ഞ സ്റ്റോക്ക് ($1 ഐറ്റംസ്)'],
+        [/^Low Stock: (\d+) →$/, 'കുറഞ്ഞ സ്റ്റോക്ക്: $1 →'],
+        [/^Customer Due: (\d+) →$/, 'കസ്റ്റമർ കുടിശ്ശിക: $1 →'],
+        [/^Supplier Due: (\d+) →$/, 'സപ്ലയർ ബാക്കി: $1 →'],
+        [/^Cheques Due: (\d+) →$/, 'ക്ലിയർ ആകാനുള്ള ചെക്കുകൾ: $1 →'],
         [/^Customer Credit Overdue \((\d+)\)$/, 'കസ്റ്റമർ ക്രെഡിറ്റ് കുടിശ്ശിക ($1)'],
         [/^Supplier Payment Due \((\d+)\)$/, 'സപ്ലയർ പേയ്മെന്റ് ബാക്കി ($1)'],
         [/^(\d+) bills recorded$/, '$1 ബില്ലുകൾ രേഖപ്പെടുത്തി'],
+        [/^(\d+) bills$/, '$1 ബില്ലുകൾ'],
+        [/^(\d+) txns$/, '$1 ഇടപാടുകൾ'],
+        [/^(\d+) cheque\(s\)$/, '$1 ചെക്കുകൾ'],
+        [/^(\d+) cheque\(s\) upcoming$/, '$1 ചെക്കുകൾ വരാനിരിക്കുന്നു'],
         [/^(\d+) purchases$/, '$1 പർച്ചേസുകൾ'],
         [/^(\d+) items in stock$/, '$1 ഐറ്റംസ് സ്റ്റോക്കിൽ'],
         [/^(\d+) entries$/, '$1 എൻട്രികൾ'],
         [/^(\d+) products$/, '$1 ഉൽപ്പന്നങ്ങൾ'],
         [/^(\d+) expenses$/, '$1 ചെലവുകൾ'],
+        [/^OVERDUE (\d+)d$/, '$1 ദിവസം വൈകി'],
+        [/^In (\d+)d$/, '$1 ദിവസത്തിനുള്ളിൽ'],
+        [/^PDC · In (\d+)d$/, 'PDC · $1 ദിവസത്തിനുള്ളിൽ'],
         [/^Current Stock: (.+)$/, 'നിലവിലെ സ്റ്റോക്ക്: $1'],
         [/^Cash Difference \((.+)\)$/, 'ക്യാഷ് വ്യത്യാസം ($1)'],
-        [/^UPI Difference \((.+)\)$/, 'UPI വ്യത്യാസം ($1)']
+        [/^UPI Difference \((.+)\)$/, 'UPI വ്യത്യാസം ($1)'],
+        [/^Fill Due \((.+)\)$/, 'ബാക്കി നിറയ്ക്കുക ($1)'],
+        [/^Bal: (.+)$/, 'ബാലൻസ്: $1'],
+        [/^Due: (.+)$/, 'ബാക്കി: $1'],
+        [/^Total: (.+)$/, 'ആകെ: $1'],
+        [/^Date \((.+)\), Note & Alerts$/, 'തീയതി ($1), കുറിപ്പ് & അലേർട്ടുകൾ'],
+        [/^Cleared (.+)$/, 'ക്ലിയർ: $1'],
+        [/^Import from Quote \/ Sales Order \((\d+)\)$/, 'ക്വട്ടേഷൻ / ഓർഡറിൽ നിന്ന് ($1)'],
+        [/^Default: (.+)$/, 'ഡിഫോൾട്ട്: $1']
       ];
+
+      const ML_GLOSSARY = {
+        'Sales': 'സെയിൽസ്', 'Sale': 'സെയിൽ', 'Purchase': 'പർച്ചേസ്', 'Purchases': 'പർച്ചേസുകൾ',
+        'Payment': 'പേയ്മെന്റ്', 'Payments': 'പേയ്മെന്റുകൾ', 'Receipt': 'റെസീപ്റ്റ്', 'Receipts': 'റെസീപ്റ്റുകൾ',
+        'Customer': 'കസ്റ്റമർ', 'Customers': 'കസ്റ്റമേഴ്സ്', 'Supplier': 'സപ്ലയർ', 'Suppliers': 'സപ്ലയേഴ്സ്',
+        'Stock': 'സ്റ്റോക്ക്', 'Inventory': 'സ്റ്റോക്ക്', 'Product': 'ഉൽപ്പന്നം', 'Products': 'ഉൽപ്പന്നങ്ങൾ',
+        'Item': 'ഐറ്റം', 'Items': 'ഐറ്റംസ്', 'Bill': 'ബിൽ', 'Bills': 'ബില്ലുകൾ', 'Invoice': 'ഇൻവോയ്സ്',
+        'Cash': 'ക്യാഷ്', 'Bank': 'ബാങ്ക്', 'Cheque': 'ചെക്ക്', 'Cheques': 'ചെക്കുകൾ', 'Credit': 'ക്രെഡിറ്റ്', 'Debit': 'ഡെബിറ്റ്',
+        'Balance': 'ബാലൻസ്', 'Total': 'ആകെ', 'Amount': 'തുക', 'Price': 'വില', 'Rate': 'നിരക്ക്', 'Discount': 'ഡിസ്കൗണ്ട്',
+        'Profit': 'ലാഭം', 'Loss': 'നഷ്ടം', 'Expense': 'ചെലവ്', 'Expenses': 'ചെലവുകൾ', 'Income': 'വരുമാനം',
+        'Ledger': 'ലെഡ്ജർ', 'Account': 'അക്കൗണ്ട്', 'Accounts': 'അക്കൗണ്ടുകൾ', 'Report': 'റിപ്പോർട്ട്', 'Reports': 'റിപ്പോർട്ടുകൾ',
+        'Staff': 'സ്റ്റാഫ്', 'Salary': 'ശമ്പളം', 'Attendance': 'അറ്റൻഡൻസ്', 'Settings': 'സെറ്റിംഗ്സ്',
+        'Date': 'തീയതി', 'Time': 'സമയം', 'Today': 'ഇന്ന്', 'Daily': 'ദൈനംദിന', 'Monthly': 'മാസിക', 'Yearly': 'വാർഷിക',
+        'Pending': 'ബാക്കി', 'Paid': 'കൊടുത്തത്', 'Received': 'ലഭിച്ചത്', 'Due': 'ബാക്കി', 'Overdue': 'കാലാവധി കഴിഞ്ഞത്',
+        'Return': 'റിട്ടേൺ', 'Returns': 'റിട്ടേൺസ്', 'Order': 'ഓർഡർ', 'Orders': 'ഓർഡറുകൾ', 'Quote': 'ക്വട്ടേഷൻ',
+        'Save': 'സേവ്', 'Cancel': 'റദ്ദാക്കുക', 'Delete': 'ഡിലീറ്റ്', 'Edit': 'എഡിറ്റ്', 'Add': 'ചേർക്കുക', 'New': 'പുതിയ',
+        'Clear': 'ക്ലിയർ', 'Print': 'പ്രിന്റ്', 'Export': 'എക്സ്പോർട്ട്', 'Import': 'ഇംപോർട്ട്', 'Search': 'തിരയുക',
+        'Filter': 'ഫിൽട്ടർ', 'Close': 'അടയ്ക്കുക', 'Open': 'തുറക്കുക', 'View': 'കാണുക', 'Details': 'വിവരങ്ങൾ',
+        'Summary': 'സംഗ്രഹം', 'History': 'ചരിത്രം', 'Alerts': 'അലേർട്ടുകൾ', 'Reminder': 'റിമൈൻഡർ', 'Reminders': 'റിമൈൻഡറുകൾ',
+        'Notes': 'കുറിപ്പുകൾ', 'Note': 'കുറിപ്പ്', 'Status': 'സ്റ്റാറ്റസ്', 'Category': 'വിഭാഗം', 'Quantity': 'എണ്ണം',
+        'Opening': 'ഓപ്പണിംഗ്', 'Closing': 'ക്ലോസിംഗ്', 'Counter': 'കൗണ്ടർ', 'Store': 'സ്റ്റോർ', 'Shop': 'കട',
+        'Dashboard': 'ഡാഷ്ബോർഡ്', 'Home': 'ഹോം', 'More': 'കൂടുതൽ', 'Quick': 'ക്വിക്ക്', 'Active': 'ആക്ടീവ്',
+        'Cleared': 'ക്ലിയർ', 'Bounced': 'ബൗൺസ്', 'Deposited': 'നിക്ഷേപിച്ചു', 'Issued': 'നൽകിയത്', 'Reconcile': 'റീകൺസൈൽ'
+      };
+      const ML_GLOSSARY_RX = new RegExp('\\b(' + Object.keys(ML_GLOSSARY).sort((a,b) => b.length - a.length).join('|') + ')\\b', 'g');
+
+      function translateCoreToMl(core) {
+        if (!core || core.length < 2) return null;
+        if (ML_UI_EXACT[core]) return ML_UI_EXACT[core];
+        for (const [rx, rep] of ML_WORD_MAP) {
+          if (rx.test(core)) return core.replace(rx, rep);
+        }
+        // Compound separator split (·, /, |)
+        for (const sep of [' · ', ' | ', ' / ']) {
+          if (core.includes(sep)) {
+            const parts = core.split(sep);
+            let changed = false;
+            const mapped = parts.map(p => {
+              const t = translateTextToMl(p);
+              if (t && t !== p.trim()) { changed = true; return t; }
+              return p;
+            });
+            if (changed) return mapped.join(sep);
+          }
+        }
+        // Safe glossary fallback for UI phrases (only if contains known ERP words & no email/url/GSTIN)
+        if (/[A-Za-z]{2,}/.test(core) && !/@|https?:|\d{2}[A-Z]{5}\d{4}/.test(core) && core.length <= 75) {
+          const rep = core.replace(ML_GLOSSARY_RX, m => ML_GLOSSARY[m] || m);
+          if (rep !== core) return rep;
+        }
+        return null;
+      }
 
       function translateTextToMl(str) {
         const trimmed = String(str || '').trim();
@@ -906,7 +1269,16 @@ create policy "Allow public access to erp_store"
         for (const [rx, rep] of ML_WORD_MAP) {
           if (rx.test(trimmed)) return trimmed.replace(rx, rep);
         }
-        return null;
+        // Strip leading emojis/symbols (+, ↑, ↓, ▶, ⏸, ■, ✓, ✕, ↺, 🏦, ✨, ⚙, etc.) and trailing punctuation (:, *, →, ▾, ▴)
+        const m = trimmed.match(/^([^\wA-Za-z0-9ഀ-ൿ]+)?(.+?)(\s*[:*→←▾▴]+)?$/);
+        if (m) {
+          const pre = m[1] || '';
+          const core = (m[2] || '').trim();
+          const suf = m[3] || '';
+          const trCore = translateCoreToMl(core);
+          if (trCore && trCore !== core) return pre + trCore + suf;
+        }
+        return translateCoreToMl(trimmed);
       }
 
       // Automatic reverse map (Malayalam -> English) so switching back to English NEVER leaves stray Malayalam text!
@@ -926,7 +1298,8 @@ create policy "Allow public access to erp_store"
             const parent = node.parentElement;
             if (!parent) continue;
             const tag = parent.tagName;
-            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'OPTION') continue;
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA') continue;
+            if (parent.id === 'sidebar-store-name' || parent.id === 'sidebar-user-name' || parent.id === 'header-gstin') continue;
             if (parent.closest && parent.closest('#invoice-preview-box')) continue;
             if (appLang === 'ml') {
               const orig = node.nodeValue;
@@ -955,9 +1328,10 @@ create policy "Allow public access to erp_store"
           root.querySelectorAll('input[placeholder], textarea[placeholder]').forEach(inp => {
             if (appLang === 'ml') {
               const ph = inp.getAttribute('placeholder');
-              if (ph && ML_PLACEHOLDERS[ph]) {
+              const trPh = ph ? (ML_PLACEHOLDERS[ph] || translateTextToMl(ph)) : null;
+              if (trPh && trPh !== ph) {
                 if (!inp.dataset.origPh) inp.dataset.origPh = ph;
-                inp.setAttribute('placeholder', ML_PLACEHOLDERS[ph]);
+                inp.setAttribute('placeholder', trPh);
               }
             } else {
               if (inp.dataset.origPh) {
@@ -4978,6 +5352,7 @@ STRICT RULES:
           if (typeof checkAndConsumeSharedBill === 'function') checkAndConsumeSharedBill();
         }
         if (viewChanged) { try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); } }
+        if (appLang === 'ml') applyAppLanguageToDOM(document.body);
         refreshIcons();
       }
 
