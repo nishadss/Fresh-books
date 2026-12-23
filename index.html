@@ -192,11 +192,32 @@
       will-change: transform;
     }
     /* Hide fixed bottom nav on iOS PWA / Safari & Android APK while soft keyboard is open */
-    body.kb-open #mobile-bottom-nav {
+    body.kb-open #mobile-bottom-nav,
+    body.kb-open #fb-voice-fab {
       display: none !important;
       visibility: hidden !important;
       pointer-events: none !important;
     }
+    @keyframes fbVoicePulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      70% { box-shadow: 0 0 0 14px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    .fb-voice-listening { animation: fbVoicePulse 1.3s infinite; background-color: #e11d48 !important; }
+    @keyframes fbWaveBar {
+      0%, 100% { transform: scaleY(0.25); opacity: 0.65; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+    .fb-wave-bar {
+      width: 3.5px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #10b981;
+      transform-origin: center;
+      animation: fbWaveBar 0.85s ease-in-out infinite;
+    }
+    .fb-wave-active .fb-wave-bar { background: #e11d48; animation-duration: 0.42s; }
+    @media print { #fb-voice-fab, #fb-voice-sheet { display: none !important; } }
     body.kb-open #toast-container {
       bottom: 0.75rem !important;
     }
@@ -515,6 +536,83 @@
   <div id="print-area" class="hidden"></div>
 
   <!-- Toast Container -->
+  <!-- ================= FLOATING VOICE ASSISTANT (ML + EN) ================= -->
+  <button id="fb-voice-fab" type="button" class="hidden fixed bottom-20 lg:bottom-6 right-4 z-40 w-13 h-13 p-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-xl border-2 border-white/80 flex items-center justify-center transition active:scale-95" title="FreshBooks Voice Assistant (Malayalam / English)">
+    <i data-lucide="mic" class="w-5 h-5"></i>
+  </button>
+
+  <div id="fb-voice-sheet" class="fixed inset-0 z-50 hidden flex-col justify-end sm:items-center sm:justify-center">
+    <div id="fb-voice-backdrop" class="absolute inset-0 bg-slate-900/55 backdrop-blur-[1px]"></div>
+    <div class="relative z-10 w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 max-h-[86dvh] flex flex-col overflow-hidden" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/90">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0"><i data-lucide="mic" class="w-4 h-4"></i></span>
+          <div class="min-w-0">
+            <div class="text-sm font-extrabold text-slate-900 truncate">Voice Assistant</div>
+            <div id="fb-voice-status" class="text-[11px] text-slate-500 truncate">Tap mic &amp; speak in Malayalam or English</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="fb-voice-lang-btn" type="button" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-extrabold text-slate-800 hover:bg-slate-100">ml-IN (മലയാളം)</button>
+          <button id="fb-voice-tts-btn" type="button" class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800" title="Toggle Voice Reply">🔊</button>
+          <button id="fb-voice-close-btn" type="button" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+
+      <div id="fb-voice-log" class="flex-1 overflow-y-auto p-3.5 space-y-2.5 text-xs bg-slate-50/40 min-h-[160px]">
+        <div class="p-3 rounded-2xl bg-white border border-slate-200 text-slate-700 space-y-1.5">
+          <div class="font-extrabold text-slate-900">🎙️ Try saying (English or മലയാളം):</div>
+          <ul class="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600">
+            <li>"Rashid balance" / "റഷീദിന്റെ ബാലൻസ് എത്ര?" / "Rashid last bill"</li>
+            <li>"Sugar stock" / "പഞ്ചസാര സ്റ്റോക്ക് ഉണ്ടോ?" / "Today's sales"</li>
+            <li>"Open Purchase" / "Make a cash bill" / "Go to Cheques"</li>
+            <li>In Bill: "ABT Premium Tea" → "100 gram" → "MRP 50" → "2 pieces"</li>
+            <li>In Purchase: "Party [Name]" → "Sugar 10" → "Rate 42"</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- WhatsApp-Style Live Audio Waveform & Hearing Strip -->
+      <div id="fb-voice-wave-box" class="hidden px-4 py-2.5 bg-rose-50/90 border-t border-rose-200 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <span class="w-2.5 h-2.5 rounded-full bg-rose-600 animate-ping shrink-0"></span>
+          <div id="fb-voice-wave-bars" class="flex items-center gap-1 h-6 shrink-0">
+            <span class="fb-wave-bar" style="animation-delay:0.00s"></span>
+            <span class="fb-wave-bar" style="animation-delay:0.12s"></span>
+            <span class="fb-wave-bar" style="animation-delay:0.24s"></span>
+            <span class="fb-wave-bar" style="animation-delay:0.08s"></span>
+            <span class="fb-wave-bar" style="animation-delay:0.32s"></span>
+            <span class="fb-wave-bar" style="animation-delay:0.18s"></span>
+            <span class="fb-wave-bar" style="animation-delay:0.40s"></span>
+            <span class="fb-wave-bar" style="animation-delay:0.10s"></span>
+            <span class="fb-wave-bar" style="animation-delay:0.28s"></span>
+          </div>
+          <div id="fb-voice-live-text" class="text-xs font-bold text-rose-900 truncate">Listening...</div>
+        </div>
+        <button id="fb-voice-stop-now" type="button" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold shrink-0">Done ✓</button>
+      </div>
+
+      <div class="p-3 border-t border-slate-200 bg-white space-y-2.5">
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-voice-quick="Today's sales" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-[11px] font-bold text-slate-700">📊 Today's Sales</button>
+          <button type="button" data-voice-quick="Make a cash bill" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-[11px] font-bold text-slate-700">🧾 Cash Bill</button>
+          <button type="button" data-voice-quick="Open Purchase" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-blue-800 text-[11px] font-bold text-slate-700">📦 Purchase</button>
+          <button type="button" data-voice-quick="Cheques due" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-amber-50 hover:text-amber-900 text-[11px] font-bold text-slate-700">🏦 Cheques</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="fb-voice-mic-btn" type="button" class="shrink-0 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition">
+            <i data-lucide="mic" class="w-4 h-4"></i>
+            <span id="fb-voice-mic-label">Speak</span>
+          </button>
+          <form id="fb-voice-text-form" class="flex-1 flex items-center gap-1.5">
+            <input id="fb-voice-text-inp" type="text" placeholder="Or type command (e.g., Make a cash bill)..." class="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-emerald-500 outline-none" />
+            <button type="submit" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shrink-0">Send</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-container" class="fixed bottom-20 lg:bottom-4 right-3 sm:right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
 
   <script>
@@ -5327,9 +5425,11 @@ STRICT RULES:
         const loginEl = document.getElementById('login-screen');
         const shellEl = document.getElementById('app-shell');
 
+        const vFab = document.getElementById('fb-voice-fab');
         if (!platform.session) {
           loginEl.classList.remove('hidden'); loginEl.classList.add('flex');
           shellEl.classList.add('hidden'); shellEl.classList.remove('flex');
+          if (vFab) vFab.classList.add('hidden');
           if (typeof hideMobileBottomNav === 'function') hideMobileBottomNav();
           refreshIcons();
           return;
@@ -5337,6 +5437,10 @@ STRICT RULES:
 
         loginEl.classList.add('hidden'); loginEl.classList.remove('flex');
         shellEl.classList.remove('hidden'); shellEl.classList.add('flex');
+        if (vFab) {
+          if (platform.session.type === 'superadmin' && !platform.session.impersonating) vFab.classList.add('hidden');
+          else vFab.classList.remove('hidden');
+        }
 
         const viewChanged = window.__lastRenderedView && window.__lastRenderedView !== currentView;
         if (viewChanged) {
@@ -22969,6 +23073,752 @@ STRICT RULES:
       window.addEventListener('focus', () => {
         if (platform.session) checkAndConsumeSharedBill();
       });
+
+      // ================= FRESHBOOKS VOICE ASSISTANT (MALAYALAM + ENGLISH + PHONETIC + AI + WAVEFORM) =================
+      (function initFreshBooksVoiceAssistant() {
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+        const voiceState = {
+          lang: 'ml-IN', // Default to Malayalam (understands Malayalam + English words naturally in India!)
+          ttsEnabled: true,
+          listening: false,
+          rec: null,
+          silenceTimer: null,
+          noSpeechTimer: null,
+          lastTranscript: '',
+          processedThisSession: false,
+          pending: null
+        };
+
+        const ML_NUM_WORDS = {
+          'ഒന്ന്': 1, 'ഒരു': 1, 'രണ്ട്': 2, 'രണ്ടു': 2, 'മൂന്ന്': 3, 'മൂന്നു': 3, 'നാല്': 4, 'നാലു': 4,
+          'അഞ്ച്': 5, 'അഞ്ചു': 5, 'ആറ്': 6, 'ആറു': 6, 'ഏഴ്': 7, 'ഏഴു': 7, 'എട്ട്': 8, 'എട്ടു': 8,
+          'ഒമ്പത്': 9, 'പത്ത്': 10, 'പത്തു': 10, 'അര': 0.5, 'കാൽ': 0.25, 'മുക്കാൽ': 0.75,
+          'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10,
+          'half': 0.5, 'quarter': 0.25, 'first': 1, 'second': 2, 'third': 3
+        };
+
+        const ML_TO_EN_WORDS = {
+          'പഞ്ചസാര': 'sugar', 'ഷുഗർ': 'sugar', 'അരി': 'rice', 'മട്ട': 'matta', 'ജയ': 'jaya', 'പൊന്നി': 'ponni',
+          'വെളിച്ചെണ്ണ': 'coconut oil', 'എണ്ണ': 'oil', 'ഉപ്പ്': 'salt', 'ചായപ്പൊടി': 'tea', 'ചായ': 'tea', 'ടീ': 'tea',
+          'കാപ്പിപ്പൊടി': 'coffee', 'കാപ്പി': 'coffee', 'പാൽ': 'milk', 'തൈര്': 'curd', 'ആട്ട': 'atta', 'മൈദ': 'maida',
+          'റവ': 'rava', 'പുട്ടുപൊടി': 'puttu', 'തേങ്ങ': 'coconut', 'മുളക്': 'chilli', 'മഞ്ഞൾ': 'turmeric',
+          'സോപ്പ്': 'soap', 'പേസ്റ്റ്': 'paste', 'ബിസ്കറ്റ്': 'biscuit', 'ബ്രഡ്': 'bread', 'മുട്ട': 'egg',
+          'സവാള': 'onion', 'തക്കാളി': 'tomato', 'ഉരുളക്കിഴങ്ങ്': 'potato', 'എബിടി': 'abt', 'പ്രീമിയം': 'premium',
+          'കിലോ': 'kg', 'ഗ്രാം': 'g', 'ലിറ്റർ': 'l', 'മില്ലി': 'ml', 'പീസ്': 'pcs', 'പാക്കറ്റ്': 'pkt',
+          'സെയിൽസ്': 'sales', 'സെയിൽ': 'sales', 'സെൽസ്': 'sales', 'വിൽപ്പന': 'sales', 'വില്പന': 'sales', 'കച്ചവടം': 'sales',
+          'പർച്ചേസ്': 'purchase', 'പർച്ചെയ്സ്': 'purchase', 'വാങ്ങിയത്': 'purchase',
+          'ബില്ല്': 'bill', 'ബില്ലുകൾ': 'bills', 'ബിൽ': 'bill',
+          'ബാലൻസ്': 'balance', 'ബാക്കി': 'balance', 'കുടിശ്ശിക': 'balance', 'കടം': 'balance', 'കൊടുക്കാനുള്ളത്': 'balance', 'കിട്ടാനുള്ളത്': 'balance',
+          'ഇന്നത്തെ': 'today', 'ഇന്നിന്റെ': 'today', 'ഇന്ന്': 'today',
+          'ചെക്ക്': 'cheque', 'ചെക്കുകൾ': 'cheques', 'സ്റ്റോക്ക്': 'stock',
+          'പേയ്മെന്റ്': 'payment', 'റെസീപ്റ്റ്': 'receipt', 'ലെഡ്ജർ': 'ledger', 'ചെലവ്': 'expense', 'ചെലവുകൾ': 'expenses',
+          'ക്യാഷ്': 'cash', 'ക്രെഡിറ്റ്': 'credit', 'ബാങ്ക്': 'bank',
+          'അവസാന': 'last', 'ലാസ്റ്റ്': 'last', 'അവസാനത്തെ': 'last'
+        };
+
+        // Malayalam script -> Latin phonetic transliterator (matches Malayalam spoken names like റഷീദ് -> rasheed/rashid, അനിൽ -> anil)
+        const ML_CHAR_MAP = {
+          'അ':'a','ആ':'aa','ഇ':'i','ഈ':'ee','ഉ':'u','ഊ':'oo','എ':'e','ഏ':'e','ഐ':'ai','ഒ':'o','ഓ':'o','ഔ':'au',
+          'ക':'k','ഖ':'kh','ഗ':'g','ഘ':'gh','ങ':'ng','ച':'ch','ഛ':'ch','ജ':'j','ഝ':'jh','ഞ':'nj',
+          'ട':'t','ഠ':'th','ഡ':'d','ഢ':'dh','ണ':'n','ത':'th','ഥ':'th','ദ':'d','ധ':'dh','ന':'n',
+          'പ':'p','ഫ':'f','ബ':'b','ഭ':'bh','മ':'m','യ':'y','ര':'r','റ':'r','ല':'l','ള':'l','ഴ':'zh','വ':'v',
+          'ശ':'sh','ഷ':'sh','സ':'s','ഹ':'h',
+          'ാ':'a','ി':'i','ീ':'ee','ു':'u','ൂ':'oo','െ':'e','േ':'e','ൈ':'ai','ൊ':'o','ോ':'o','ൗ':'au','്':'',
+          'ം':'m','ൻ':'n','ൺ':'n','ർ':'r','ൽ':'l','ൾ':'l'
+        };
+        const ML_CONSONANTS = new Set('കഖഗഘങചഛജഝഞടഠഡഢണതഥദധനപഫബഭമയരറലളഴവശഷസഹ'.split(''));
+        const ML_MATRAS = new Set('ാിീുൂെേൈൊോൗ്'.split(''));
+        function mlToLatin(str) {
+          let out = '';
+          const s = String(str || '');
+          for (let i = 0; i < s.length; i++) {
+            const ch = s[i];
+            if (ML_CHAR_MAP[ch] !== undefined) {
+              out += ML_CHAR_MAP[ch];
+              if (ML_CONSONANTS.has(ch) && !ML_MATRAS.has(s[i + 1] || '')) out += 'a';
+            } else {
+              out += ch;
+            }
+          }
+          return out.toLowerCase().replace(/ee|ii/g, 'i').replace(/oo|uu/g, 'u').replace(/aa/g, 'a').replace(/sh/g, 's').replace(/th/g, 't').replace(/kh/g, 'k').replace(/bh/g, 'b').replace(/dh/g, 'd').replace(/ph/g, 'f').replace(/c/g, 'k');
+        }
+
+        function normalizeVoiceText(raw) {
+          let norm = String(raw || '').trim().toLowerCase();
+          // Strip common Malayalam possessive suffixes (ന്റെ, ിന്റെ, ക്ക്, ന്, ൽ, ുടെ) while keeping root word
+          Object.keys(ML_TO_EN_WORDS).sort((a, b) => b.length - a.length).forEach(mlw => {
+            if (norm.includes(mlw)) norm = norm.split(mlw).join(' ' + ML_TO_EN_WORDS[mlw] + ' ');
+          });
+          return norm.replace(/\s+/g, ' ').trim();
+        }
+
+        function extractFirstNumber(text) {
+          const m = String(text || '').match(/(\d+(?:\.\d+)?)/);
+          if (m) return Number(m[1]);
+          const tokens = String(text || '').toLowerCase().split(/[\s,]+/);
+          for (const t of tokens) {
+            if (ML_NUM_WORDS[t] !== undefined) return ML_NUM_WORDS[t];
+          }
+          return null;
+        }
+
+        function speakReply(enText, mlText) {
+          const isMl = voiceState.lang === 'ml-IN' || appLang === 'ml';
+          const msg = isMl ? (mlText || enText) : enText;
+          if (!voiceState.ttsEnabled || !('speechSynthesis' in window)) return;
+          try {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(msg);
+            u.lang = isMl ? 'ml-IN' : 'en-IN';
+            u.rate = 1.02;
+            window.speechSynthesis.speak(u);
+          } catch (e) {}
+        }
+
+        function appendVoiceBubble(who, htmlContent) {
+          const log = document.getElementById('fb-voice-log');
+          if (!log) return;
+          const div = document.createElement('div');
+          div.className = who === 'user'
+            ? 'ml-8 p-2.5 rounded-2xl rounded-br-sm bg-emerald-600 text-white font-semibold shadow-sm'
+            : 'mr-4 p-3 rounded-2xl rounded-bl-sm bg-white border border-slate-200 text-slate-800 shadow-sm space-y-2';
+          div.innerHTML = htmlContent;
+          log.appendChild(div);
+          log.scrollTop = log.scrollHeight;
+        }
+
+        function setVoiceStatus(txt, isListening, liveHeard) {
+          const st = document.getElementById('fb-voice-status');
+          const micBtn = document.getElementById('fb-voice-mic-btn');
+          const micLbl = document.getElementById('fb-voice-mic-label');
+          const fab = document.getElementById('fb-voice-fab');
+          const waveBox = document.getElementById('fb-voice-wave-box');
+          const waveBars = document.getElementById('fb-voice-wave-bars');
+          const liveEl = document.getElementById('fb-voice-live-text');
+          if (st) st.textContent = txt;
+          if (micBtn) micBtn.classList.toggle('fb-voice-listening', !!isListening);
+          if (fab) fab.classList.toggle('fb-voice-listening', !!isListening);
+          if (micLbl) micLbl.textContent = isListening ? 'Listening...' : 'Speak';
+          if (waveBox) {
+            if (isListening) waveBox.classList.remove('hidden');
+            else waveBox.classList.add('hidden');
+          }
+          if (waveBars) waveBars.classList.toggle('fb-wave-active', !!(isListening && liveHeard));
+          if (liveEl) liveEl.textContent = liveHeard ? `"${liveHeard}"` : (voiceState.lang === 'ml-IN' ? 'കേൾക്കുന്നു... സംസാരിക്കൂ' : 'Listening... Speak now');
+        }
+
+        function findMatchingProducts(biz, queryText) {
+          const norm = normalizeVoiceText(queryText);
+          const phonQ = mlToLatin(queryText);
+          const stop = new Set(['add','item','product','stock','check','have','is','the','a','an','in','of','for','please','give','me','bill','bills','sales','purchase','cash','credit','piece','pieces','pcs','kg','gram','g','ml','l','rate','mrp','qty','quantity','today','balance','last','ഉണ്ടോ','സ്റ്റോക്ക്','ചേർക്കുക','വേണം','എത്ര','ബിൽ','ബില്ല്','ഇന്ന്','ഇന്നത്തെ']);
+          const tokens = norm.split(/[^a-z0-9ഀ-ൿ]+/).filter(w => w.length >= 2 && !stop.has(w) && !/^\d+$/.test(w));
+          const phonTokens = phonQ.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.has(w) && !/^\d+$/.test(w));
+          if (!tokens.length && !phonTokens.length) return [];
+          const scored = [];
+          (biz.products || []).forEach(p => {
+            const hay = normalizeVoiceText((p.name || '') + ' ' + (p.category || '') + ' ' + (p.barcode || '') + ' ' + (p.sku || ''));
+            const hayPhon = mlToLatin(p.name || '');
+            let score = 0;
+            tokens.forEach(t => { if (hay.includes(t)) score += t.length * 2; });
+            phonTokens.forEach(pt => { if (hayPhon.includes(pt)) score += pt.length; });
+            if (score > 0) scored.push({ prod: p, score });
+          });
+          scored.sort((a, b) => b.score - a.score);
+          if (!scored.length) return [];
+          const topScore = scored[0].score;
+          return scored.filter(x => x.score >= Math.max(3, topScore * 0.6)).slice(0, 6).map(x => x.prod);
+        }
+
+        function findMatchingParty(biz, queryText) {
+          const norm = normalizeVoiceText(queryText);
+          const phonQ = mlToLatin(queryText);
+          const { suppliers, customers } = getPartyLedgers(biz);
+          const all = [
+            ...customers.map(c => ({ ...c, kind: 'customer' })),
+            ...suppliers.map(s => ({ ...s, kind: 'supplier' }))
+          ];
+          let best = null, bestScore = 0;
+          all.forEach(p => {
+            const pname = normalizeVoiceText(p.name || '');
+            const pPhon = mlToLatin(p.name || '');
+            if (!pname || pname === 'walk-in customer') return;
+            if (norm.includes(pname)) {
+              if (pname.length * 3 + 15 > bestScore) { bestScore = pname.length * 3 + 15; best = p; }
+              return;
+            }
+            let sc = 0;
+            pname.split(/\s+/).filter(w => w.length >= 3).forEach(t => { if (norm.includes(t)) sc += t.length * 2; });
+            pPhon.split(/\s+/).filter(w => w.length >= 3).forEach(pt => {
+              // Match first 4+ phonetic chars too (e.g., rasid matches rasidinte)
+              const stem = pt.length >= 4 ? pt.slice(0, Math.min(pt.length, 5)) : pt;
+              if (phonQ.includes(pt)) sc += pt.length * 2;
+              else if (stem.length >= 4 && phonQ.includes(stem)) sc += stem.length;
+            });
+            if (sc > bestScore) { bestScore = sc; best = p; }
+          });
+          return bestScore >= 4 ? best : null;
+        }
+
+        function addResolvedProductToSales(biz, prod, batch, qty) {
+          const q = Number(qty) > 0 ? Number(qty) : 1;
+          const rate = batch ? getBatchTierPrice(batch, prod, q) : getTierPrice(prod, q);
+          const mrp = (batch && Number(batch.mrp) > 0) ? Number(batch.mrp) : (Number(prod.mrp) || rate);
+          const newRow = {
+            productId: prod.id,
+            batchId: batch ? batch.id : '',
+            name: prod.name,
+            hsn: prod.hsn || '',
+            unit: prod.unit || 'Pcs',
+            qty: q,
+            mrp: mrp,
+            rate: rate,
+            discountPct: 0,
+            gst: Number(prod.gst) || 0,
+            manualRate: false
+          };
+          const blankIdx = posCart.findIndex(r => !r.name || !r.name.trim());
+          if (blankIdx > -1) posCart[blankIdx] = newRow; else posCart.push(newRow);
+          if (!posCart.some(r => !r.name || !r.name.trim())) posCart.push(createBlankPosRow());
+          posForm._draftDismissed = true;
+          if (currentView !== 'sales') currentView = 'sales';
+          renderRoot();
+          const msgEn = `Added ${q} × ${prod.name} (MRP ₹${mrp}, Rate ₹${rate}) to Sales Bill.`;
+          const msgMl = `${prod.name} (${q} എണ്ണം, MRP ₹${mrp}, വില ₹${rate}) സെയിൽസ് ബില്ലിൽ ചേർത്തു.`;
+          appendVoiceBubble('bot', `<div class="font-bold text-emerald-700">✓ ${escapeHtml(voiceState.lang === 'ml-IN' ? msgMl : msgEn)}</div><div class="text-[11px] text-slate-500">Say another item name, or tap Save &amp; Print on the bill.</div>`);
+          speakReply(msgEn, msgMl);
+          voiceState.pending = null;
+        }
+
+        function addResolvedProductToPurchase(biz, prod, qty, buyRate) {
+          const q = Number(qty) > 0 ? Number(qty) : 1;
+          const rate = Number(buyRate) > 0 ? Number(buyRate) : (Number(prod.purchasePrice) || Number(prod.price) || 0);
+          const newRow = {
+            productId: prod.id,
+            isNewProduct: false,
+            name: prod.name,
+            barcode: prod.barcode || '',
+            hsn: prod.hsn || '0000',
+            qty: q,
+            mrp: Number(prod.mrp) || 0,
+            rate: rate,
+            gst: Number(prod.gst) || 5,
+            esp: Number(prod.price) || Number(prod.mrp) || 0,
+            priceTiers: Array.isArray(prod.priceTiers) ? prod.priceTiers : []
+          };
+          const blankIdx = purchaseCart.findIndex(r => !r.name || !r.name.trim());
+          if (blankIdx > -1) purchaseCart[blankIdx] = newRow; else purchaseCart.push(newRow);
+          purchaseForm._draftDismissed = true;
+          if (currentView !== 'purchase') currentView = 'purchase';
+          renderRoot();
+          const msgEn = `Added ${q} × ${prod.name} (Buy Rate ₹${rate}) to Purchase.`;
+          const msgMl = `${prod.name} (${q} എണ്ണം, വാങ്ങിയ വില ₹${rate}) പർച്ചേസിൽ ചേർത്തു.`;
+          appendVoiceBubble('bot', `<div class="font-bold text-blue-700">✓ ${escapeHtml(voiceState.lang === 'ml-IN' ? msgMl : msgEn)}</div><div class="text-[11px] text-slate-500">Say "Rate [amount]" or "Quantity [num]" to adjust, or say next item.</div>`);
+          speakReply(msgEn, msgMl);
+          voiceState.pending = null;
+        }
+
+        function proceedAfterProductChosen(biz, prod, spokenQty, spokenMrp, mode) {
+          const activeBatches = Array.isArray(prod.batches) ? prod.batches.filter(b => (Number(b.stock) || 0) > 0) : [];
+          const uniqueMrps = [...new Set(activeBatches.map(b => Number(b.mrp) || 0).filter(v => v > 0))];
+          if (mode === 'sales' && uniqueMrps.length > 1 && !spokenMrp) {
+            voiceState.pending = { mode, step: 'mrp', prod, batches: activeBatches, qty: spokenQty };
+            const mrpBtns = activeBatches.map((b, bi) => `<button type="button" data-voice-pick-batch="${bi}" class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold text-[11px]">MRP ₹${b.mrp} (Rate ₹${b.salePrice || prod.price} · Stock ${b.stock})</button>`).join('');
+            const msgEn = `${prod.name} has multiple MRPs (${uniqueMrps.map(x => '₹'+x).join(', ')}). Which MRP?`;
+            const msgMl = `${prod.name}-ന് ഒന്നിലധികം MRP ഉണ്ട് (${uniqueMrps.map(x => '₹'+x).join(', ')}). ഏത് MRP ആണ് വേണ്ടത്?`;
+            appendVoiceBubble('bot', `<div class="font-bold text-slate-900">${escapeHtml(voiceState.lang === 'ml-IN' ? msgMl : msgEn)}</div><div class="flex flex-wrap gap-1.5">${mrpBtns}</div>`);
+            speakReply(msgEn, msgMl);
+            return;
+          }
+          const pickedBatch = spokenMrp ? (activeBatches.find(b => Number(b.mrp) === Number(spokenMrp)) || activeBatches[0] || null) : (activeBatches[0] || null);
+          if (!spokenQty) {
+            voiceState.pending = { mode, step: 'qty', prod, batch: pickedBatch };
+            const qtyChips = [1, 2, 3, 5, 10].map(n => `<button type="button" data-voice-pick-qty="${n}" class="px-3 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold text-xs">${n}</button>`).join('');
+            const msgEn = `Selected ${prod.name}. Which quantity?`;
+            const msgMl = `${prod.name} തിരഞ്ഞെടുത്തു. എത്ര എണ്ണം / കിലോ വേണം?`;
+            appendVoiceBubble('bot', `<div class="font-bold text-slate-900">${escapeHtml(voiceState.lang === 'ml-IN' ? msgMl : msgEn)}</div><div class="flex flex-wrap gap-1.5">${qtyChips}</div>`);
+            speakReply(msgEn, msgMl);
+            return;
+          }
+          if (mode === 'purchase') addResolvedProductToPurchase(biz, prod, spokenQty, 0);
+          else addResolvedProductToSales(biz, prod, pickedBatch, spokenQty);
+        }
+
+        function showPartySummaryReply(matchedParty) {
+          const txns = matchedParty.txns || [];
+          const bills = txns.filter(t => /bill/i.test(t.type));
+          const lastBill = bills.length ? bills[bills.length - 1] : null;
+          const pays = txns.filter(t => /voucher|paid|received/i.test(t.type));
+          const lastPay = pays.length ? pays[pays.length - 1] : null;
+          const en = `${matchedParty.name} current balance is ${fmtINR(matchedParty.balance)}.` +
+            (lastBill ? ` Last bill ${lastBill.ref} on ${lastBill.date} for ${fmtINR(lastBill.debit || lastBill.credit)}.` : '') +
+            (matchedParty.unclearedChequeAmt > 0 ? ` Pending cheque ${fmtINR(matchedParty.unclearedChequeAmt)}.` : '');
+          const ml = `${matchedParty.name}-ന്റെ നിലവിലെ ബാലൻസ് ${fmtINR(matchedParty.balance)} ആണ്.` +
+            (lastBill ? ` അവസാന ബിൽ ${lastBill.ref} (${lastBill.date}) തുക ${fmtINR(lastBill.debit || lastBill.credit)}.` : '') +
+            (matchedParty.unclearedChequeAmt > 0 ? ` ക്ലിയർ ആകാനുള്ള ചെക്ക് ${fmtINR(matchedParty.unclearedChequeAmt)}.` : '');
+          appendVoiceBubble('bot', `
+            <div class="font-extrabold text-slate-900 text-sm">${escapeHtml(matchedParty.name)} <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">${matchedParty.kind}</span></div>
+            <div class="text-xs">നിലവിലെ ബാലൻസ്: <strong class="${matchedParty.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}">${fmtINR(matchedParty.balance)}</strong>${matchedParty.unclearedChequeAmt > 0 ? ` <span class="text-amber-800 font-bold">(🏦 ${fmtINR(matchedParty.unclearedChequeAmt)} ചെക്ക് പെൻഡിംഗ്)</span>` : ''}</div>
+            ${lastBill ? `<div class="text-[11px] text-slate-600">അവസാന ബിൽ: <strong>${escapeHtml(lastBill.ref)}</strong> · ${escapeHtml(lastBill.date)} · <strong>${fmtINR(lastBill.debit || lastBill.credit)}</strong></div>` : ''}
+            ${lastPay ? `<div class="text-[11px] text-slate-600">അവസാന പേയ്മെന്റ്/വരവ്: ${escapeHtml(lastPay.date)} · <strong>${fmtINR(lastPay.debit || lastPay.credit)}</strong></div>` : ''}
+            <div class="flex gap-1.5 pt-1">
+              <button type="button" data-voice-open-ledger="${escapeHtml(matchedParty.name)}" data-voice-ptype="${matchedParty.kind}" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold">📒 Open Ledger</button>
+              <button type="button" data-voice-open-payrec="${escapeHtml(matchedParty.name)}" data-voice-ptype="${matchedParty.kind}" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">${matchedParty.kind === 'supplier' ? '💸 Pay Now' : '💰 Receive Now'}</button>
+            </div>
+          `);
+          speakReply(en, ml);
+        }
+
+        async function askGeminiVoiceFallback(biz, rawText) {
+          const apiKey = typeof getGeminiKey === 'function' ? getGeminiKey(biz) : '';
+          if (!apiKey) return false;
+          try {
+            const { suppliers, customers } = getPartyLedgers(biz);
+            const pNames = [...customers.slice(0, 40).map(c => c.name), ...suppliers.slice(0, 40).map(s => s.name)];
+            const prodNames = (biz.products || []).slice(0, 60).map(p => p.name);
+            const prompt = `You are a voice command parser for a Kerala Supermarket ERP. The user spoke in Malayalam/English: "${rawText}".
+Known Parties: ${JSON.stringify(pNames)}
+Known Products: ${JSON.stringify(prodNames)}
+Return ONLY compact JSON (no markdown): {"intent":"today_sales"|"today_purchase"|"today_bills"|"party_lookup"|"stock_lookup"|"nav"|"cash_bill"|"add_item"|"unknown","partyName":"","productName":"","navTarget":"dashboard|sales|purchase|cheques|accounts|inventory|ledger_view|expenses|reports","qty":0}`;
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0 } })
+            });
+            if (!resp.ok) return false;
+            const data = await resp.json();
+            const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            const jm = txt.match(/\{[\s\S]*\}/);
+            if (!jm) return false;
+            const parsed = JSON.parse(jm[0]);
+            if (parsed.intent === 'today_sales' || parsed.intent === 'today_purchase' || parsed.intent === 'today_bills') {
+              showTodaySummary(biz, parsed.intent === 'today_purchase' ? 'purchase' : parsed.intent === 'today_sales' ? 'sales' : 'both');
+              return true;
+            }
+            if (parsed.intent === 'party_lookup' && parsed.partyName) {
+              const mp = findMatchingParty(biz, parsed.partyName);
+              if (mp) { showPartySummaryReply(mp); return true; }
+            }
+            if (parsed.intent === 'stock_lookup' && parsed.productName) {
+              const ms = findMatchingProducts(biz, parsed.productName);
+              if (ms.length) {
+                const p0 = ms[0];
+                appendVoiceBubble('bot', `<div class="font-bold text-slate-900">${escapeHtml(p0.name)}: <span class="text-emerald-700">${Number(p0.stock)||0} ${escapeHtml(p0.unit||'Pcs')}</span> (MRP ${fmtINR(p0.mrp||0)} · Sale ${fmtINR(p0.price||0)})</div>`);
+                speakReply(`${p0.name} has ${Number(p0.stock)||0} in stock.`, `${p0.name} സ്റ്റോക്കിൽ ${Number(p0.stock)||0} ഉണ്ട്.`);
+                return true;
+              }
+            }
+            if (parsed.intent === 'cash_bill') {
+              handleVoiceCommand('Make a cash bill');
+              return true;
+            }
+            if (parsed.intent === 'nav' && parsed.navTarget) {
+              currentView = parsed.navTarget;
+              renderRoot();
+              appendVoiceBubble('bot', `<div class="font-bold text-emerald-700">✓ Opened ${escapeHtml(parsed.navTarget)}</div>`);
+              speakReply('Opened.', 'തുറന്നു.');
+              return true;
+            }
+          } catch (e) {}
+          return false;
+        }
+
+        function showTodaySummary(biz, focus) {
+          const todayStr = todayISO(0);
+          const todaySales = (biz.sales || []).filter(s => s.date === todayStr);
+          const sTotal = todaySales.reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
+          const todayPur = (biz.purchases || []).filter(p => p.date === todayStr);
+          const pTotal = todayPur.reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
+          const fin = getFinancialSummary(biz);
+          let en = '', ml = '';
+          if (focus === 'purchase') {
+            en = `Today's purchases: ${fmtINR(pTotal)} across ${todayPur.length} purchase bills.`;
+            ml = `ഇന്നത്തെ പർച്ചേസ് ${todayPur.length} ബില്ലുകളിലായി ${fmtINR(pTotal)} ആണ്.`;
+          } else if (focus === 'both') {
+            en = `Today you have ${todaySales.length} sales bills totaling ${fmtINR(sTotal)}, and ${todayPur.length} purchase bills totaling ${fmtINR(pTotal)}.`;
+            ml = `ഇന്ന് ${todaySales.length} സെയിൽസ് ബില്ലുകൾ (${fmtINR(sTotal)}), കൂടാതെ ${todayPur.length} പർച്ചേസ് ബില്ലുകൾ (${fmtINR(pTotal)}) അടിച്ചിട്ടുണ്ട്.`;
+          } else {
+            en = `Today's sales: ${fmtINR(sTotal)} across ${todaySales.length} bills. Cash plus Bank balance is ${fmtINR((fin.cashBal||0)+(fin.bankBal||0))}.`;
+            ml = `ഇന്നത്തെ സെയിൽസ് ${todaySales.length} ബില്ലുകളിലായി ${fmtINR(sTotal)} ആണ്. ക്യാഷും ബാങ്കും ചേർന്ന് ${fmtINR((fin.cashBal||0)+(fin.bankBal||0))} ബാലൻസ് ഉണ്ട്.`;
+          }
+          appendVoiceBubble('bot', `
+            <div class="grid grid-cols-2 gap-2">
+              <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-bold text-emerald-800">ഇന്നത്തെ സെയിൽസ്</div><div class="font-extrabold text-emerald-700 text-sm">${fmtINR(sTotal)}</div><div class="text-[10px] text-slate-500">${todaySales.length} ബില്ലുകൾ</div></div>
+              <div class="p-2 rounded-xl bg-blue-50 border border-blue-200"><div class="text-[10px] font-bold text-blue-800">ഇന്നത്തെ പർച്ചേസ്</div><div class="font-extrabold text-blue-700 text-sm">${fmtINR(pTotal)}</div><div class="text-[10px] text-slate-500">${todayPur.length} ബില്ലുകൾ</div></div>
+            </div>
+            <div class="text-[11px] text-slate-600">ക്യാഷ് + ബാങ്ക്: <strong>${fmtINR((fin.cashBal||0)+(fin.bankBal||0))}</strong> · കിട്ടാനുള്ളത്: <strong>${fmtINR(fin.receivables||0)}</strong> · കൊടുക്കാനുള്ളത്: <strong>${fmtINR(fin.payables||0)}</strong></div>
+          `);
+          speakReply(en, ml);
+        }
+
+        async function handleVoiceCommand(rawText) {
+          const text = String(rawText || '').trim();
+          if (!text) return;
+          appendVoiceBubble('user', escapeHtml(text));
+          const biz = getCurrentBusiness();
+          if (!biz) { appendVoiceBubble('bot', 'Please sign in to a business first.'); return; }
+          const norm = normalizeVoiceText(text);
+
+          // 0. Cancel pending multi-turn step
+          if (/^(cancel|stop|reset|വേണ്ട|റദ്ദാക്കുക)$/.test(norm)) {
+            voiceState.pending = null;
+            appendVoiceBubble('bot', 'റദ്ദാക്കി. അടുത്ത കമാൻഡ് പറയൂ.');
+            speakReply('Cancelled.', 'റദ്ദാക്കി.');
+            return;
+          }
+
+          // 1. Active Multi-Turn Guided Billing/Purchase Step
+          if (voiceState.pending) {
+            const pend = voiceState.pending;
+            if (pend.step === 'variant') {
+              const num = extractFirstNumber(norm);
+              let picked = pend.candidates.find(p => {
+                const pn = normalizeVoiceText(p.name);
+                return (num && (pn.includes(num + 'g') || pn.includes(num + ' g') || pn.includes(num + 'kg') || pn.includes(num + ' kg') || pn.includes(num + 'ml') || pn.includes(String(num)))) || pn.includes(norm);
+              });
+              if (!picked && num && num >= 1 && num <= pend.candidates.length) picked = pend.candidates[num - 1];
+              if (picked) {
+                const qtyM = norm.match(/(\d+(?:\.\d+)?)\s*(?:pcs|piece|pieces|nos|pkt|എണ്ണം)/);
+                proceedAfterProductChosen(biz, picked, qtyM ? Number(qtyM[1]) : pend.qty, null, pend.mode);
+                return;
+              }
+            } else if (pend.step === 'mrp') {
+              const num = extractFirstNumber(norm);
+              if (num) {
+                const b = (pend.batches || []).find(x => Number(x.mrp) === num) || pend.batches[0];
+                if (pend.qty) { addResolvedProductToSales(biz, pend.prod, b, pend.qty); return; }
+                proceedAfterProductChosen(biz, pend.prod, null, num, pend.mode);
+                return;
+              }
+            } else if (pend.step === 'qty') {
+              const num = extractFirstNumber(norm);
+              if (num && num > 0) {
+                if (pend.mode === 'purchase') addResolvedProductToPurchase(biz, pend.prod, num, 0);
+                else addResolvedProductToSales(biz, pend.prod, pend.batch, num);
+                return;
+              }
+            }
+          }
+
+          // 2. Make a Cash / Credit Bill
+          if (/(make|new|open|start|create|അടിക്ക|തുടങ്ങ).*(cash\s*bill|sales\s*bill|credit\s*bill)|^(cash\s*bill|credit\s*bill|പുതിയ\s*ബിൽ)$/.test(norm)) {
+            voiceState.pending = null;
+            const isCredit = /credit/.test(norm);
+            posForm.paymentMode = isCredit ? 'Credit' : 'Cash';
+            posForm.subTab = 'pos';
+            const party = findMatchingParty(biz, text);
+            posForm.customerName = party ? party.name : 'Walk-in Customer';
+            currentView = 'sales';
+            renderRoot();
+            const msgEn = `${isCredit ? 'Credit' : 'Cash'} bill opened${party ? ' for ' + party.name : ''}. Say an item name to add!`;
+            const msgMl = `${party ? party.name + '-ന് ' : ''}${isCredit ? 'ക്രെഡിറ്റ്' : 'ക്യാഷ്'} ബിൽ തുറന്നു. ചേർക്കേണ്ട ഐറ്റത്തിന്റെ പേര് പറയൂ!`;
+            appendVoiceBubble('bot', `<div class="font-bold text-emerald-700">🧾 ${escapeHtml(voiceState.lang === 'ml-IN' ? msgMl : msgEn)}</div>`);
+            speakReply(msgEn, msgMl);
+            return;
+          }
+
+          // 3. Today's Sales / Purchase / Bills count (Malayalam & English natural questions!)
+          if (/today/.test(norm) && /(sales|purchase|bill|bills|cash|balance)/.test(norm)) {
+            const hasPur = /purchase/.test(norm);
+            const hasSales = /sales/.test(norm);
+            const hasBills = /(bill|bills)/.test(norm);
+            if (hasPur && !hasSales) showTodaySummary(biz, 'purchase');
+            else if (hasBills && !hasSales && !hasPur) showTodaySummary(biz, 'both');
+            else showTodaySummary(biz, 'sales');
+            return;
+          }
+          if (/(cash\s*balance|bank\s*balance)/.test(norm) && !findMatchingParty(biz, text)) {
+            showTodaySummary(biz, 'sales');
+            return;
+          }
+
+          // 4. Navigation commands
+          const navRules = [
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ|പോവുക).*purchase|^purchase$/, view: 'purchase', en: 'Opened Purchase Entry.', ml: 'പർച്ചേസ് എൻട്രി തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*(cheque|cheques|pdc)|^(cheques?|pdc)$|cheques?\s*due/, view: 'cheques', en: 'Opened Cheques & PDC Reconciliation.', ml: 'ചെക്കുകൾ & PDC വിഭാഗം തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*payment/, view: 'accounts', prep: () => { accountsSubTab = 'entry'; accountsFilter.formType = 'Payment'; }, en: 'Opened Payment Entry.', ml: 'പേയ്മെന്റ് എൻട്രി തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*receipt/, view: 'accounts', prep: () => { accountsSubTab = 'entry'; accountsFilter.formType = 'Receipt'; }, en: 'Opened Receipt Entry.', ml: 'റെസീപ്റ്റ് എൻട്രി തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*bank\s*book/, view: 'accounts', prep: () => { accountsSubTab = 'bank_book'; }, en: 'Opened Bank Book.', ml: 'ബാങ്ക് ബുക്ക് തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*cash\s*book/, view: 'accounts', prep: () => { accountsSubTab = 'cash_book'; }, en: 'Opened Cash Book.', ml: 'ക്യാഷ് ബുക്ക് തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*ledger/, view: 'ledger_view', en: 'Opened Ledger View.', ml: 'ലെഡ്ജർ വ്യൂ തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*(stock|inventory)/, view: 'inventory', en: 'Opened Stock & Inventory.', ml: 'സ്റ്റോക്ക് വിഭാഗം തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*(expense|expenses)/, view: 'expenses', en: 'Opened Expenses.', ml: 'ചെലവുകൾ തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*(report|reports)/, view: 'reports', en: 'Opened Business Reports.', ml: 'റിപ്പോർട്ടുകൾ തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*(attendance|അറ്റൻഡൻസ്)/, view: 'my_attendance', en: 'Opened My Attendance.', ml: 'അറ്റൻഡൻസ് തുറന്നു.' },
+            { rx: /(go\s*to|open|show|തുറക്കൂ|തുറക്കുക|പോകൂ).*(home|dashboard|ഹോം|ഡാഷ്ബോർഡ്)/, view: 'dashboard', en: 'Opened Home Dashboard.', ml: 'ഹോം ഡാഷ്ബോർഡ് തുറന്നു.' }
+          ];
+          for (const nr of navRules) {
+            if (nr.rx.test(norm)) {
+              if (nr.prep) nr.prep();
+              currentView = nr.view;
+              renderRoot();
+              appendVoiceBubble('bot', `<div class="font-bold text-slate-900">✓ ${escapeHtml(voiceState.lang === 'ml-IN' ? nr.ml : nr.en)}</div>`);
+              speakReply(nr.en, nr.ml);
+              return;
+            }
+          }
+
+          // 5. Purchase screen voice controls: Party / Qty / Rate
+          if (currentView === 'purchase') {
+            const partyM = text.match(/^(?:party|supplier|പാർട്ടി|സപ്ലയർ)\s+(.+)$/i);
+            if (partyM) {
+              const typed = partyM[1].trim();
+              const matchedP = findMatchingParty(biz, typed);
+              purchaseForm.supplierName = matchedP ? matchedP.name : typed;
+              renderRoot();
+              const en = `Supplier set to ${purchaseForm.supplierName}.`;
+              const ml = `സപ്ലയർ ${purchaseForm.supplierName} എന്ന് സെറ്റ് ചെയ്തു.`;
+              appendVoiceBubble('bot', `<div class="font-bold text-blue-700">✓ ${escapeHtml(voiceState.lang === 'ml-IN' ? ml : en)}</div>`);
+              speakReply(en, ml);
+              return;
+            }
+            if (/^(?:qty|quantity|ക്വാണ്ടിറ്റി|എണ്ണം)\s*/.test(norm)) {
+              const num = extractFirstNumber(norm);
+              if (num && num > 0 && purchaseCart.length) {
+                const targetIdx = [...purchaseCart].reverse().findIndex(r => r.name && r.name.trim());
+                const idx = targetIdx > -1 ? (purchaseCart.length - 1 - targetIdx) : 0;
+                purchaseCart[idx].qty = num;
+                renderRoot();
+                appendVoiceBubble('bot', `<div class="font-bold text-blue-700">✓ Quantity updated to ${num} for ${escapeHtml(purchaseCart[idx].name || 'row ' + (idx+1))}.</div>`);
+                speakReply(`Quantity set to ${num}.`, `ക്വാണ്ടിറ്റി ${num} ആക്കി.`);
+                return;
+              }
+            }
+            if (/^(?:rate|price|വില|റേറ്റ്)\s*/.test(norm)) {
+              const num = extractFirstNumber(norm);
+              if (num && num > 0 && purchaseCart.length) {
+                const targetIdx = [...purchaseCart].reverse().findIndex(r => r.name && r.name.trim());
+                const idx = targetIdx > -1 ? (purchaseCart.length - 1 - targetIdx) : 0;
+                purchaseCart[idx].rate = num;
+                renderRoot();
+                appendVoiceBubble('bot', `<div class="font-bold text-blue-700">✓ Buy Rate updated to ₹${num} for ${escapeHtml(purchaseCart[idx].name || 'row ' + (idx+1))}.</div>`);
+                speakReply(`Rate set to rupees ${num}.`, `റേറ്റ് ${num} രൂപ ആക്കി.`);
+                return;
+              }
+            }
+          }
+
+          // 6. Customer / Supplier Balance & Last Bill Lookup (Phonetic Malayalam + English!)
+          const asksParty = /(balance|due|last|bill|payment|receipt)/.test(norm);
+          const matchedParty = findMatchingParty(biz, text);
+          if (matchedParty && (asksParty || currentView !== 'sales')) {
+            showPartySummaryReply(matchedParty);
+            return;
+          }
+
+          // 7. Stock Check OR Guided Item Add (in Sales or Purchase)
+          const matches = findMatchingProducts(biz, text);
+          const asksStockOnly = /(stock|available|have)|ഉണ്ടോ/.test(norm) && currentView !== 'sales' && currentView !== 'purchase';
+          if (matches.length) {
+            if (asksStockOnly) {
+              const listHtml = matches.slice(0, 4).map(p => `<div class="flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-0"><div><div class="font-bold text-slate-900">${escapeHtml(p.name)}</div><div class="text-[10px] text-slate-500">MRP ${fmtINR(p.mrp || 0)} · Sale ${fmtINR(p.price || 0)}</div></div><span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold ${(Number(p.stock)||0) > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${Number(p.stock)||0} ${escapeHtml(p.unit||'Pcs')}</span></div>`).join('');
+              const p0 = matches[0];
+              const en = `${p0.name} has ${Number(p0.stock)||0} ${p0.unit||'units'} in stock. Rate is ${fmtINR(p0.price||0)}.`;
+              const ml = `${p0.name} സ്റ്റോക്കിൽ ${Number(p0.stock)||0} ${p0.unit||''} ഉണ്ട്. വില ${fmtINR(p0.price||0)}.`;
+              appendVoiceBubble('bot', `<div>${listHtml}</div>`);
+              speakReply(en, ml);
+              return;
+            }
+            const mode = currentView === 'purchase' ? 'purchase' : 'sales';
+            const qtyM = norm.match(/(\d+(?:\.\d+)?)\s*(?:pcs|piece|pieces|nos|pkt|kg|kilo|എണ്ണം|കിലോ)/);
+            const spokenQty = qtyM ? Number(qtyM[1]) : null;
+            const mrpM = norm.match(/mrp\s*(\d+(?:\.\d+)?)/);
+            const spokenMrp = mrpM ? Number(mrpM[1]) : null;
+            if (matches.length > 1) {
+              voiceState.pending = { mode, step: 'variant', candidates: matches, qty: spokenQty };
+              const btns = matches.map((p, i) => `<button type="button" data-voice-pick-prod="${p.id}" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-100 text-slate-800 font-bold text-[11px] text-left">${i+1}. ${escapeHtml(p.name)} (${fmtINR(p.price||p.mrp||0)})</button>`).join('');
+              const en = `Found ${matches.length} items. Which gram or pack?`;
+              const ml = `${matches.length} ഐറ്റങ്ങൾ കണ്ടെത്തി. ഏത് ഗ്രാം / പായ്ക്ക് ആണ് വേണ്ടത്?`;
+              appendVoiceBubble('bot', `<div class="font-bold text-slate-900">${escapeHtml(voiceState.lang === 'ml-IN' ? ml : en)}</div><div class="flex flex-wrap gap-1.5">${btns}</div>`);
+              speakReply(en, ml);
+              return;
+            }
+            proceedAfterProductChosen(biz, matches[0], spokenQty, spokenMrp, mode);
+            return;
+          }
+
+          // 8. Smart Gemini AI Natural-Language Fallback (if AI key enabled!)
+          const aiHandled = await askGeminiVoiceFallback(biz, text);
+          if (aiHandled) return;
+
+          // Fallback help
+          const fbEn = `Didn't find a match for "${text}". Try "Today's sales", a customer/supplier name, or "Make a cash bill".`;
+          const fbMl = `"${text}" മനസ്സിലായില്ല. "ഇന്നത്തെ സെയിൽസ്", "ഇന്ന് എത്ര ബില്ല്", കസ്റ്റമറുടെ പേര്, അല്ലെങ്കിൽ "Make a cash bill" എന്ന് പറയൂ.`;
+          appendVoiceBubble('bot', `<div class="text-slate-600">${escapeHtml(voiceState.lang === 'ml-IN' ? fbMl : fbEn)}</div>`);
+          speakReply(fbEn, fbMl);
+        }
+
+        function finishListeningSession(forceSubmit) {
+          clearTimeout(voiceState.silenceTimer);
+          clearTimeout(voiceState.noSpeechTimer);
+          const pendingText = (voiceState.lastTranscript || '').trim();
+          if (voiceState.rec && voiceState.listening) {
+            try { voiceState.rec.stop(); } catch (e) {}
+          }
+          voiceState.listening = false;
+          setVoiceStatus('Tap mic & speak in Malayalam or English', false, '');
+          if (forceSubmit && pendingText && !voiceState.processedThisSession) {
+            voiceState.processedThisSession = true;
+            voiceState.lastTranscript = '';
+            handleVoiceCommand(pendingText);
+          }
+        }
+
+        function startVoiceRecognition() {
+          if (!SpeechRec) {
+            setVoiceStatus('Voice mic not supported in this browser — type your command below!', false, '');
+            document.getElementById('fb-voice-text-inp')?.focus();
+            return;
+          }
+          if (voiceState.listening) {
+            finishListeningSession(true);
+            return;
+          }
+          const rec = new SpeechRec();
+          voiceState.rec = rec;
+          voiceState.lastTranscript = '';
+          voiceState.processedThisSession = false;
+          rec.lang = voiceState.lang;
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.maxAlternatives = 1;
+
+          rec.onstart = () => {
+            voiceState.listening = true;
+            setVoiceStatus(`Listening (${voiceState.lang === 'ml-IN' ? 'മലയാളം' : 'English'})...`, true, '');
+            clearTimeout(voiceState.noSpeechTimer);
+            voiceState.noSpeechTimer = setTimeout(() => {
+              if (voiceState.listening && !voiceState.lastTranscript) {
+                finishListeningSession(false);
+                setVoiceStatus('No speech detected. Tap mic to try again.', false, '');
+              }
+            }, 6500);
+          };
+
+          rec.onresult = (ev) => {
+            clearTimeout(voiceState.noSpeechTimer);
+            let combined = '', gotFinal = false;
+            for (let i = 0; i < ev.results.length; i++) {
+              combined += ev.results[i][0].transcript + ' ';
+              if (ev.results[i].isFinal) gotFinal = true;
+            }
+            const clean = combined.trim();
+            if (!clean) return;
+            voiceState.lastTranscript = clean;
+            setVoiceStatus(voiceState.lang === 'ml-IN' ? 'കേൾക്കുന്നു...' : 'Hearing...', true, clean);
+            // Auto-stop & reply ~1.8s after user pauses speaking (never hangs!)
+            clearTimeout(voiceState.silenceTimer);
+            voiceState.silenceTimer = setTimeout(() => {
+              finishListeningSession(true);
+            }, gotFinal ? 900 : 1800);
+          };
+
+          rec.onerror = (ev) => {
+            clearTimeout(voiceState.silenceTimer);
+            clearTimeout(voiceState.noSpeechTimer);
+            voiceState.listening = false;
+            setVoiceStatus(ev.error === 'not-allowed' ? 'Mic permission denied — allow microphone in browser settings.' : 'Tap mic to speak again.', false, '');
+          };
+
+          rec.onend = () => {
+            clearTimeout(voiceState.silenceTimer);
+            clearTimeout(voiceState.noSpeechTimer);
+            const pendingText = (voiceState.lastTranscript || '').trim();
+            voiceState.listening = false;
+            setVoiceStatus('Tap mic & speak in Malayalam or English', false, '');
+            if (pendingText && !voiceState.processedThisSession) {
+              voiceState.processedThisSession = true;
+              voiceState.lastTranscript = '';
+              handleVoiceCommand(pendingText);
+            }
+          };
+
+          try { rec.start(); } catch (e) { setVoiceStatus('Could not start mic. Type below instead.', false, ''); }
+        }
+
+        function openVoiceSheet() {
+          const sh = document.getElementById('fb-voice-sheet');
+          if (!sh) return;
+          sh.classList.remove('hidden');
+          sh.classList.add('flex');
+          const lb = document.getElementById('fb-voice-lang-btn');
+          if (lb) lb.textContent = voiceState.lang === 'ml-IN' ? 'ml-IN (മലയാളം)' : 'en-IN (English)';
+          refreshIcons();
+        }
+        function closeVoiceSheet() {
+          finishListeningSession(false);
+          const sh = document.getElementById('fb-voice-sheet');
+          if (sh) { sh.classList.add('hidden'); sh.classList.remove('flex'); }
+        }
+
+        document.getElementById('fb-voice-fab')?.addEventListener('click', () => { openVoiceSheet(); });
+        document.getElementById('fb-voice-close-btn')?.addEventListener('click', closeVoiceSheet);
+        document.getElementById('fb-voice-backdrop')?.addEventListener('click', closeVoiceSheet);
+        document.getElementById('fb-voice-mic-btn')?.addEventListener('click', startVoiceRecognition);
+        document.getElementById('fb-voice-stop-now')?.addEventListener('click', () => finishListeningSession(true));
+        document.getElementById('fb-voice-lang-btn')?.addEventListener('click', (e) => {
+          voiceState.lang = voiceState.lang === 'ml-IN' ? 'en-IN' : 'ml-IN';
+          e.currentTarget.textContent = voiceState.lang === 'ml-IN' ? 'ml-IN (മലയാളം)' : 'en-IN (English)';
+          setVoiceStatus(`Switched voice to ${voiceState.lang === 'ml-IN' ? 'മലയാളം' : 'English'}`, false, '');
+        });
+        document.getElementById('fb-voice-tts-btn')?.addEventListener('click', (e) => {
+          voiceState.ttsEnabled = !voiceState.ttsEnabled;
+          e.currentTarget.textContent = voiceState.ttsEnabled ? '🔊' : '🔇';
+        });
+        document.getElementById('fb-voice-text-form')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const inp = document.getElementById('fb-voice-text-inp');
+          if (!inp || !inp.value.trim()) return;
+          const val = inp.value.trim();
+          inp.value = '';
+          handleVoiceCommand(val);
+        });
+        document.querySelectorAll('[data-voice-quick]').forEach(btn => btn.addEventListener('click', () => {
+          handleVoiceCommand(btn.dataset.voiceQuick);
+        }));
+        document.getElementById('fb-voice-log')?.addEventListener('click', (e) => {
+          const biz = getCurrentBusiness();
+          if (!biz) return;
+          const prodBtn = e.target.closest('[data-voice-pick-prod]');
+          if (prodBtn) {
+            const p = (biz.products || []).find(x => x.id === prodBtn.dataset.voicePickProd);
+            if (p) proceedAfterProductChosen(biz, p, voiceState.pending?.qty || null, null, voiceState.pending?.mode || 'sales');
+            return;
+          }
+          const batchBtn = e.target.closest('[data-voice-pick-batch]');
+          if (batchBtn && voiceState.pending && voiceState.pending.batches) {
+            const b = voiceState.pending.batches[Number(batchBtn.dataset.voicePickBatch)];
+            if (b) {
+              if (voiceState.pending.qty) addResolvedProductToSales(biz, voiceState.pending.prod, b, voiceState.pending.qty);
+              else proceedAfterProductChosen(biz, voiceState.pending.prod, null, Number(b.mrp), voiceState.pending.mode || 'sales');
+            }
+            return;
+          }
+          const qtyBtn = e.target.closest('[data-voice-pick-qty]');
+          if (qtyBtn && voiceState.pending && voiceState.pending.prod) {
+            const q = Number(qtyBtn.dataset.voicePickQty) || 1;
+            if (voiceState.pending.mode === 'purchase') addResolvedProductToPurchase(biz, voiceState.pending.prod, q, 0);
+            else addResolvedProductToSales(biz, voiceState.pending.prod, voiceState.pending.batch, q);
+            return;
+          }
+          const ledBtn = e.target.closest('[data-voice-open-ledger]');
+          if (ledBtn) {
+            ledgerViewState.partyType = ledBtn.dataset.voicePtype || 'customer';
+            ledgerViewState.selectedName = ledBtn.dataset.voiceOpenLedger || '';
+            currentView = 'ledger_view';
+            closeVoiceSheet();
+            renderRoot();
+            return;
+          }
+          const prBtn = e.target.closest('[data-voice-open-payrec]');
+          if (prBtn) {
+            accountsSubTab = 'entry';
+            accountsFilter.formType = prBtn.dataset.voicePtype === 'supplier' ? 'Payment' : 'Receipt';
+            accountsFilter.selectedParty = prBtn.dataset.voiceOpenPayrec || '';
+            currentView = 'accounts';
+            closeVoiceSheet();
+            renderRoot();
+          }
+        });
+      })();
     })();
   </script>
 </body>
