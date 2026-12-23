@@ -14127,12 +14127,15 @@ STRICT RULES:
         el.innerHTML = `
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <!-- Left: Search & Product List -->
-            <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
-              <div class="relative mb-3">
-                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
-                <input id="item-det-search" type="text" value="${escapeHtml(itemDetailsSearch)}" placeholder="Search item name, SKU, or HSN..." class="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500" />
+            <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm flex flex-col">
+              <div class="flex items-center gap-2 ${(window._itemDetListOpen || !selected) ? 'mb-3' : 'lg:mb-3'}">
+                <div class="relative flex-1 min-w-0">
+                  <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input id="item-det-search" type="text" value="${escapeHtml(itemDetailsSearch)}" placeholder="Search item name, SKU, or HSN..." class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500" />
+                </div>
+                <button id="item-det-toggle-list" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${(window._itemDetListOpen || !selected) ? 'bg-slate-900 text-white border-slate-900' : 'bg-cyan-50 text-cyan-800 border-cyan-200'}">${(window._itemDetListOpen || !selected) ? 'Hide ▲' : `All (${matches.length}) ▾`}</button>
               </div>
-              <div class="space-y-2 overflow-y-auto max-h-[560px] scrollbar-thin pr-1">
+              <div id="item-det-list-wrap" class="${(window._itemDetListOpen || !selected) ? 'block' : 'hidden lg:block'} space-y-2 overflow-y-auto max-h-[340px] lg:max-h-[560px] scrollbar-thin pr-1">
                 ${matches.length ? matches.map(p => {
                   const lc = p.landingCost || Number((p.purchaseRate * (1 + (p.gst || 0) / 100)).toFixed(2));
                   const isSel = selected && selected.id === p.id;
@@ -14245,18 +14248,35 @@ STRICT RULES:
           </div>
         `;
 
-        const sInp = document.getElementById('item-det-search');
-        sInp.addEventListener('input', e => {
-          itemDetailsSearch = e.target.value;
-          const pos = e.target.selectionStart;
-          renderItemDetails(el, biz);
-          if (window.lucide) lucide.createIcons();
-          const n = document.getElementById('item-det-search');
-          if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+        document.getElementById('item-det-toggle-list')?.addEventListener('click', () => {
+          window._itemDetListOpen = !window._itemDetListOpen;
+          renderItemDetails(el, biz); if (window.lucide) lucide.createIcons();
         });
+        const sInp = document.getElementById('item-det-search');
+        if (sInp) {
+          sInp.addEventListener('focus', () => {
+            if (!window._itemDetListOpen && window.innerWidth < 1024) {
+              window._itemDetListOpen = true;
+              const wrap = document.getElementById('item-det-list-wrap');
+              const tbtn = document.getElementById('item-det-toggle-list');
+              if (wrap) { wrap.classList.remove('hidden'); wrap.classList.add('block'); }
+              if (tbtn) { tbtn.textContent = 'Hide ▲'; }
+            }
+          });
+          sInp.addEventListener('input', e => {
+            itemDetailsSearch = e.target.value;
+            window._itemDetListOpen = true;
+            const pos = e.target.selectionStart;
+            renderItemDetails(el, biz);
+            if (window.lucide) lucide.createIcons();
+            const n = document.getElementById('item-det-search');
+            if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+          });
+        }
 
         el.querySelectorAll('[data-select-item]').forEach(btn => btn.addEventListener('click', () => {
           selectedItemId = btn.dataset.selectItem;
+          window._itemDetListOpen = false;
           renderItemDetails(el, biz);
           if (window.lucide) lucide.createIcons();
         }));
@@ -15619,9 +15639,12 @@ STRICT RULES:
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                <input id="lv-search" value="${escapeHtml(ledgerViewState.search)}" placeholder="Search any ledger (Customer, Supplier, Bank, Staff...)" class="w-full px-3 py-2 text-xs border rounded-xl" />
-                <div class="space-y-1.5 max-h-[540px] overflow-y-auto scrollbar-thin">
+              <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm space-y-2.5">
+                <div class="flex items-center gap-2">
+                  <input id="lv-search" value="${escapeHtml(ledgerViewState.search)}" placeholder="Search any ledger (Customer, Supplier, Bank...)" class="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-xl" />
+                  <button id="lv-toggle-list-btn" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${(ledgerViewState.listOpen || !activeLedger) ? 'bg-slate-900 text-white border-slate-900' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}">${(ledgerViewState.listOpen || !activeLedger) ? 'Hide ▲' : `All (${filteredLedgers.length}) ▾`}</button>
+                </div>
+                <div id="lv-list-wrap" class="${(ledgerViewState.listOpen || !activeLedger) ? 'block' : 'hidden lg:block'} space-y-1.5 max-h-[340px] lg:max-h-[540px] overflow-y-auto scrollbar-thin">
                   ${filteredLedgers.length ? filteredLedgers.map(p => `
                     <button data-lv-pick="${escapeHtml(p.name)}" class="w-full text-left p-3 rounded-xl border transition ${activeLedger && activeLedger.name === p.name ? 'border-emerald-500 bg-emerald-50/60' : 'border-slate-200 hover:bg-slate-50'}">
                       <div class="flex items-center justify-between gap-2">
@@ -15696,8 +15719,12 @@ STRICT RULES:
 
         const activeParty = isParty ? activeLedger : null;
         document.getElementById('lv-goto-cheques-btn')?.addEventListener('click', () => { currentView = 'cheques'; renderRoot(); });
-        el.querySelectorAll('[data-lv-type]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.partyType = btn.dataset.lvType; ledgerViewState.selectedName = ''; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
-        el.querySelectorAll('[data-lv-pick]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.selectedName = btn.dataset.lvPick; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
+        document.getElementById('lv-toggle-list-btn')?.addEventListener('click', () => {
+          ledgerViewState.listOpen = !ledgerViewState.listOpen;
+          renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        el.querySelectorAll('[data-lv-type]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.partyType = btn.dataset.lvType; ledgerViewState.selectedName = ''; ledgerViewState.listOpen = true; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-lv-pick]').forEach(btn => btn.addEventListener('click', () => { ledgerViewState.selectedName = btn.dataset.lvPick; ledgerViewState.listOpen = false; renderLedgerView(el, biz); if (window.lucide) lucide.createIcons(); }));
         el.querySelectorAll('[data-lv-quick-vouch]').forEach(btn => btn.addEventListener('click', () => {
           const vt = btn.dataset.lvQuickVouch;
           if (isParty && (vt === 'Payment' || vt === 'Receipt')) {
@@ -15713,12 +15740,24 @@ STRICT RULES:
           }
         }));
         const lvS = document.getElementById('lv-search');
-        if (lvS) lvS.addEventListener('input', e => {
-          ledgerViewState.search = e.target.value;
-          const pos = e.target.selectionStart;
-          renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
-          const n = document.getElementById('lv-search'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
-        });
+        if (lvS) {
+          lvS.addEventListener('focus', () => {
+            if (!ledgerViewState.listOpen && window.innerWidth < 1024) {
+              ledgerViewState.listOpen = true;
+              const wrap = document.getElementById('lv-list-wrap');
+              const tbtn = document.getElementById('lv-toggle-list-btn');
+              if (wrap) { wrap.classList.remove('hidden'); wrap.classList.add('block'); }
+              if (tbtn) { tbtn.textContent = 'Hide ▲'; }
+            }
+          });
+          lvS.addEventListener('input', e => {
+            ledgerViewState.search = e.target.value;
+            ledgerViewState.listOpen = true;
+            const pos = e.target.selectionStart;
+            renderLedgerView(el, biz); if (window.lucide) lucide.createIcons();
+            const n = document.getElementById('lv-search'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+          });
+        }
 
         document.getElementById('lv-create-party-btn').addEventListener('click', () => {
           const stateOpts = Object.entries(INDIAN_GST_STATES).map(([code, nm]) => `<option value="${code}" ${code === '32' ? 'selected' : ''}>${code} — ${nm}</option>`).join('');
@@ -16130,9 +16169,12 @@ STRICT RULES:
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                <input id="pr-search" value="${escapeHtml(partyRepState.search)}" placeholder="Search ${isSup ? 'supplier' : 'customer'} by name or phone..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl" />
-                <div class="space-y-1.5 max-h-[520px] overflow-y-auto scrollbar-thin">
+              <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm space-y-2.5">
+                <div class="flex items-center gap-2">
+                  <input id="pr-search" value="${escapeHtml(partyRepState.search)}" placeholder="Search ${isSup ? 'supplier' : 'customer'} by name or phone..." class="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-xl" />
+                  <button id="pr-toggle-list-btn" type="button" class="lg:hidden shrink-0 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${(partyRepState.listOpen || !active) ? 'bg-slate-900 text-white border-slate-900' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}">${(partyRepState.listOpen || !active) ? 'Hide ▲' : `All (${list.length}) ▾`}</button>
+                </div>
+                <div id="pr-list-wrap" class="${(partyRepState.listOpen || !active) ? 'block' : 'hidden lg:block'} space-y-1.5 max-h-[340px] lg:max-h-[520px] overflow-y-auto scrollbar-thin">
                   ${list.length ? list.map(p => {
                     const mInfo = getMsmeInfo(p);
                     return `
@@ -16210,10 +16252,25 @@ STRICT RULES:
           </div>
         `;
 
-        el.querySelectorAll('[data-pr-tab]').forEach(b => b.addEventListener('click', () => { partyRepState.tab = b.dataset.prTab; partyRepState.selected = ''; renderPartyReports(el, biz); if (window.lucide) lucide.createIcons(); }));
-        el.querySelectorAll('[data-pr-pick]').forEach(b => b.addEventListener('click', () => { partyRepState.selected = b.dataset.prPick; renderPartyReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        document.getElementById('pr-toggle-list-btn')?.addEventListener('click', () => {
+          partyRepState.listOpen = !partyRepState.listOpen;
+          renderPartyReports(el, biz); if (window.lucide) lucide.createIcons();
+        });
+        el.querySelectorAll('[data-pr-tab]').forEach(b => b.addEventListener('click', () => { partyRepState.tab = b.dataset.prTab; partyRepState.selected = ''; partyRepState.listOpen = true; renderPartyReports(el, biz); if (window.lucide) lucide.createIcons(); }));
+        el.querySelectorAll('[data-pr-pick]').forEach(b => b.addEventListener('click', () => { partyRepState.selected = b.dataset.prPick; partyRepState.listOpen = false; renderPartyReports(el, biz); if (window.lucide) lucide.createIcons(); }));
         const prS = document.getElementById('pr-search');
-        if (prS) prS.addEventListener('input', e => { partyRepState.search = e.target.value; renderPartyReports(el, biz); const n = document.getElementById('pr-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
+        if (prS) {
+          prS.addEventListener('focus', () => {
+            if (!partyRepState.listOpen && window.innerWidth < 1024) {
+              partyRepState.listOpen = true;
+              const wrap = document.getElementById('pr-list-wrap');
+              const tbtn = document.getElementById('pr-toggle-list-btn');
+              if (wrap) { wrap.classList.remove('hidden'); wrap.classList.add('block'); }
+              if (tbtn) { tbtn.textContent = 'Hide ▲'; }
+            }
+          });
+          prS.addEventListener('input', e => { partyRepState.search = e.target.value; partyRepState.listOpen = true; renderPartyReports(el, biz); const n = document.getElementById('pr-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
+        }
         const vBtn = document.getElementById('pr-goto-voucher');
         if (vBtn && active) vBtn.addEventListener('click', () => {
           accountsFilter.formType = isSup ? 'Payment' : 'Receipt';
@@ -23472,7 +23529,10 @@ STRICT RULES:
           const rec = st.webRec;
           st.webRec = null;
           if (rec) {
-            try { rec.onend = null; rec.onerror = null; rec.onresult = null; rec.stop(); } catch (e) {}
+            try {
+              rec.onend = null; rec.onerror = null; rec.onresult = null; rec.onspeechend = null;
+              if (submitNow) rec.stop(); else rec.abort();
+            } catch (e) {}
           }
           st.recording = false;
           setWaveUI(false);
@@ -23492,6 +23552,7 @@ STRICT RULES:
             return;
           }
           try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+          if (st.webRec) { try { st.webRec.onend = null; st.webRec.abort(); } catch (e) {} st.webRec = null; }
 
           const rec = new SpeechRec();
           st.webRec = rec;
@@ -23530,11 +23591,16 @@ STRICT RULES:
 
           rec.onerror = (ev) => {
             clearTimeout(st.silenceTimer);
+            const err = ev && ev.error ? ev.error : '';
+            try { rec.onend = null; rec.abort(); } catch (e) {}
             st.recording = false;
             st.webRec = null;
             setWaveUI(false);
-            const err = ev && ev.error ? ev.error : '';
-            if (err === 'not-allowed' || err === 'service-not-allowed') {
+            if ((err === 'service-not-allowed' || err === 'language-not-supported') && st.voiceLang === 'ml-IN') {
+              st.voiceLang = 'en-IN';
+              syncLangBtnUI();
+              showToast('iPhone Safari supports English voice (Android supports Malayalam too). Switched to EN — tap Speak!', 'error');
+            } else if (err === 'not-allowed' || err === 'service-not-allowed') {
               showToast('Microphone permission blocked — please allow Mic in browser settings.', 'error');
             } else if (err === 'no-speech') {
               showToast('Could not hear speech — tap Speak and try again.', 'error');
@@ -23572,6 +23638,7 @@ STRICT RULES:
         document.getElementById('fb-assist-mic')?.addEventListener('click', toggleAssistantVoice);
         document.getElementById('fb-assist-stop')?.addEventListener('click', () => stopAudioCapture(true));
         document.getElementById('fb-assist-lang-btn')?.addEventListener('click', () => {
+          if (st.recording || st.webRec) stopAudioCapture(false);
           st._userPickedLang = true;
           st.voiceLang = st.voiceLang === 'ml-IN' ? 'en-IN' : 'ml-IN';
           syncLangBtnUI();
