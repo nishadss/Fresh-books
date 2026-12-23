@@ -428,9 +428,9 @@
           </button>
           <button id="header-fy-btn" type="button" class="hidden inline-flex items-center gap-1 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[10px] sm:text-xs font-extrabold text-blue-900 shrink-0 whitespace-nowrap" title="Switch Financial Year or Close March 31 Books"><span class="hidden sm:inline">📅 </span><span id="header-fy-label">26-27</span>▾</button>
           <button id="lang-toggle-btn" type="button" class="inline-flex items-center gap-0.5 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[10px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Switch App Language (English / Malayalam)">EN|മല</button>
-          <button id="header-assistant-btn" type="button" class="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] sm:text-xs font-bold shrink-0 whitespace-nowrap" title="FreshBooks AI &amp; Voice Assistant (Search or Speak)">
+          <button id="header-assistant-btn" type="button" class="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold shrink-0 whitespace-nowrap" title="FreshBooks AI &amp; Voice Assistant (Search or Speak)">
             <i data-lucide="mic" class="w-4 h-4 text-emerald-700"></i>
-            <span class="hidden md:inline">Assistant</span>
+            <span>Assistant</span>
           </button>
           <button id="header-reminders-btn" type="button" class="relative inline-flex items-center justify-center p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-amber-50 border border-slate-200 text-slate-700 shrink-0" title="Notes &amp; Reminders"><i data-lucide="bell" class="w-4 h-4"></i><span id="header-rem-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center">0</span></button>
           <button id="theme-toggle-btn" type="button" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0 whitespace-nowrap" title="Theme: Light / Dark / System &amp; Colors">🎨 <span class="hidden sm:inline">Theme</span></button>
@@ -469,26 +469,30 @@
 
   <!-- ================= NATIVE MOBILE BOTTOM NAVIGATION BAR (< 1024px ONLY) ================= -->
   <nav id="mobile-bottom-nav" class="fixed bottom-0 left-0 right-0 z-30 hidden lg:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)]" aria-label="Mobile navigation">
-    <div class="grid grid-cols-5 items-center max-w-lg mx-auto px-1 pt-1.5 pb-1">
+    <div class="grid grid-cols-6 items-center max-w-lg mx-auto px-1 pt-1.5 pb-1">
       <button type="button" data-mnav="dashboard" class="mnav-btn min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 rounded-xl">
-        <span class="mnav-pill w-10 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="home" class="w-4 h-4"></i></span>
+        <span class="mnav-pill w-9 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="home" class="w-4 h-4"></i></span>
         <span class="text-[10px] leading-tight tracking-tight truncate max-w-full">Home</span>
       </button>
       <button type="button" data-mnav="sales" class="mnav-btn min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 rounded-xl">
-        <span class="mnav-pill w-10 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="receipt" class="w-4 h-4"></i></span>
+        <span class="mnav-pill w-9 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="receipt" class="w-4 h-4"></i></span>
         <span class="text-[10px] leading-tight tracking-tight truncate max-w-full">Quick Bill</span>
       </button>
       <button type="button" data-mnav="purchase" class="mnav-btn min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 rounded-xl">
-        <span class="mnav-pill w-10 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="file-scan" class="w-4 h-4"></i></span>
+        <span class="mnav-pill w-9 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="file-scan" class="w-4 h-4"></i></span>
         <span class="text-[10px] leading-tight tracking-tight truncate max-w-full">Purchase</span>
       </button>
       <button type="button" data-mnav="accounts" class="mnav-btn min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 rounded-xl">
-        <span class="mnav-pill w-10 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="arrow-left-right" class="w-4 h-4"></i></span>
+        <span class="mnav-pill w-9 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="arrow-left-right" class="w-4 h-4"></i></span>
         <span class="text-[10px] leading-tight tracking-tight truncate max-w-full">Pay / Rec</span>
       </button>
       <button type="button" data-mnav="__more__" class="mnav-btn min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 rounded-xl">
-        <span class="mnav-pill w-10 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="layout-grid" class="w-4 h-4"></i></span>
+        <span class="mnav-pill w-9 h-7 rounded-full flex items-center justify-center transition"><i data-lucide="layout-grid" class="w-4 h-4"></i></span>
         <span class="text-[10px] leading-tight tracking-tight truncate max-w-full">More</span>
+      </button>
+      <button type="button" data-mnav="__assistant__" class="mnav-btn min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 rounded-xl" title="FreshBooks Voice &amp; Search Assistant">
+        <span class="w-9 h-7 rounded-full flex items-center justify-center bg-emerald-600 text-white shadow-sm transition"><i data-lucide="mic" class="w-4 h-4"></i></span>
+        <span class="text-[10px] leading-tight tracking-tight font-bold text-emerald-700 truncate max-w-full">Ask AI</span>
       </button>
     </div>
   </nav>
@@ -543,7 +547,8 @@
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button id="fb-assist-tts-btn" type="button" class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800" title="Toggle Female Voice Reply">🔊</button>
+            <button id="fb-assist-lang-btn" type="button" class="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[11px] font-extrabold text-blue-800" title="Switch Voice Language (Malayalam / English)">EN</button>
+            <button id="fb-assist-tts-btn" type="button" class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800" title="Toggle Voice Reply">🔊</button>
             <button id="fb-assist-close" type="button" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
           </div>
         </div>
@@ -1323,7 +1328,7 @@ create policy "Allow public access to erp_store"
           }
         }
         // Safe glossary fallback for UI phrases (only if contains known ERP words & no email/url/GSTIN)
-        if (/[A-Za-z]{2,}/.test(core) && !/@|https?:|\d{2}[A-Z]{5}\d{4}/.test(core) && core.length <= 75) {
+        if (/[A-Za-z]{2,}/.test(core) && !/@|https?:|\b\d{2}[A-Z]{5}\d{4}/.test(core) && core.length <= 75) {
           const rep = core.replace(ML_GLOSSARY_RX, m => ML_GLOSSARY[m] || m);
           if (rep !== core) return rep;
         }
@@ -5436,7 +5441,7 @@ STRICT RULES:
         document.getElementById('sidebar-user-role').textContent = '@' + platform.superAdmin.username;
 
         document.getElementById('header-fy-btn')?.classList.add('hidden');
-        document.getElementById('header-assistant-btn')?.classList.add('hidden');
+        document.getElementById('header-assistant-btn')?.classList.add('hidden'); document.getElementById('header-assistant-btn')?.classList.remove('lg:inline-flex');
         document.getElementById('header-gstin-pill').classList.add('hidden');
         document.getElementById('header-gstin-pill').classList.remove('xl:inline-flex');
         document.getElementById('quick-new-sale-btn').classList.add('hidden');
@@ -6051,7 +6056,7 @@ STRICT RULES:
           };
         }
         updateHeaderFyPill(biz);
-        document.getElementById('header-assistant-btn')?.classList.remove('hidden');
+        document.getElementById('header-assistant-btn')?.classList.add('hidden', 'lg:inline-flex');
         const gstinPill = document.getElementById('header-gstin-pill');
         if (biz.settings.gstin) { gstinPill.classList.add('hidden', 'xl:inline-flex'); document.getElementById('header-gstin').textContent = biz.settings.gstin; }
         else { gstinPill.classList.add('hidden'); gstinPill.classList.remove('xl:inline-flex'); }
@@ -7195,10 +7200,15 @@ STRICT RULES:
 
         nav.querySelectorAll('button[data-mnav]').forEach(btn => {
           const target = btn.dataset.mnav;
-          const isAllowed = target === '__more__' ? true : hasPerm(target);
+          const isAllowed = (target === '__more__' || target === '__assistant__') ? true : hasPerm(target);
           btn.classList.toggle('active', target === activeKey);
           btn.classList.toggle('opacity-40', !isAllowed);
           btn.onclick = () => {
+            if (target === '__assistant__') {
+              closeMobileMoreSheet();
+              if (typeof window.openFreshBooksAssistant === 'function') window.openFreshBooksAssistant('');
+              return;
+            }
             if (target === '__more__') {
               openMobileMoreSheet(biz);
               return;
@@ -23053,15 +23063,13 @@ STRICT RULES:
       });
 
 
-      // ================= UNIVERSAL FRESHBOOKS ASSISTANT (LIVE SEARCH + GEMINI AUDIO + AUTO-CLOSE NAV) =================
+      // ================= UNIVERSAL FRESHBOOKS ASSISTANT (LIVE AUTO-STOP VOICE + SEARCH + AUTO-CLOSE NAV) =================
       (function initUniversalAssistant() {
         const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
         const st = {
           ttsEnabled: true,
+          voiceLang: (typeof currentLang !== 'undefined' && currentLang === 'ml') ? 'ml-IN' : 'en-IN',
           recording: false,
-          mediaRecorder: null,
-          mediaStream: null,
-          audioChunks: [],
           webRec: null,
           silenceTimer: null,
           lastTranscript: '',
@@ -23099,30 +23107,46 @@ STRICT RULES:
           'ഇന്നത്തെ':'today','ഇന്ന്':'today','ചെക്ക്':'cheque','ചെക്കുകൾ':'cheque','സ്റ്റോക്ക്':'stock',
           'പേയ്മെന്റ്':'payment','റെസീപ്റ്റ്':'receipt','ലെഡ്ജർ':'ledger','ചെലവ്':'expense','ചെലവുകൾ':'expense',
           'ക്യാഷ്':'cash','ബാങ്ക്':'bank','റിട്ടേൺ':'return','റിപ്പോർട്ട്':'report','സെറ്റിംഗ്സ്':'settings',
-          'കസ്റ്റമർ':'customer','സപ്ലയർ':'supplier','അറ്റൻഡൻസ്':'attendance','ഹോം':'home'
+          'കസ്റ്റമർ':'customer','സപ്ലയർ':'supplier','അറ്റൻഡൻസ്':'attendance','ഹോം':'home',
+          'തുറക്കൂ':'open','തുറക്കുക':'open','തുറക്ക്':'open','ഓപ്പൺ':'open','പോകൂ':'open','പോവൂ':'open','കാണിക്കൂ':'show','എടുക്കൂ':'open'
         };
         function normQ(raw) {
           let s = String(raw || '').trim().toLowerCase();
-          Object.keys(ML_WORDS).sort((a,b) => b.length - a.length).forEach(k => {
+          Object.keys(ML_WORDS).sort((a, b) => b.length - a.length).forEach(k => {
             if (s.includes(k)) s = s.split(k).join(' ' + ML_WORDS[k] + ' ');
           });
           return s.replace(/\s+/g, ' ').trim();
         }
 
-        // Clean Indian English Female Voice TTS (zero awkward English-accented Malayalam!)
-        function speakFemaleEnglish(enText) {
-          if (!st.ttsEnabled || !enText || !('speechSynthesis' in window)) return;
+        function syncLangBtnUI() {
+          const btn = document.getElementById('fb-assist-lang-btn');
+          if (!btn) return;
+          btn.textContent = st.voiceLang === 'ml-IN' ? 'മല' : 'EN';
+          btn.title = st.voiceLang === 'ml-IN' ? 'Voice: Malayalam (tap for English)' : 'Voice: English (tap for Malayalam)';
+        }
+
+        // Smart TTS: native Malayalam on Android when ml-IN voice exists, crisp Indian English Female everywhere else
+        function speakReply(enText, mlText) {
+          if (!st.ttsEnabled || !('speechSynthesis' in window)) return;
           try {
             window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(enText);
-            u.lang = 'en-IN';
-            u.rate = 1.03;
-            u.pitch = 1.08;
             const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-            const preferred = voices.find(v => /en[-_]IN/i.test(v.lang) && /veena|female|woman|heera|neerja|google/i.test(v.name))
-              || voices.find(v => /en[-_]IN/i.test(v.lang))
-              || voices.find(v => /en/i.test(v.lang) && /samantha|karen|moira|tessa|victoria|female|zira|google us english/i.test(v.name));
-            if (preferred) u.voice = preferred;
+            const mlVoice = voices.find(v => /^ml[-_]?IN/i.test(v.lang)) || voices.find(v => /^ml/i.test(v.lang));
+            const useMl = st.voiceLang === 'ml-IN' && !!mlText && !!mlVoice;
+            const textToSpeak = useMl ? mlText : (enText || mlText);
+            if (!textToSpeak) return;
+            const u = new SpeechSynthesisUtterance(textToSpeak);
+            u.lang = useMl ? 'ml-IN' : 'en-IN';
+            u.rate = 1.02;
+            u.pitch = 1.05;
+            if (useMl) {
+              u.voice = mlVoice;
+            } else {
+              const preferred = voices.find(v => /en[-_]IN/i.test(v.lang) && /veena|female|woman|heera|neerja|google/i.test(v.name))
+                || voices.find(v => /en[-_]IN/i.test(v.lang))
+                || voices.find(v => /en/i.test(v.lang) && /samantha|karen|moira|tessa|victoria|female|zira|google us english/i.test(v.name));
+              if (preferred) u.voice = preferred;
+            }
             window.speechSynthesis.speak(u);
           } catch (e) {}
         }
@@ -23170,24 +23194,25 @@ STRICT RULES:
         function openAssistant(initialQuery) {
           const m = document.getElementById('fb-assist-modal');
           if (!m) return;
+          if (typeof currentLang !== 'undefined' && currentLang === 'ml' && !st._userPickedLang) st.voiceLang = 'ml-IN';
+          syncLangBtnUI();
           m.classList.remove('hidden');
           m.classList.add('flex');
           const inp = document.getElementById('fb-assist-inp');
           if (inp) {
             if (typeof initialQuery === 'string') inp.value = initialQuery;
             renderAssistantResults(inp.value);
-            setTimeout(() => inp.focus(), 60);
           }
           refreshIcons();
         }
         window.openFreshBooksAssistant = openAssistant;
 
-        function navigateAndClose(fn, toastMsg, speakMsg) {
+        function navigateAndClose(fn, toastMsg, enSpeak, mlSpeak) {
           if (fn) fn();
           closeAssistant();
           renderRoot();
           if (toastMsg) showToast(toastMsg);
-          if (speakMsg) speakFemaleEnglish(speakMsg);
+          if (enSpeak || mlSpeak) speakReply(enSpeak, mlSpeak);
         }
 
         function renderAssistantResults(rawQuery, voiceBannerHtml) {
@@ -23235,10 +23260,13 @@ STRICT RULES:
 
           const nq = normQ(qRaw);
           const pq = toPhonetic(qRaw);
+          const stopWords = new Set(['open','show','what','is','the','of','for','to','go','me','my','how','much','many','in','on','are','was','check','tell','give','balance','bill','last','today','current']);
           const tokens = nq.split(/\s+/).filter(w => w.length >= 2);
+          const searchTokens = tokens.filter(w => !stopWords.has(w));
+          const activeTokens = searchTokens.length ? searchTokens : tokens;
 
           let summaryHtml = '';
-          if (/(today|cash|bank)/.test(nq) && /(sales|purchase|bill|balance)/.test(nq)) {
+          if (/\b(today|cash|bank)\b/.test(nq) && /\b(sales|purchase|bill|balance)\b/.test(nq)) {
             summaryHtml = `
               <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
                 <div class="text-xs font-extrabold text-emerald-900">📊 Today's Live Summary</div>
@@ -23254,7 +23282,7 @@ STRICT RULES:
 
           const matchedActions = getAllAppActions().filter(a => {
             const hay = (a.label + ' ' + a.sub + ' ' + a.keys).toLowerCase();
-            return tokens.some(t => hay.includes(t));
+            return activeTokens.some(t => hay.includes(t));
           }).slice(0, 6);
 
           const { suppliers, customers } = getPartyLedgers(biz);
@@ -23266,13 +23294,13 @@ STRICT RULES:
             const pn = (p.name || '').toLowerCase();
             if (!pn || pn === 'walk-in customer') return false;
             const pp = toPhonetic(p.name || '');
-            return tokens.some(t => pn.includes(t)) || (pq.length >= 3 && (pp.includes(pq) || pq.includes(pp.slice(0, Math.min(pp.length, 5)))));
+            return activeTokens.some(t => pn.includes(t) || (t.length >= 3 && pp.includes(toPhonetic(t)))) || (pq.length >= 3 && (pp.includes(pq) || pq.includes(pp.slice(0, Math.min(pp.length, 5)))));
           }).slice(0, 5);
 
           const matchedProducts = (biz.products || []).filter(p => {
             const hay = ((p.name || '') + ' ' + (p.barcode || '') + ' ' + (p.sku || '') + ' ' + (p.category || '')).toLowerCase();
             const hp = toPhonetic(p.name || '');
-            return tokens.some(t => hay.includes(t)) || (pq.length >= 3 && hp.includes(pq));
+            return activeTokens.some(t => hay.includes(t) || (t.length >= 3 && hp.includes(toPhonetic(t)))) || (pq.length >= 3 && hp.includes(pq));
           }).slice(0, 5);
 
           let html = voiceBannerHtml || '';
@@ -23341,26 +23369,25 @@ STRICT RULES:
           body.innerHTML = html;
         }
 
-        function executeSpokenIntent(rawText, aiParsed) {
+        function executeSpokenIntent(rawText) {
           const biz = getCurrentBusiness();
-          if (!biz) return;
+          if (!biz || !rawText) return;
           const inp = document.getElementById('fb-assist-inp');
           if (inp) inp.value = rawText;
           const nq = normQ(rawText);
 
           // 1. Direct Navigation Intent -> AUTO-CLOSE Assistant so target screen is 100% visible!
-          if (aiParsed && aiParsed.intent === 'nav' && aiParsed.actionId) {
-            const act = getAllAppActions().find(a => a.id === aiParsed.actionId);
-            if (act) { navigateAndClose(act.run, `Opened ${act.label}`, `Opening ${act.label}`); return; }
-          }
-          if (/(open|go\s*to|show|start|make|തുറക്കൂ|തുറക്കുക|പോകൂ)/.test(nq)) {
+          const hasNavVerb = /\b(open|go\s*to|show|start|make|new)\b/.test(nq) || /(തുറക്ക|പോകൂ|പോവൂ|എടുക്ക|കാണിക്ക)/.test(rawText);
+          if (hasNavVerb) {
             const acts = getAllAppActions();
             let picked = null;
             if (/cash\s*bill/.test(nq)) picked = acts.find(a => a.id === 'cash_bill');
             else if (/credit\s*bill/.test(nq)) picked = acts.find(a => a.id === 'credit_bill');
             else if (/purchase\s*return/.test(nq)) picked = acts.find(a => a.id === 'pur_return');
             else if (/sales\s*return/.test(nq)) picked = acts.find(a => a.id === 'sales_return');
+            else if (/purchase\s*order/.test(nq)) picked = acts.find(a => a.id === 'pur_order');
             else if (/purchase/.test(nq)) picked = acts.find(a => a.id === 'pur_entry');
+            else if (/sales|bill/.test(nq) && !/\b(today|balance)\b/.test(nq)) picked = acts.find(a => a.id === 'cash_bill');
             else if (/cheque|pdc/.test(nq)) picked = acts.find(a => a.id === 'cheques');
             else if (/bank\s*book/.test(nq)) picked = acts.find(a => a.id === 'bank_book');
             else if (/cash\s*book/.test(nq)) picked = acts.find(a => a.id === 'cash_book');
@@ -23370,34 +23397,58 @@ STRICT RULES:
             else if (/stock|inventory/.test(nq)) picked = acts.find(a => a.id === 'stock');
             else if (/expense/.test(nq)) picked = acts.find(a => a.id === 'expenses');
             else if (/report/.test(nq)) picked = acts.find(a => a.id === 'reports');
+            else if (/gst/.test(nq)) picked = acts.find(a => a.id === 'gst');
+            else if (/setting/.test(nq)) picked = acts.find(a => a.id === 'settings');
             if (picked) {
-              navigateAndClose(picked.run, `Opened ${picked.label}`, `Opening ${picked.label}`);
+              navigateAndClose(picked.run, `Opened ${picked.label}`, `Opening ${picked.label}`, `${picked.label} തുറക്കുന്നു`);
               return;
             }
           }
 
-          // 2. Show rich live results card + speak crisp Indian English Female summary!
-          const searchQ = (aiParsed && (aiParsed.partyName || aiParsed.productName || aiParsed.searchQuery)) || rawText;
-          if (inp && searchQ) inp.value = searchQ;
-          renderAssistantResults(searchQ, `<div class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-semibold">🎙️ Heard: "${escapeHtml(rawText)}"</div>`);
+          // 2. Show rich live results card + instant spoken summary!
+          renderAssistantResults(rawText, `<div class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-semibold">🎙️ Heard: "${escapeHtml(rawText)}"</div>`);
 
-          if (/(today|cash|bank)/.test(nq) && /(sales|purchase|bill|balance)/.test(nq)) {
+          if (/\b(today|cash|bank)\b/.test(nq) && /\b(sales|purchase|bill|balance)\b/.test(nq)) {
             const todayStr = todayISO(0);
             const ts = (biz.sales || []).filter(s => s.date === todayStr);
             const sTot = ts.reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
             const tp = (biz.purchases || []).filter(p => p.date === todayStr);
             const pTot = tp.reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
-            speakFemaleEnglish(`Today you have ${ts.length} sales bills totaling rupees ${Math.round(sTot)}, and ${tp.length} purchase bills totaling rupees ${Math.round(pTot)}.`);
+            speakReply(
+              `Today you have ${ts.length} sales bills totaling rupees ${Math.round(sTot)}, and ${tp.length} purchase bills totaling rupees ${Math.round(pTot)}.`,
+              `ഇന്ന് ${ts.length} സെയിൽസ് ബില്ലുകളിലായി ${Math.round(sTot)} രൂപയും, ${tp.length} പർച്ചേസ് ബില്ലുകളിലായി ${Math.round(pTot)} രൂപയുമാണ്.`
+            );
             return;
           }
+
           const { suppliers, customers } = getPartyLedgers(biz);
-          const pq = toPhonetic(searchQ);
+          const pq = toPhonetic(rawText);
+          const stopW = new Set(['what','is','the','balance','of','last','bill','check','show','open','customer','supplier','current','how','much']);
+          const qToks = nq.split(/\s+/).filter(w => w.length >= 2 && !stopW.has(w));
           const matchedP = [...customers, ...suppliers].find(p => {
             const pn = (p.name || '').toLowerCase();
-            return pn && pn !== 'walk-in customer' && (nq.includes(pn) || (pq.length >= 3 && toPhonetic(pn).includes(pq)));
+            if (!pn || pn === 'walk-in customer') return false;
+            const pp = toPhonetic(pn);
+            return nq.includes(pn) || qToks.some(t => pn.includes(t) || (t.length >= 3 && pp.includes(toPhonetic(t)))) || (pq.length >= 3 && pp.includes(pq));
           });
           if (matchedP) {
-            speakFemaleEnglish(`${matchedP.name} current balance is rupees ${Math.round(matchedP.balance)}. Tap Open Ledger or Pay Now on screen.`);
+            speakReply(
+              `${matchedP.name} current balance is rupees ${Math.round(matchedP.balance)}.`,
+              `${matchedP.name} നിലവിലെ ബാലൻസ് ${Math.round(matchedP.balance)} രൂപയാണ്.`
+            );
+            return;
+          }
+
+          const matchedProd = (biz.products || []).find(p => {
+            const pn = (p.name || '').toLowerCase();
+            const pp = toPhonetic(pn);
+            return qToks.some(t => pn.includes(t) || (t.length >= 3 && pp.includes(toPhonetic(t))));
+          });
+          if (matchedProd) {
+            speakReply(
+              `${matchedProd.name} stock is ${Number(matchedProd.stock) || 0} ${matchedProd.unit || 'pieces'}, selling price rupees ${Math.round(Number(matchedProd.price) || 0)}.`,
+              `${matchedProd.name} സ്റ്റോക്ക് ${Number(matchedProd.stock) || 0} ${matchedProd.unit || 'പീസ്'}, വില ${Math.round(Number(matchedProd.price) || 0)} രൂപയാണ്.`
+            );
           }
         }
 
@@ -23416,135 +23467,103 @@ STRICT RULES:
           }
         }
 
-        async function processRecordedAudioWithGemini(blob) {
-          const biz = getCurrentBusiness();
-          const apiKey = typeof getGeminiKey === 'function' ? getGeminiKey(biz) : '';
-          if (!apiKey || !biz) { setWaveUI(false); return; }
-          setWaveUI(true, 'Understanding with Gemini AI...');
-          try {
-            const base64 = await new Promise((resolve, reject) => {
-              const r = new FileReader();
-              r.onloadend = () => resolve(String(r.result || '').split(',')[1] || '');
-              r.onerror = reject;
-              r.readAsDataURL(blob);
-            });
-            const mime = (blob.type || 'audio/webm').split(';')[0];
-            const { suppliers, customers } = getPartyLedgers(biz);
-            const pNames = [...customers.slice(0, 35).map(c => c.name), ...suppliers.slice(0, 35).map(s => s.name)];
-            const prodNames = (biz.products || []).slice(0, 50).map(p => p.name);
-            const prompt = `Listen to this Malayalam/English voice command for a Supermarket ERP.
-Known Parties: ${JSON.stringify(pNames)}
-Known Products: ${JSON.stringify(prodNames)}
-Action IDs: cash_bill, credit_bill, pur_entry, pur_return, sales_return, cheques, pay_entry, rec_entry, cash_book, bank_book, ledger, stock, expenses, reports, gst, counter, settings
-Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|"product"|"today"|"search","actionId":"","partyName":"","productName":"","searchQuery":""}`;
-            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: mime, data: base64 } }] }],
-                generationConfig: { temperature: 0 }
-              })
-            });
-            setWaveUI(false);
-            if (!resp.ok) { showToast('Could not process audio — try typing instead.', 'error'); return; }
-            const data = await resp.json();
-            const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            const jm = txt.match(/\{[\s\S]*\}/);
-            if (!jm) { showToast('Could not understand audio — please try again.', 'error'); return; }
-            const parsed = JSON.parse(jm[0]);
-            executeSpokenIntent(parsed.transcript || parsed.searchQuery || '', parsed);
-          } catch (e) {
-            setWaveUI(false);
-            showToast('Voice processing error — try typing your query.', 'error');
-          }
-        }
-
         function stopAudioCapture(submitNow) {
           clearTimeout(st.silenceTimer);
-          if (st.mediaRecorder && st.mediaRecorder.state !== 'inactive') {
-            st.mediaRecorder._shouldSubmit = !!submitNow;
-            try { st.mediaRecorder.stop(); } catch (e) {}
-          }
-          if (st.mediaStream) {
-            try { st.mediaStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-            st.mediaStream = null;
-          }
-          if (st.webRec && st.recording) {
-            try { st.webRec.stop(); } catch (e) {}
+          const rec = st.webRec;
+          st.webRec = null;
+          if (rec) {
+            try { rec.onend = null; rec.onerror = null; rec.onresult = null; rec.stop(); } catch (e) {}
           }
           st.recording = false;
           setWaveUI(false);
           if (submitNow && st.lastTranscript && !st.processed) {
             st.processed = true;
-            const t = st.lastTranscript; st.lastTranscript = '';
-            executeSpokenIntent(t, null);
+            const t = st.lastTranscript;
+            st.lastTranscript = '';
+            executeSpokenIntent(t);
           }
         }
 
-        async function toggleAssistantVoice() {
+        function toggleAssistantVoice() {
           if (st.recording) { stopAudioCapture(true); return; }
-          const biz = getCurrentBusiness();
-          const hasGemini = !!(biz && typeof getGeminiKey === 'function' && getGeminiKey(biz));
-
-          if (hasGemini && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== 'undefined') {
-            try {
-              const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-              st.mediaStream = stream;
-              st.audioChunks = [];
-              const rec = new MediaRecorder(stream);
-              st.mediaRecorder = rec;
-              rec._shouldSubmit = true;
-              rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) st.audioChunks.push(ev.data); };
-              rec.onstop = () => {
-                const should = rec._shouldSubmit;
-                const blob = new Blob(st.audioChunks, { type: rec.mimeType || 'audio/webm' });
-                st.audioChunks = [];
-                if (st.mediaStream) { try { st.mediaStream.getTracks().forEach(t => t.stop()); } catch (e) {} st.mediaStream = null; }
-                st.recording = false;
-                if (should && blob.size > 500) processRecordedAudioWithGemini(blob);
-                else setWaveUI(false);
-              };
-              rec.start();
-              st.recording = true;
-              setWaveUI(true, 'Recording... Speak in Malayalam or English, then tap Done ✓');
-              st.silenceTimer = setTimeout(() => { if (st.recording) stopAudioCapture(true); }, 9000);
-              return;
-            } catch (err) {}
-          }
-
           if (!SpeechRec) {
-            showToast('Voice mic unavailable here — type in the search box above!', 'error');
+            showToast('Live Voice not supported on this browser — type in the box above!', 'error');
             document.getElementById('fb-assist-inp')?.focus();
             return;
           }
+          try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+
           const rec = new SpeechRec();
           st.webRec = rec;
           st.lastTranscript = '';
           st.processed = false;
-          rec.lang = 'en-IN';
+          rec.lang = st.voiceLang || 'en-IN';
+          rec.continuous = false;
           rec.interimResults = true;
-          rec.onstart = () => { st.recording = true; setWaveUI(true, 'Listening... Speak now'); };
+          rec.maxAlternatives = 3;
+
+          rec.onstart = () => {
+            st.recording = true;
+            setWaveUI(true, st.voiceLang === 'ml-IN' ? 'Listening (മലയാളം)... സംസാരിക്കൂ' : 'Listening (English)... Speak now');
+          };
+
           rec.onresult = (ev) => {
             let txt = '', fin = false;
             for (let i = 0; i < ev.results.length; i++) {
               txt += ev.results[i][0].transcript + ' ';
               if (ev.results[i].isFinal) fin = true;
             }
-            st.lastTranscript = txt.trim();
-            setWaveUI(true, `"${st.lastTranscript}"`);
+            const clean = txt.trim();
+            if (!clean) return;
+            st.lastTranscript = clean;
+            const inp = document.getElementById('fb-assist-inp');
+            if (inp) inp.value = clean;
+            renderAssistantResults(clean);
+            setWaveUI(true, `"${clean}"`);
             clearTimeout(st.silenceTimer);
-            st.silenceTimer = setTimeout(() => stopAudioCapture(true), fin ? 700 : 1800);
+            st.silenceTimer = setTimeout(() => stopAudioCapture(true), fin ? 500 : 1400);
           };
-          rec.onerror = () => { st.recording = false; setWaveUI(false); };
-          rec.onend = () => {
+
+          rec.onspeechend = () => {
+            if (st.lastTranscript) setWaveUI(true, `Processing "${st.lastTranscript}"...`);
+          };
+
+          rec.onerror = (ev) => {
             clearTimeout(st.silenceTimer);
-            st.recording = false; setWaveUI(false);
-            if (st.lastTranscript && !st.processed) {
-              st.processed = true;
-              const t = st.lastTranscript; st.lastTranscript = '';
-              executeSpokenIntent(t, null);
+            st.recording = false;
+            st.webRec = null;
+            setWaveUI(false);
+            const err = ev && ev.error ? ev.error : '';
+            if (err === 'not-allowed' || err === 'service-not-allowed') {
+              showToast('Microphone permission blocked — please allow Mic in browser settings.', 'error');
+            } else if (err === 'no-speech') {
+              showToast('Could not hear speech — tap Speak and try again.', 'error');
+            } else if (err && err !== 'aborted') {
+              showToast('Voice error (' + err + ') — try again or type above.', 'error');
             }
           };
-          try { rec.start(); } catch (e) { setWaveUI(false); }
+
+          rec.onend = () => {
+            clearTimeout(st.silenceTimer);
+            st.recording = false;
+            st.webRec = null;
+            setWaveUI(false);
+            if (st.lastTranscript && !st.processed) {
+              st.processed = true;
+              const t = st.lastTranscript;
+              st.lastTranscript = '';
+              executeSpokenIntent(t);
+            }
+          };
+
+          try {
+            rec.start();
+          } catch (e) {
+            st.recording = false;
+            st.webRec = null;
+            setWaveUI(false);
+            showToast('Could not start microphone — tap Speak again.', 'error');
+          }
         }
 
         document.getElementById('header-assistant-btn')?.addEventListener('click', () => openAssistant(''));
@@ -23552,6 +23571,12 @@ Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|
         document.getElementById('fb-assist-backdrop')?.addEventListener('click', closeAssistant);
         document.getElementById('fb-assist-mic')?.addEventListener('click', toggleAssistantVoice);
         document.getElementById('fb-assist-stop')?.addEventListener('click', () => stopAudioCapture(true));
+        document.getElementById('fb-assist-lang-btn')?.addEventListener('click', () => {
+          st._userPickedLang = true;
+          st.voiceLang = st.voiceLang === 'ml-IN' ? 'en-IN' : 'ml-IN';
+          syncLangBtnUI();
+          showToast(st.voiceLang === 'ml-IN' ? 'Voice Language: മലയാളം (ml-IN)' : 'Voice Language: English (en-IN)');
+        });
         document.getElementById('fb-assist-tts-btn')?.addEventListener('click', (e) => {
           st.ttsEnabled = !st.ttsEnabled;
           e.currentTarget.textContent = st.ttsEnabled ? '🔊' : '🔇';
@@ -23567,7 +23592,7 @@ Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|
           if (e.key === 'Enter') {
             e.preventDefault();
             const val = e.target.value.trim();
-            if (val) executeSpokenIntent(val, null);
+            if (val) executeSpokenIntent(val);
           }
         });
         document.getElementById('fb-assist-body')?.addEventListener('click', (e) => {
@@ -23576,7 +23601,7 @@ Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|
           const actBtn = e.target.closest('[data-assist-act]');
           if (actBtn) {
             const act = getAllAppActions().find(a => a.id === actBtn.dataset.assistAct);
-            if (act) navigateAndClose(act.run, `Opened ${act.label}`, '');
+            if (act) navigateAndClose(act.run, `Opened ${act.label}`, '', '');
             return;
           }
           const ledBtn = e.target.closest('[data-assist-ledger]');
@@ -23585,7 +23610,7 @@ Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|
               ledgerViewState.partyType = ledBtn.dataset.assistPtype || 'customer';
               ledgerViewState.selectedName = ledBtn.dataset.assistLedger || '';
               currentView = 'ledger_view';
-            }, `Opened ${ledBtn.dataset.assistLedger} Ledger`, '');
+            }, `Opened ${ledBtn.dataset.assistLedger} Ledger`, '', '');
             return;
           }
           const prBtn = e.target.closest('[data-assist-payrec]');
@@ -23595,7 +23620,7 @@ Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|
               accountsFilter.formType = prBtn.dataset.assistPtype === 'supplier' ? 'Payment' : 'Receipt';
               accountsFilter.selectedParty = prBtn.dataset.assistPayrec || '';
               currentView = 'accounts';
-            }, '', '');
+            }, '', '', '');
             return;
           }
           const billBtn = e.target.closest('[data-assist-bill]');
@@ -23604,7 +23629,7 @@ Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|
               posForm.subTab = 'pos';
               posForm.customerName = billBtn.dataset.assistBill || 'Walk-in Customer';
               currentView = 'sales';
-            }, `New Bill for ${billBtn.dataset.assistBill}`, '');
+            }, `New Bill for ${billBtn.dataset.assistBill}`, '', '');
             return;
           }
           const addSale = e.target.closest('[data-assist-add-sale]');
@@ -23619,7 +23644,7 @@ Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|
                 if (!posCart.some(r => !r.name || !r.name.trim())) posCart.push(createBlankPosRow());
                 posForm.subTab = 'pos';
                 currentView = 'sales';
-              }, `Added ${prod.name} to Sales Bill`, '');
+              }, `Added ${prod.name} to Sales Bill`, '', '');
             }
             return;
           }
@@ -23633,7 +23658,7 @@ Return ONLY compact JSON: {"transcript":"what user said","intent":"nav"|"party"|
                 if (bi > -1) purchaseCart[bi] = row; else purchaseCart.push(row);
                 purchaseForm.subTab = 'entry';
                 currentView = 'purchase';
-              }, `Added ${prod.name} to Purchase`, '');
+              }, `Added ${prod.name} to Purchase`, '', '');
             }
           }
         });
