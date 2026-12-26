@@ -1,21 +1,43 @@
 import glob, os, re, time
 from datetime import datetime
 
-# 1. Patch AndroidManifest.xml: add CAMERA permission + ACTION_SEND intent-filters for PDF & Images
+# 1. Patch AndroidManifest.xml: add CAMERA + RECORD_AUDIO (Mic) permissions, Speech queries & ACTION_SEND intent-filters
 mf_path = 'android/app/src/main/AndroidManifest.xml'
 with open(mf_path, 'r', encoding='utf-8') as f:
     mf = f.read()
 
-cam_perms = (
-    '    <uses-permission android:name="android.permission.CAMERA" />\n'
-    '    <uses-feature android:name="android.hardware.camera" android:required="false" />'
-)
-if 'android.permission.CAMERA' not in mf:
+perms_to_add = []
+for perm_line in [
+    '    <uses-permission android:name="android.permission.CAMERA" />',
+    '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+    '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+    '    <uses-feature android:name="android.hardware.camera" android:required="false" />',
+    '    <uses-feature android:name="android.hardware.microphone" android:required="false" />',
+]:
+    token = perm_line.split('android:name="')[1].split('"')[0]
+    if token not in mf:
+        perms_to_add.append(perm_line)
+
+if perms_to_add:
     mf = mf.replace(
         '<uses-permission android:name="android.permission.INTERNET" />',
-        '<uses-permission android:name="android.permission.INTERNET" />\n' + cam_perms,
+        '<uses-permission android:name="android.permission.INTERNET" />\n' + '\n'.join(perms_to_add),
         1
     )
+
+# Android 11+ package visibility for Speech Recognition & TTS services
+speech_queries = (
+    '    <queries>\n'
+    '        <intent>\n'
+    '            <action android:name="android.speech.RecognitionService" />\n'
+    '        </intent>\n'
+    '        <intent>\n'
+    '            <action android:name="android.intent.action.TTS_SERVICE" />\n'
+    '        </intent>\n'
+    '    </queries>\n'
+)
+if 'android.speech.RecognitionService' not in mf:
+    mf = mf.replace('<application', speech_queries + '    <application', 1)
 
 share_intents = (
     '            <intent-filter>\n'
@@ -35,7 +57,7 @@ if 'android.intent.action.SEND' not in mf:
 with open(mf_path, 'w', encoding='utf-8') as f:
     f.write(mf)
 
-# 2. Patch MainActivity.java: request runtime CAMERA permission + forward shared PDF/Image to JS
+# 2. Patch MainActivity.java: request runtime CAMERA + RECORD_AUDIO permissions + forward shared PDF/Image to JS
 ma_files = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)
 assert ma_files, 'MainActivity.java not found'
 ma_path = ma_files[0]
@@ -60,15 +82,24 @@ import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends BridgeActivity {
-    private static final int REQ_CAMERA = 1001;
+    private static final int REQ_PERMS = 1001;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        List<String> needed = new ArrayList<>();
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, new String[]{ Manifest.permission.CAMERA }, REQ_CAMERA);
+            needed.add(Manifest.permission.CAMERA);
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (!needed.isEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_PERMS);
         }
         handleShareIntent(getIntent());
     }
@@ -185,4 +216,4 @@ if os.path.exists(gradle_path):
         f.write(gr)
     print(f'Patched build.gradle (versionCode={v_code}, versionName={v_name})')
 
-print('Patched AndroidManifest.xml and', ma_path)
+print('Patched AndroidManifest.xml (CAMERA + RECORD_AUDIO + Speech queries) and', ma_path)
