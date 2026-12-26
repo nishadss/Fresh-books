@@ -1,18 +1,28 @@
 import glob, os, re, time
 from datetime import datetime
 
-# 1. Patch AndroidManifest.xml: add CAMERA + RECORD_AUDIO (Mic) permissions, Speech queries & ACTION_SEND intent-filters
+# 1. Patch AndroidManifest.xml: ALL required permissions (Camera, Mic, GPS, Notifications, Biometric, Storage/Media, Network) + Speech queries + Share intents
 mf_path = 'android/app/src/main/AndroidManifest.xml'
 with open(mf_path, 'r', encoding='utf-8') as f:
     mf = f.read()
 
 perms_to_add = []
 for perm_line in [
+    '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
     '    <uses-permission android:name="android.permission.CAMERA" />',
     '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
     '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+    '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+    '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+    '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+    '    <uses-permission android:name="android.permission.USE_BIOMETRIC" />',
+    '    <uses-permission android:name="android.permission.USE_FINGERPRINT" />',
+    '    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
+    '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+    '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
     '    <uses-feature android:name="android.hardware.camera" android:required="false" />',
     '    <uses-feature android:name="android.hardware.microphone" android:required="false" />',
+    '    <uses-feature android:name="android.hardware.location.gps" android:required="false" />',
 ]:
     token = perm_line.split('android:name="')[1].split('"')[0]
     if token not in mf:
@@ -57,7 +67,7 @@ if 'android.intent.action.SEND' not in mf:
 with open(mf_path, 'w', encoding='utf-8') as f:
     f.write(mf)
 
-# 2. Patch MainActivity.java: request runtime CAMERA + RECORD_AUDIO permissions + forward shared PDF/Image to JS
+# 2. Patch MainActivity.java: request ALL runtime permissions + enable WebView Geolocation & Audio + forward shared PDF/Image
 ma_files = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)
 assert ma_files, 'MainActivity.java not found'
 ma_path = ma_files[0]
@@ -71,11 +81,13 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.webkit.WebSettings;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
@@ -91,12 +103,30 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebSettings ws = getBridge().getWebView().getSettings();
+                ws.setGeolocationEnabled(true);
+                ws.setMediaPlaybackRequiresUserGesture(false);
+            }
+        } catch (Exception ignored) {}
+
         List<String> needed = new ArrayList<>();
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            needed.add(Manifest.permission.CAMERA);
+        List<String> allPerms = new ArrayList<>();
+        allPerms.add(Manifest.permission.CAMERA);
+        allPerms.add(Manifest.permission.RECORD_AUDIO);
+        allPerms.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        allPerms.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        if (Build.VERSION.SDK_INT >= 33) {
+            allPerms.add(Manifest.permission.POST_NOTIFICATIONS);
+            allPerms.add(Manifest.permission.READ_MEDIA_IMAGES);
+        } else {
+            allPerms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            needed.add(Manifest.permission.RECORD_AUDIO);
+        for (String p : allPerms) {
+            if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(p);
+            }
         }
         if (!needed.isEmpty()) {
             ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_PERMS);
@@ -216,4 +246,4 @@ if os.path.exists(gradle_path):
         f.write(gr)
     print(f'Patched build.gradle (versionCode={v_code}, versionName={v_name})')
 
-print('Patched AndroidManifest.xml (CAMERA + RECORD_AUDIO + Speech queries) and', ma_path)
+print('Patched AndroidManifest.xml (ALL permissions) and', ma_path)

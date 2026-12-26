@@ -1,6 +1,11 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, shell, session } = require('electron');
 
 function createWindow() {
+  const allowedPerms = new Set(['media', 'geolocation', 'notifications', 'clipboard-read', 'clipboard-sanitized-write']);
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    callback(allowedPerms.has(permission));
+  });
+
   const win = new BrowserWindow({
     width: 1366,
     height: 820,
