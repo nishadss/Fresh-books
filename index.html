@@ -2176,6 +2176,9 @@ Milma Fresh Milk 500ml          0401   20    25.00   0%
         return getLocalGeminiKey();
       }
       function saveGeminiKey(k) { try { localStorage.setItem(AI_KEY_STORAGE, (k || '').trim()); } catch (e) {} }
+      const PUR_AI_TOGGLE_KEY = 'fb_pur_ai_scan_on_v1';
+      function isPurchaseAiScanEnabled() { try { return localStorage.getItem(PUR_AI_TOGGLE_KEY) === '1'; } catch (e) { return false; } }
+      function setPurchaseAiScanEnabled(on) { try { localStorage.setItem(PUR_AI_TOGGLE_KEY, on ? '1' : '0'); } catch (e) {} }
 
       let purchaseForm = {
         editingId: null,
@@ -4143,7 +4146,7 @@ STRICT RULES:
         const pages = Array.isArray(pagesOrUrl) ? pagesOrUrl.map(normalizePg) : [normalizePg(pagesOrUrl)];
         let activeIdx = 0;
         let currentImg = null;
-        const hasAiKey = !!(biz.settings && biz.settings.geminiApiKey && biz.settings.geminiApiKey.trim());
+        const hasAiKey = !!getGeminiKey(biz);
 
         openModal('Preview, Rotate & 4-Corner Crop', `
           <div class="space-y-3">
@@ -4195,7 +4198,15 @@ STRICT RULES:
             </div>
 
             <p class="text-[11px] text-slate-500 text-center">Drag each green corner dot (<strong>1–4</strong>) freely to the 4 exact corners of the paper bill — it will automatically straighten angled photos before scanning!</p>
-            ${!hasAiKey ? `<div class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-center justify-between gap-2"><span><strong>Tip:</strong> For dense 15–20 item paper bills with pen marks, connect a free <strong>Gemini AI Key</strong> for 99% accuracy.</span></div>` : `<div class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 text-center font-semibold">✨ Gemini AI Vision Active — High-Accuracy Reading Enabled</div>`}
+            ${hasAiKey ? `
+              <div class="px-3 py-2 rounded-xl border ${isPurchaseAiScanEnabled() ? 'bg-violet-50 border-violet-200' : 'bg-slate-50 border-slate-200'} flex items-center justify-between gap-2 text-xs">
+                <div class="font-bold ${isPurchaseAiScanEnabled() ? 'text-violet-900' : 'text-slate-700'}">✨ AI Scanning <span class="text-[11px] font-normal text-slate-500">(${isPurchaseAiScanEnabled() ? 'ON — High Accuracy' : 'OFF — Normal Scan'})</span></div>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input id="bpe-ai-scan-toggle" type="checkbox" ${isPurchaseAiScanEnabled() ? 'checked' : ''} class="sr-only peer" />
+                  <div class="w-9 h-5 bg-slate-300 peer-checked:bg-violet-600 rounded-full relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></div>
+                  <span id="bpe-ai-scan-lbl" class="text-[11px] font-extrabold ${isPurchaseAiScanEnabled() ? 'text-violet-700' : 'text-slate-500'}">${isPurchaseAiScanEnabled() ? 'ON' : 'OFF'}</span>
+                </label>
+              </div>` : ''}
 
             <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <button type="button" id="bpe-cancel" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-600">Cancel</button>
@@ -4206,6 +4217,13 @@ STRICT RULES:
 
         const canvas = document.getElementById('bpe-canvas');
         const stage = document.getElementById('bpe-stage');
+        const bpeAiTog = document.getElementById('bpe-ai-scan-toggle');
+        if (bpeAiTog) bpeAiTog.addEventListener('change', () => {
+          setPurchaseAiScanEnabled(bpeAiTog.checked);
+          const lbl = document.getElementById('bpe-ai-scan-lbl');
+          if (lbl) { lbl.textContent = bpeAiTog.checked ? 'ON' : 'OFF'; lbl.className = 'text-[11px] font-extrabold ' + (bpeAiTog.checked ? 'text-violet-700' : 'text-slate-500'); }
+          showToast(bpeAiTog.checked ? 'AI Scanning: ON' : 'AI Scanning: OFF (Normal Scan)', 'info');
+        });
         let enhanceMode = initialEnhance || 'auto';
         let sharpLevel = initialEnhance === 'bw' ? 1.7 : 1.2;
         const poly = document.getElementById('bpe-quad-poly');
@@ -4402,7 +4420,7 @@ STRICT RULES:
           purchaseForm.scanPages = pages;
           purchaseForm.scanRawImage = pages[0].rawUrl;
 
-          const apiKey = (biz.settings && biz.settings.geminiApiKey) ? biz.settings.geminiApiKey.trim() : '';
+          const apiKey = isPurchaseAiScanEnabled() ? getGeminiKey(biz) : '';
           let totalItemsAdded = 0;
           const allRawTexts = [];
           let firstSupplier = '';
@@ -10786,7 +10804,15 @@ STRICT RULES:
                       <p class="text-xs text-slate-600 mt-0.5">Auto-detects Party Name, GSTIN, Address, Invoice No, Items, HSN, Qty, Rate &amp; GST. Nothing auto-saves — you can edit items, enter <strong>ESP (Selling Price)</strong>, and confirm before saving.</p>
                     </div>
                   </div>
-                  <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto">
+                  <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto">
+                    <label class="col-span-2 sm:col-span-1 inline-flex items-center justify-between sm:justify-center gap-2 px-3 py-2 rounded-xl border cursor-pointer select-none shadow-sm transition-colors ${isPurchaseAiScanEnabled() ? 'bg-violet-600 border-violet-700 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}" title="OFF = Normal Scan · ON = AI Scanning">
+                      <span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold"><i data-lucide="sparkles" class="w-3.5 h-3.5 shrink-0"></i><span>AI Scanning</span></span>
+                      <span class="inline-flex items-center gap-1.5">
+                        <input id="pur-ai-scan-toggle" type="checkbox" ${isPurchaseAiScanEnabled() ? 'checked' : ''} class="sr-only peer" />
+                        <span class="w-8 h-4 ${isPurchaseAiScanEnabled() ? 'bg-violet-400' : 'bg-slate-300'} rounded-full relative transition-colors inline-block"><span class="absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform ${isPurchaseAiScanEnabled() ? 'translate-x-4' : ''}"></span></span>
+                        <span class="text-[10px] font-extrabold uppercase tracking-wide">${isPurchaseAiScanEnabled() ? 'ON' : 'OFF'}</span>
+                      </span>
+                    </label>
                     <label class="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] sm:text-sm font-semibold cursor-pointer shadow-sm truncate"><i data-lucide="file-up" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span class="sm:hidden">Upload Bill</span><span class="hidden sm:inline">Upload PDF / Photo</span><input id="bill-file-input" type="file" accept=".pdf,application/pdf,image/*,.txt,.csv" class="hidden" /></label>
                     <button id="open-camera-scan-btn" type="button" class="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-sm font-semibold shadow-sm truncate"><i data-lucide="camera" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>Camera Scan</span></button>
                     <button id="open-paste-bill-btn" type="button" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 rounded-xl bg-white border border-blue-200 text-blue-700 text-[11px] sm:text-sm font-semibold text-center truncate">Paste Text</button>
@@ -11194,6 +11220,18 @@ STRICT RULES:
         if (purCash10kEl) purCash10kEl.addEventListener('change', () => {
           setComplianceAlertFlag(biz, 'purCash10k', purCash10kEl.checked);
           showToast(purCash10kEl.checked ? 'Purchase Cash > ₹10,000 alert ON' : 'Purchase Cash > ₹10,000 alert OFF', 'info');
+        });
+        const purAiScanEl = document.getElementById('pur-ai-scan-toggle');
+        if (purAiScanEl) purAiScanEl.addEventListener('change', () => {
+          if (purAiScanEl.checked && !getGeminiKey(biz)) {
+            purAiScanEl.checked = false;
+            setPurchaseAiScanEnabled(false);
+            showToast('AI Scanning is not enabled for this shop yet.', 'warning');
+            return;
+          }
+          setPurchaseAiScanEnabled(purAiScanEl.checked);
+          showToast(purAiScanEl.checked ? '✨ AI Scanning ON' : 'AI Scanning OFF — Normal Scan active', 'info');
+          renderPurchase(el, biz); refreshIcons();
         });
         document.getElementById('open-ai-key-btn')?.addEventListener('click', () => {
           const isManagedByAdmin = !!getAdminAssignedGeminiKey(biz);
@@ -25391,13 +25429,13 @@ STRICT RULES:
         if (!file || !el || !biz) return;
         const isPdf = file.type === 'application/pdf' || String(file.name || '').toLowerCase().endsWith('.pdf');
         const isImg = String(file.type || '').startsWith('image/') || /\.(jpg|jpeg|png|webp|heic)$/i.test(String(file.name || ''));
-        const apiKey = getGeminiKey(biz);
+        const apiKey = isPurchaseAiScanEnabled() ? getGeminiKey(biz) : '';
 
         purchaseCart = [];
         purchaseForm.supplierName = ''; purchaseForm.supplierGstin = ''; purchaseForm.supplierAddress = ''; purchaseForm.billNo = '';
 
         if (apiKey && isPdf) {
-          purchaseForm.scanStatus = `AI reading "${file.name}" with Gemini Vision...`;
+          purchaseForm.scanStatus = `AI Scanning "${file.name}"...`;
           renderPurchase(el, biz); refreshIcons();
           try {
             const aiRes = await extractBillWithGeminiAI(file, apiKey);
