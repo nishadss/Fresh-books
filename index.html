@@ -6878,6 +6878,7 @@ STRICT RULES:
                     <div>
                       <label class="block text-xs font-semibold text-slate-600 mb-1">Actual Amount Received in UPI App (₹)</label>
                       <input id="dc-actual-upi" type="number" step="0.01" value="${escapeHtml(closingState.actualUpi)}" placeholder="Enter GPay / PhonePe total" class="w-full px-3 py-2 text-sm font-bold text-right border border-blue-300 rounded-xl bg-blue-50/30" />
+                      <button type="button" id="dc-open-upi-match" class="mt-2 w-full py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm">📱 Cross-Check PhonePe / GPay Daily Report</button>
                     </div>
                     <div id="dc-upi-diff-box" class="p-3 rounded-xl border font-extrabold flex justify-between items-center ${actualUpi === null ? 'bg-slate-50 border-slate-200 text-slate-600' : (Math.abs(upiDiff) < 0.01 ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : (upiDiff > 0 ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-rose-50 border-rose-300 text-rose-800'))}">
                       <span>${actualUpi === null ? 'Enter UPI App Total to check diff' : `UPI Difference (${Math.abs(upiDiff) < 0.01 ? 'Exact Match' : (upiDiff > 0 ? 'Excess' : 'Shortage')})`}</span>
@@ -6981,6 +6982,14 @@ STRICT RULES:
           closingState.settledCash = e.target.value;
           const remEl = document.getElementById('dc-float-rem');
           if (remEl) remEl.textContent = fmtINR(Math.max(0, calcDenomTotal() - (Number(closingState.settledCash)||0)));
+        });
+        const dcOpenUpiMatch = document.getElementById('dc-open-upi-match');
+        if (dcOpenUpiMatch) dcOpenUpiMatch.addEventListener('click', () => {
+          if (!window._upiMatchState) window._upiMatchState = { date: d, scope: 'date', provider: 'PhonePe', dateTol: 0, filter: 'all', search: '', txns: [], files: [], skippedFailed: 0, loading: false, lastFileObj: null, lastFileName: '' };
+          else { window._upiMatchState.date = d; window._upiMatchState.scope = 'date'; }
+          accProState.tab = 'upi_match';
+          currentView = 'accounting_pro';
+          renderRoot();
         });
         document.getElementById('dc-actual-upi').addEventListener('input', e => { closingState.actualUpi = e.target.value; updateLiveClosing(); });
         document.getElementById('dc-notes').addEventListener('input', e => { closingState.notes = e.target.value; });
@@ -16561,6 +16570,8 @@ STRICT RULES:
         const st = accProState;
         if (st.tab === 'cost_centres') { renderCostCentresView(el, biz); return; }
         if (st.tab === 'cheque') { renderChequePrintView(el, biz); return; }
+        if (st.tab === 'bank_match') { renderBankStatementMatcher(el, biz); return; }
+        if (st.tab === 'upi_match') { renderUpiCrossCheck(el, biz); return; }
         const startYr = Number((st.fy || '2026-27').split('-')[0]) || 2026;
         const fyFrom = `${startYr}-04-01`, fyTo = `${startYr + 1}-03-31`;
         const inFy = (d) => (!d || (d >= fyFrom && d <= fyTo));
@@ -16684,6 +16695,8 @@ STRICT RULES:
                 <button data-ap-tab="audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='audit' ? 'bg-teal-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">CA Audit, BRS &amp; Log</button>
                 <button data-ap-tab="cost_centres" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='cost_centres' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🎯 Cost Centres &amp; Budgets</button>
                 <button data-ap-tab="cheque" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='cheque' ? 'bg-cyan-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🏦 Cheque Print</button>
+                <button data-ap-tab="bank_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='bank_match' ? 'bg-emerald-700 text-white shadow-sm' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}">🏦 Bank Statement Match (PDF)</button>
+                <button data-ap-tab="upi_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='upi_match' ? 'bg-violet-700 text-white shadow-sm' : 'bg-violet-50 text-violet-800 border border-violet-200'}">📱 UPI Cross-Check (PhonePe / GPay)</button>
               </div>
               <div class="flex items-center gap-2 text-xs">
                 <span class="font-bold text-slate-500">FY:</span>
@@ -16864,6 +16877,8 @@ STRICT RULES:
                           <option value="194I|10">Sec 194I — Shop / Building Rent (10%)</option>
                           <option value="194J|10">Sec 194J — Professional / CA Fees (10%)</option>
                           <option value="194H|2">Sec 194H — Commission / Brokerage (2%)</option>
+                          <option value="194A|10">Sec 194A — Interest other than Securities (10%)</option>
+                          <option value="194I(a)|2">Sec 194I(a) — Plant / Equipment / Machinery Rent (2%)</option>
                         </select>
                       </div>
                       <div><label class="block font-semibold mb-1">Party Name *</label><input name="party" required placeholder="Supplier / Landlord / CA Name" class="w-full px-3 py-2 border rounded-xl" /></div>
@@ -16871,13 +16886,20 @@ STRICT RULES:
                         <div><label class="block font-semibold mb-1">PAN (Optional)</label><input name="pan" placeholder="ABCDE1234F" class="w-full px-3 py-2 border rounded-xl font-mono uppercase" /></div>
                         <div><label class="block font-semibold mb-1">Taxable Amount (₹) *</label><input name="baseAmt" type="number" step="0.01" min="1" required placeholder="0.00" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
                       </div>
+                      <div id="ap-tds-live-preview" class="rounded-xl bg-purple-50 border border-purple-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div><div class="text-[10px] font-bold uppercase text-purple-700">Live TDS/TCS Preview</div><div id="ap-tds-prev-note" class="text-[11px] text-slate-600">Enter taxable amount to preview tax &amp; net payable</div></div>
+                        <div class="text-right"><div class="font-extrabold text-purple-900">Tax: <span id="ap-tds-prev-tax">₹0.00</span></div><div class="text-[11px] font-bold text-emerald-700">Net Payable: <span id="ap-tds-prev-net">₹0.00</span></div></div>
+                      </div>
                       <button type="submit" class="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold">Calculate &amp; Save TDS/TCS</button>
                     </form>
                   </div>
                   <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <h3 class="text-sm font-extrabold text-slate-900">TDS / TCS Challan Register (ITNS 281)</h3>
-                      <div class="text-xs font-bold text-purple-700">TDS: ${fmtINR(tdsPayableTotal)} · TCS: ${fmtINR(tcsPayableTotal)}</div>
+                      <div class="flex items-center gap-2">
+                        <div class="text-xs font-bold text-purple-700">TDS: ${fmtINR(tdsPayableTotal)} · TCS: ${fmtINR(tcsPayableTotal)}</div>
+                        <button type="button" id="ap-tds-csv-btn" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold">Export CSV</button>
+                      </div>
                     </div>
                     <div class="overflow-x-auto">
                       <table class="w-full text-left text-xs">
@@ -17340,6 +17362,45 @@ STRICT RULES:
           savePlatform(biz.id); showToast(`${fd.get('kind')} ${sec}: ${fmtINR(taxAmt)} recorded!`, 'success');
           renderAccountingPro(el, biz); refreshIcons();
         });
+        if (tdsForm) {
+          const updateTdsPreview = () => {
+            const fd = new FormData(tdsForm);
+            const [sec, rt] = String(fd.get('section') || '194Q|0.1').split('|');
+            const base = Number(fd.get('baseAmt')) || 0;
+            const rate = Number(rt) || 0;
+            const kind = fd.get('kind') || 'TDS';
+            const pan = String(fd.get('pan') || '').trim();
+            const tax = Number(((base * rate) / 100).toFixed(2));
+            const net = kind === 'TCS' ? Number((base + tax).toFixed(2)) : Math.max(0, Number((base - tax).toFixed(2)));
+            const taxEl = document.getElementById('ap-tds-prev-tax');
+            const netEl = document.getElementById('ap-tds-prev-net');
+            const noteEl = document.getElementById('ap-tds-prev-note');
+            if (taxEl) taxEl.textContent = fmtINR(tax);
+            if (netEl) netEl.textContent = fmtINR(net);
+            if (noteEl) {
+              noteEl.innerHTML = base > 0
+                ? `${escapeHtml(kind)} u/s <strong>${escapeHtml(sec)}</strong> @ ${rate}%${!pan ? ' · <span class="text-amber-700 font-bold">No PAN (higher Sec 206AA rate may apply)</span>' : ''}`
+                : 'Enter taxable amount to preview tax &amp; net payable';
+            }
+          };
+          tdsForm.addEventListener('input', updateTdsPreview);
+          tdsForm.addEventListener('change', updateTdsPreview);
+        }
+        const tdsCsvBtn = document.getElementById('ap-tds-csv-btn');
+        if (tdsCsvBtn) tdsCsvBtn.addEventListener('click', () => {
+          const rows = [['Date', 'Type', 'Section', 'Rate (%)', 'Party Name', 'PAN', 'Taxable Base (INR)', 'Tax Amount (INR)', 'Net Payable (INR)']];
+          (biz.tdsEntries || []).forEach(t => {
+            const base = Number(t.baseAmt) || 0, tax = Number(t.taxAmt) || 0;
+            const net = t.kind === 'TCS' ? base + tax : Math.max(0, base - tax);
+            rows.push([t.date || '', t.kind || 'TDS', t.section || '', t.rate || 0, t.party || '', t.pan || '', base.toFixed(2), tax.toFixed(2), net.toFixed(2)]);
+          });
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+          a.download = `TDS_TCS_Register_FY_${st.fy}_${todayISO(0)}.csv`; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          showToast('TDS / TCS Challan Register CSV exported!', 'success');
+        });
         el.querySelectorAll('[data-del-tds]').forEach(b => b.addEventListener('click', () => {
           markRecordDeleted(biz, 'tdsEntries', b.dataset.delTds);
           biz.tdsEntries = biz.tdsEntries.filter(t => t.id !== b.dataset.delTds);
@@ -17349,6 +17410,1409 @@ STRICT RULES:
 
         const dedInp = document.getElementById('ap-80c-inp');
         if (dedInp) dedInp.addEventListener('change', e => { st.taxRegimeDed = Math.max(0, Number(e.target.value) || 0); renderAccountingPro(el, biz); refreshIcons(); });
+      }
+
+      // ================= MULTI-BANK STATEMENT PDF/CSV AUTO-MATCHER =================
+      function parseBankDateToISO(raw) {
+        if (!raw) return '';
+        const s = String(raw).trim();
+        let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+        if (m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+        const months = { jan:'01', feb:'02', mar:'03', apr:'04', may:'05', jun:'06', jul:'07', aug:'08', sep:'09', sept:'09', oct:'10', nov:'11', dec:'12' };
+        m = s.match(/^(\d{1,2})[\s\-\/]([A-Za-z]{3,9})[\s\-\/,]+(\d{2,4})$/);
+        if (m) {
+          const mo = months[m[2].toLowerCase().slice(0,3)];
+          if (mo) {
+            const yr = m[3].length === 2 ? (Number(m[3]) >= 70 ? '19' + m[3] : '20' + m[3]) : m[3];
+            return `${yr}-${mo}-${m[1].padStart(2,'0')}`;
+          }
+        }
+        m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{2,4})$/);
+        if (m) {
+          const dd = Number(m[1]), mm = Number(m[2]);
+          const yr = m[3].length === 2 ? (Number(m[3]) >= 70 ? '19' + m[3] : '20' + m[3]) : m[3];
+          if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12) {
+            return `${yr}-${String(mm).padStart(2,'0')}-${String(dd).padStart(2,'0')}`;
+          }
+        }
+        return '';
+      }
+
+      function parseBankStatementLines(lines) {
+        const txns = [];
+        const dateRx = /\b(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}|\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}|\d{1,2}[\s\-\/](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s\-\/,]+\d{2,4})\b/i;
+        const amtRx = /(?:₹|Rs\.?\s*)?(\d{1,3}(?:,\d{2,3})*\.\d{2}|\d+\.\d{2})(?:\s*(Cr|Dr|CR|DR))?/g;
+        let prevBal = null;
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = String(lines[i] || '').replace(/\s+/g, ' ').trim();
+          if (!line || line.length < 10) continue;
+          if (/opening\s+balance|closing\s+balance|statement\s+summary|brought\s+forward|carried\s+forward/i.test(line)) {
+            const bMatches = [...line.matchAll(amtRx)];
+            if (bMatches.length) {
+              const bVal = Number(bMatches[bMatches.length - 1][1].replace(/,/g, ''));
+              if (!isNaN(bVal)) prevBal = bVal;
+            }
+            continue;
+          }
+          const dm = line.match(dateRx);
+          if (!dm) continue;
+          const iso = parseBankDateToISO(dm[1]);
+          if (!iso) continue;
+
+          const amtMatches = [...line.matchAll(amtRx)].map(x => ({
+            val: Number(x[1].replace(/,/g, '')),
+            tag: (x[2] || '').toUpperCase(),
+            idx: x.index,
+            raw: x[0]
+          })).filter(x => !isNaN(x.val) && x.val > 0);
+          if (!amtMatches.length) continue;
+
+          // Extract Cheque / Ref number (6-16 digits or CHQ/UTR/IMPS/NEFT/UPI ref)
+          const refMatch = line.match(/(?:CHQ|CHEQUE|UTR|IMPS|NEFT|RTGS|UPI|REF)[\s:\/#-]*([A-Z0-9]{5,18})/i) || line.match(/\b(\d{6})\b/);
+          const refNo = refMatch ? refMatch[1] : '';
+
+          // Narration: text between first date and first amount
+          const afterDate = line.slice(dm.index + dm[0].length);
+          const firstAmtIdx = afterDate.search(/(?:₹|Rs\.?\s*)?\d{1,3}(?:,\d{2,3})*\.\d{2}/);
+          let narration = (firstAmtIdx > 0 ? afterDate.slice(0, firstAmtIdx) : afterDate).replace(dateRx, '').replace(/\s+/g, ' ').trim();
+          if (!narration) narration = line.slice(0, 80);
+
+          let debit = 0, credit = 0, balance = null;
+          const lineHasCr = /\b(CR|CREDIT|BY\s+|DEPOSIT|NEFT\s+CR|IMPS\s+CR|UPI\/CR)\b/i.test(line);
+          const lineHasDr = /\b(DR|DEBIT|TO\s+|WITHDRAWAL|POS\s+|ATM|CHG|CHARGE|UPI\/DR)\b/i.test(line);
+
+          if (amtMatches.length >= 3) {
+            // Typical: Debit, Credit, Balance (or Value, Debit/Credit, Balance)
+            balance = amtMatches[amtMatches.length - 1].val;
+            const a1 = amtMatches[amtMatches.length - 3];
+            const a2 = amtMatches[amtMatches.length - 2];
+            if (prevBal !== null && Math.abs((prevBal - a1.val) - balance) < 1.5) { debit = a1.val; }
+            else if (prevBal !== null && Math.abs((prevBal + a2.val) - balance) < 1.5) { credit = a2.val; }
+            else if (prevBal !== null && Math.abs((prevBal + a1.val) - balance) < 1.5) { credit = a1.val; }
+            else if (prevBal !== null && Math.abs((prevBal - a2.val) - balance) < 1.5) { debit = a2.val; }
+            else if (a2.tag === 'CR' || (lineHasCr && !lineHasDr)) { credit = a2.val; }
+            else { debit = a1.val || a2.val; }
+          } else if (amtMatches.length === 2) {
+            // Typical: Amount + Running Balance
+            const amt = amtMatches[0];
+            balance = amtMatches[1].val;
+            if (amt.tag === 'CR') credit = amt.val;
+            else if (amt.tag === 'DR') debit = amt.val;
+            else if (prevBal !== null && Math.abs((prevBal + amt.val) - balance) < 1.5) credit = amt.val;
+            else if (prevBal !== null && Math.abs((prevBal - amt.val) - balance) < 1.5) debit = amt.val;
+            else if (lineHasCr && !lineHasDr) credit = amt.val;
+            else debit = amt.val;
+          } else {
+            // Single amount on line
+            const amt = amtMatches[0];
+            if (amt.tag === 'CR' || (lineHasCr && !lineHasDr)) credit = amt.val;
+            else debit = amt.val;
+          }
+
+          if (balance !== null) prevBal = balance;
+          const amount = credit > 0 ? credit : debit;
+          if (amount <= 0) continue;
+
+          txns.push({
+            id: 'bst_' + i + '_' + Math.floor(Math.random() * 9999),
+            date: iso,
+            narration: narration.slice(0, 140),
+            refNo,
+            dir: credit > 0 ? 'in' : 'out',
+            debit: Number(debit.toFixed(2)),
+            credit: Number(credit.toFixed(2)),
+            amount: Number(amount.toFixed(2)),
+            balance: balance !== null ? Number(balance.toFixed(2)) : null
+          });
+        }
+        return txns;
+      }
+
+      function parseBankStatementCSV(csvText) {
+        const lines = String(csvText || '').split(/\r?\n/).filter(l => l.trim());
+        if (lines.length < 2) return [];
+        const splitCsv = (row) => {
+          const res = []; let cur = '', inQ = false;
+          for (let i = 0; i < row.length; i++) {
+            const c = row[i];
+            if (c === '"') { inQ = !inQ; }
+            else if (c === ',' && !inQ) { res.push(cur.trim()); cur = ''; }
+            else cur += c;
+          }
+          res.push(cur.trim());
+          return res;
+        };
+        let hdrIdx = 0;
+        for (let i = 0; i < Math.min(15, lines.length); i++) {
+          if (/date/i.test(lines[i]) && /(debit|withdrawal|credit|deposit|amount|particular|narration|description)/i.test(lines[i])) {
+            hdrIdx = i; break;
+          }
+        }
+        const hdr = splitCsv(lines[hdrIdx]).map(h => h.toLowerCase());
+        const findCol = (rx) => hdr.findIndex(h => rx.test(h));
+        const cDate = findCol(/txn\s*date|tran\s*date|value\s*date|date/);
+        const cDesc = findCol(/narration|particular|description|remark|detail/);
+        const cRef = findCol(/chq|cheque|ref|utr|instrument/);
+        const cDr = findCol(/debit|withdrawal|dr\b/);
+        const cCr = findCol(/credit|deposit|cr\b/);
+        const cAmt = findCol(/^amount$|txn\s*amount/);
+        const cType = findCol(/type|dr\/cr|cr\/dr/);
+        const cBal = findCol(/balance/);
+        const cleanNum = (v) => { const n = Number(String(v || '').replace(/[₹,\s]/g, '').replace(/(Cr|Dr)$/i, '')); return isNaN(n) ? 0 : Math.abs(n); };
+
+        const out = [];
+        for (let i = hdrIdx + 1; i < lines.length; i++) {
+          const cols = splitCsv(lines[i]);
+          if (cols.length < 3) continue;
+          const iso = parseBankDateToISO(cDate >= 0 ? cols[cDate] : cols[0]);
+          if (!iso) continue;
+          let debit = cDr >= 0 ? cleanNum(cols[cDr]) : 0;
+          let credit = cCr >= 0 ? cleanNum(cols[cCr]) : 0;
+          if (!debit && !credit && cAmt >= 0) {
+            const rawA = String(cols[cAmt] || '');
+            const v = cleanNum(rawA);
+            const tStr = cType >= 0 ? String(cols[cType] || '') : rawA;
+            if (/cr|credit|in/i.test(tStr) || (!/dr|debit|-/i.test(tStr) && Number(rawA.replace(/,/g,'')) > 0 && /cr/i.test(tStr))) credit = v;
+            else debit = v;
+          }
+          const amount = credit > 0 ? credit : debit;
+          if (amount <= 0) continue;
+          out.push({
+            id: 'bst_csv_' + i,
+            date: iso,
+            narration: (cDesc >= 0 ? cols[cDesc] : cols.slice(1, 3).join(' ')).slice(0, 140),
+            refNo: cRef >= 0 ? String(cols[cRef] || '').trim() : '',
+            dir: credit > 0 ? 'in' : 'out',
+            debit: Number(debit.toFixed(2)),
+            credit: Number(credit.toFixed(2)),
+            amount: Number(amount.toFixed(2)),
+            balance: cBal >= 0 && cols[cBal] ? cleanNum(cols[cBal]) : null
+          });
+        }
+        return out;
+      }
+
+      async function extractPdfLinesForBank(file) {
+        if (typeof pdfjsLib === 'undefined') throw new Error('PDF reader library not loaded yet');
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const buf = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        const allLines = [];
+        const maxPages = Math.min(pdf.numPages, 40);
+        for (let p = 1; p <= maxPages; p++) {
+          const page = await pdf.getPage(p);
+          const tc = await page.getTextContent();
+          const rowMap = new Map();
+          tc.items.forEach(it => {
+            if (!it.str || !it.str.trim()) return;
+            const y = Math.round(it.transform[5] / 3) * 3;
+            const x = it.transform[4];
+            if (!rowMap.has(y)) rowMap.set(y, []);
+            rowMap.get(y).push({ x, str: it.str });
+          });
+          const ys = Array.from(rowMap.keys()).sort((a, b) => b - a);
+          ys.forEach(y => {
+            const items = rowMap.get(y).sort((a, b) => a.x - b.x);
+            const line = items.map(z => z.str).join(' ').replace(/\s+/g, ' ').trim();
+            if (line) allLines.push(line);
+          });
+        }
+        return { lines: allLines, pages: pdf.numPages };
+      }
+
+      function renderBankStatementMatcher(el, biz) {
+        ensureAccountingProData(biz);
+        const st = accProState;
+        if (!window._bankMatchState) {
+          window._bankMatchState = {
+            selectedBank: 'Primary Bank Account',
+            dateTol: 5,
+            filter: 'all',
+            search: '',
+            statementsByBank: {},
+            loading: false,
+            lastFileName: '',
+            lastFileObj: null
+          };
+        }
+        const bm = window._bankMatchState;
+
+        // Collect all configured Bank Accounts from COA (supports 2, 3, or unlimited banks!)
+        const bankAccounts = (biz.coaAccounts || []).filter(a =>
+          a.group === 'Bank Accounts' ||
+          a.group === 'Bank OD A/c' ||
+          (a.group === 'Cash & Bank' && /bank|sbi|hdfc|icici|axis|federal|canara|kotak|south|csb|union|bob|pnb|esaf|idbi|indus/i.test(a.name || ''))
+        );
+        if (!bankAccounts.length) bankAccounts.push({ id: 'coa_bank', name: 'Primary Bank Account', group: 'Cash & Bank' });
+        if (!bankAccounts.some(b => b.name === bm.selectedBank)) bm.selectedBank = bankAccounts[0].name;
+
+        const isSingleBank = bankAccounts.length <= 1;
+        const selBankLc = bm.selectedBank.toLowerCase();
+        const bankMatchesAccount = (text) => {
+          if (isSingleBank) return true;
+          const t = String(text || '').toLowerCase();
+          if (!t) return true;
+          if (t.includes(selBankLc)) return true;
+          // If no specific bank name is tagged on a generic UPI/Bank entry, match against Primary Bank
+          if (bm.selectedBank === bankAccounts[0].name && !bankAccounts.slice(1).some(ob => t.includes(ob.name.toLowerCase()))) return true;
+          return false;
+        };
+
+        // Gather all Book Bank Entries (Sales, Purchases, Expenses, Party Ledger Pay/Rec, Vouchers, Cheques)
+        const bookEntries = [];
+        (biz.sales || []).forEach(s => {
+          if (!/bank|upi|card|online|cheque|neft|imps/i.test(s.paymentMode || '')) return;
+          if (!bankMatchesAccount((s.bankName || '') + ' ' + (s.paymentMode || ''))) return;
+          const amt = s.paymentMode === 'Partial' ? (Number(s.paidAmount) || 0) : (Number(s.grandTotal) || 0);
+          if (amt <= 0) return;
+          bookEntries.push({
+            id: 'brs_s_' + s.id, src: 'Sale', date: s.date || todayISO(0),
+            desc: `Sale ${s.invoiceNo || ''} (${s.customerName || 'Walk-in'})`,
+            refNo: s.chequeNo || s.utrNo || s.invoiceNo || '',
+            dir: 'in', amt: Number(amt.toFixed(2)), cleared: !!(biz.brsCleared || {})['brs_s_' + s.id]
+          });
+        });
+        (biz.purchases || []).forEach(p => {
+          if (!/bank|upi|card|online|cheque|neft|imps/i.test(p.paymentMode || '')) return;
+          if (!bankMatchesAccount((p.bankName || '') + ' ' + (p.paymentMode || ''))) return;
+          const amt = p.paymentMode === 'Partial' ? (Number(p.paidAmount) || 0) : (Number(p.grandTotal) || 0);
+          if (amt <= 0) return;
+          bookEntries.push({
+            id: 'brs_p_' + p.id, src: 'Purchase', date: p.date || todayISO(0),
+            desc: `Purchase ${p.billNo || p.invoiceNo || ''} (${p.supplierName || 'Supplier'})`,
+            refNo: p.chequeNo || p.billNo || '',
+            dir: 'out', amt: Number(amt.toFixed(2)), cleared: !!(biz.brsCleared || {})['brs_p_' + p.id]
+          });
+        });
+        (biz.expenses || []).forEach(x => {
+          if (!/bank|upi|card|online|cheque/i.test(x.book || x.paymentMode || '')) return;
+          if (!bankMatchesAccount((x.bankName || '') + ' ' + (x.book || ''))) return;
+          const amt = Number(x.netAmount) || Number(x.amount) || 0;
+          if (amt <= 0) return;
+          bookEntries.push({
+            id: 'brs_e_' + x.id, src: 'Expense', date: x.date || todayISO(0),
+            desc: `Exp: ${x.category || 'Expense'} (${x.vendorName || x.note || ''})`,
+            refNo: x.refNo || '',
+            dir: 'out', amt: Number(amt.toFixed(2)), cleared: !!(biz.brsCleared || {})['brs_e_' + x.id]
+          });
+        });
+        (biz.ledger || []).forEach(l => {
+          if (l.chequeStatus === 'Bounced') return;
+          if (!/bank|upi|card|online|cheque|neft|imps|rtgs/i.test(l.mode || '')) return;
+          if (!bankMatchesAccount((l.bankName || '') + ' ' + (l.mode || '') + ' ' + (l.note || ''))) return;
+          const amt = Number(l.amount) || 0;
+          if (amt <= 0) return;
+          const isRec = /receipt|receive/i.test(l.type || '');
+          bookEntries.push({
+            id: 'brs_l_' + l.id, src: isRec ? 'Receipt' : 'Payment', date: l.date || todayISO(0),
+            desc: `${isRec ? 'Receipt' : 'Payment'}: ${l.partyName || 'Party'} (${l.mode || 'Bank'})`,
+            refNo: l.chequeNo || l.refNo || '',
+            dir: isRec ? 'in' : 'out', amt: Number(amt.toFixed(2)), cleared: !!(biz.brsCleared || {})['brs_l_' + l.id]
+          });
+        });
+        (biz.vouchers || []).forEach(v => {
+          const deb = v.debitAccount || '', cred = v.creditAccount || '';
+          const isBankV = /bank|sbi|hdfc|icici|axis|federal|canara|kotak|upi/i.test(deb + ' ' + cred);
+          if (!isBankV) return;
+          if (!bankMatchesAccount(deb + ' ' + cred + ' ' + (v.narration || ''))) return;
+          const amt = Number(v.amount) || 0;
+          if (amt <= 0) return;
+          const isIn = (!isSingleBank && deb.toLowerCase().includes(selBankLc)) || (isSingleBank && /bank|sbi|hdfc|icici|axis|federal|canara|kotak|upi/i.test(deb));
+          bookEntries.push({
+            id: 'brs_v_' + v.id, src: v.type || 'Voucher', date: v.date || todayISO(0),
+            desc: `${v.type || 'Voucher'}: ${deb} → ${cred}${v.narration ? ' · ' + v.narration : ''}`,
+            refNo: v.refNo || v.chequeNo || '',
+            dir: isIn ? 'in' : 'out', amt: Number(amt.toFixed(2)), cleared: !!(biz.brsCleared || {})['brs_v_' + v.id]
+          });
+        });
+        (biz.cheques || []).forEach(c => {
+          if (c.status === 'Bounced' || c.status === 'Cancelled') return;
+          if (!bankMatchesAccount(c.bankName || '')) return;
+          const amt = Number(c.amount) || 0;
+          if (amt <= 0) return;
+          bookEntries.push({
+            id: 'brs_chq_' + c.id, chqId: c.id, src: 'Cheque', date: c.chequeDate || c.date || todayISO(0),
+            desc: `Cheque #${c.chequeNo || ''} (${c.partyName || ''})`,
+            refNo: c.chequeNo || '',
+            dir: c.direction === 'Received' ? 'in' : 'out', amt: Number(amt.toFixed(2)),
+            cleared: c.status === 'Cleared' || !!(biz.brsCleared || {})['brs_chq_' + c.id]
+          });
+        });
+
+        // Perform Auto-Matching against uploaded statement for selectedBank
+        const bankRows = bm.statementsByBank[bm.selectedBank] || [];
+        const usedBookIds = new Set();
+        const tolDays = Number(bm.dateTol) || 5;
+        const dayDiff = (d1, d2) => {
+          const t1 = new Date(d1 + 'T00:00:00').getTime(), t2 = new Date(d2 + 'T00:00:00').getTime();
+          if (isNaN(t1) || isNaN(t2)) return 999;
+          return Math.abs(Math.round((t1 - t2) / 86400000));
+        };
+
+        const matchedRows = [];
+        const bankOnlyRows = [];
+        bankRows.forEach(br => {
+          // Priority 1: Cheque/Ref No + Amount match
+          let best = null, matchReason = '';
+          if (br.refNo && br.refNo.length >= 5) {
+            best = bookEntries.find(bk => !usedBookIds.has(bk.id) && bk.dir === br.dir && Math.abs(bk.amt - br.amount) <= 1 && bk.refNo && (bk.refNo.includes(br.refNo) || br.refNo.includes(bk.refNo)));
+            if (best) matchReason = 'Cheque/Ref + Amount';
+          }
+          // Priority 2: Exact Amount (±₹1) + Date within tolerance (pick closest date)
+          if (!best) {
+            const cands = bookEntries
+              .filter(bk => !usedBookIds.has(bk.id) && bk.dir === br.dir && Math.abs(bk.amt - br.amount) <= 1 && dayDiff(br.date, bk.date) <= tolDays)
+              .sort((a, b) => dayDiff(br.date, a.date) - dayDiff(br.date, b.date));
+            if (cands.length) {
+              best = cands[0];
+              const dd = dayDiff(br.date, best.date);
+              matchReason = dd === 0 ? 'Exact Date + Amount' : `Date (±${dd}d) + Amount`;
+            }
+          }
+          if (best) {
+            usedBookIds.add(best.id);
+            matchedRows.push({ bank: br, book: best, reason: matchReason });
+          } else {
+            bankOnlyRows.push(br);
+          }
+        });
+
+        // Scope pending book entries to statement date range (if statement uploaded)
+        let stmtMin = '', stmtMax = '';
+        if (bankRows.length) {
+          const sortedDates = bankRows.map(r => r.date).filter(Boolean).sort();
+          stmtMin = sortedDates[0] || '';
+          stmtMax = sortedDates[sortedDates.length - 1] || '';
+        }
+        const booksOnlyRows = bookEntries.filter(bk => {
+          if (usedBookIds.has(bk.id)) return false;
+          if (stmtMin && stmtMax && bk.date) return bk.date >= stmtMin && bk.date <= stmtMax;
+          return true;
+        }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+        const matchedTotal = matchedRows.reduce((s, r) => s + r.bank.amount, 0);
+        const bankOnlyTotal = bankOnlyRows.reduce((s, r) => s + r.amount, 0);
+        const booksOnlyTotal = booksOnlyRows.reduce((s, r) => s + r.amt, 0);
+        const q = (bm.search || '').trim().toLowerCase();
+        const filtMatched = q ? matchedRows.filter(r => (r.bank.narration + ' ' + r.book.desc + ' ' + r.bank.refNo + ' ' + r.bank.date).toLowerCase().includes(q)) : matchedRows;
+        const filtBankOnly = q ? bankOnlyRows.filter(r => (r.narration + ' ' + r.refNo + ' ' + r.date).toLowerCase().includes(q)) : bankOnlyRows;
+        const filtBooksOnly = q ? booksOnlyRows.filter(r => (r.desc + ' ' + r.refNo + ' ' + r.date).toLowerCase().includes(q)) : booksOnlyRows;
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-ap-tab="vouchers" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Vouchers (F4–F7)</button>
+                <button data-ap-tab="coa" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Accounts &amp; Depreciation</button>
+                <button data-ap-tab="statements" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">P&amp;L, Trial Bal &amp; Balance Sheet</button>
+                <button data-ap-tab="tds" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">TDS (194Q) &amp; TCS</button>
+                <button data-ap-tab="incometax" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Income Tax Slabs</button>
+                <button data-ap-tab="audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">CA Audit, BRS &amp; Log</button>
+                <button data-ap-tab="cost_centres" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">🎯 Cost Centres &amp; Budgets</button>
+                <button data-ap-tab="cheque" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">🏦 Cheque Print</button>
+                <button data-ap-tab="bank_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-700 text-white shadow-sm">🏦 Bank Statement Match (PDF)</button>
+                <button data-ap-tab="upi_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-violet-50 text-violet-800 border border-violet-200">📱 UPI Cross-Check (PhonePe / GPay)</button>
+              </div>
+            </div>
+
+            <!-- Multi-Bank Selector + PDF/CSV Upload Panel -->
+            <div class="bg-gradient-to-br from-emerald-50 via-white to-teal-50 rounded-2xl border border-emerald-200 p-5 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Multi-Bank Statement PDF Auto-Matcher (BRS)</h2>
+                  <p class="text-xs text-slate-600 mt-0.5">Upload any bank's PDF or CSV statement (SBI, HDFC, Federal, ICICI, Axis, Canara, etc.) — auto-matches passed entries by Cheque/Ref No, Date (±${tolDays}d) &amp; Amount across multiple bank accounts.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" id="bm-add-bank-btn" class="px-3 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 text-xs font-bold hover:bg-emerald-50">+ Add Bank Account</button>
+                  <button type="button" id="bm-open-tds-btn" class="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold">TDS Calculator (194Q/C/I/J)</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div class="md:col-span-4">
+                  <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Select Bank Account (${bankAccounts.length})</label>
+                  <select id="bm-bank-sel" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl bg-white text-xs sm:text-sm font-bold text-slate-900">
+                    ${bankAccounts.map(b => `<option value="${escapeHtml(b.name)}" ${b.name === bm.selectedBank ? 'selected' : ''}>${escapeHtml(b.name)}${(bm.statementsByBank[b.name] || []).length ? ` (${bm.statementsByBank[b.name].length} txns loaded)` : ''}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="md:col-span-2">
+                  <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date Match Window</label>
+                  <select id="bm-tol-sel" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl bg-white text-xs font-bold">
+                    ${[3, 5, 10, 15].map(d => `<option value="${d}" ${tolDays === d ? 'selected' : ''}>± ${d} Days</option>`).join('')}
+                  </select>
+                </div>
+                <div class="md:col-span-6 flex flex-wrap items-center gap-2">
+                  <label class="flex-1 min-w-[200px] cursor-pointer flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold shadow-sm">
+                    <i data-lucide="file-up" class="w-4 h-4"></i>
+                    <span>${bm.loading ? 'Parsing Bank Statement...' : 'Upload Bank Statement (PDF / CSV)'}</span>
+                    <input type="file" id="bm-file-inp" accept=".pdf,.csv,application/pdf,text/csv" class="hidden" />
+                  </label>
+                  ${bm.lastFileObj && /\.pdf$/i.test(bm.lastFileName || '') ? `<button type="button" id="bm-ai-parse-btn" class="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">✨ AI Scan PDF</button>` : ''}
+                  ${bankRows.length ? `<button type="button" id="bm-clear-stmt-btn" class="px-3 py-2.5 rounded-xl bg-white border border-rose-200 text-rose-700 text-xs font-bold">Reset</button>` : ''}
+                </div>
+              </div>
+              ${bm.lastFileName && bankRows.length ? `<div class="text-[11px] text-emerald-900 font-semibold">Loaded: <span class="font-mono">${escapeHtml(bm.lastFileName)}</span> · ${bankRows.length} bank entries (${stmtMin} to ${stmtMax}) compared against ${bookEntries.length} book entries.</div>` : ''}
+            </div>
+
+            <!-- Summary KPI Strip -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
+                <div class="text-[11px] font-bold uppercase text-emerald-800">✅ Matched (Passed)</div>
+                <div class="text-xl font-extrabold text-emerald-950 mt-1">${matchedRows.length} <span class="text-xs font-bold text-emerald-700">entries</span></div>
+                <div class="text-xs font-bold text-emerald-700 mt-0.5">${fmtINR(matchedTotal)}</div>
+              </div>
+              <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                <div class="text-[11px] font-bold uppercase text-amber-800">⚠️ Bank Only (Unrecorded)</div>
+                <div class="text-xl font-extrabold text-amber-950 mt-1">${bankOnlyRows.length} <span class="text-xs font-bold text-amber-700">entries</span></div>
+                <div class="text-xs font-bold text-amber-700 mt-0.5">${fmtINR(bankOnlyTotal)}</div>
+              </div>
+              <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4">
+                <div class="text-[11px] font-bold uppercase text-blue-800">🕒 Books Only (Pending)</div>
+                <div class="text-xl font-extrabold text-blue-950 mt-1">${booksOnlyRows.length} <span class="text-xs font-bold text-blue-700">entries</span></div>
+                <div class="text-xs font-bold text-blue-700 mt-0.5">${fmtINR(booksOnlyTotal)}</div>
+              </div>
+              <div class="bg-slate-900 text-white rounded-2xl p-4 flex flex-col justify-between">
+                <div class="text-[11px] font-bold uppercase text-slate-300">Quick Actions</div>
+                <div class="flex flex-wrap gap-1.5 mt-2">
+                  <button type="button" id="bm-clear-all-btn" ${matchedRows.length ? '' : 'disabled'} class="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white text-[11px] font-bold">✓ Clear All Matched</button>
+                  <button type="button" id="bm-export-csv-btn" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold">Export CSV</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Filter Bar -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" data-bm-filt="all" class="px-3 py-1.5 rounded-xl text-xs font-bold ${bm.filter==='all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">All (${matchedRows.length + bankOnlyRows.length + booksOnlyRows.length})</button>
+                  <button type="button" data-bm-filt="matched" class="px-3 py-1.5 rounded-xl text-xs font-bold ${bm.filter==='matched' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-800'}">✅ Matched (${matchedRows.length})</button>
+                  <button type="button" data-bm-filt="bank_only" class="px-3 py-1.5 rounded-xl text-xs font-bold ${bm.filter==='bank_only' ? 'bg-amber-600 text-white' : 'bg-amber-50 text-amber-900'}">⚠️ Bank Only (${bankOnlyRows.length})</button>
+                  <button type="button" data-bm-filt="books_only" class="px-3 py-1.5 rounded-xl text-xs font-bold ${bm.filter==='books_only' ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-800'}">🕒 Books Pending (${booksOnlyRows.length})</button>
+                </div>
+                <input id="bm-search-inp" value="${escapeHtml(bm.search)}" placeholder="Search narration, cheque #, date..." class="px-3 py-1.5 text-xs border border-slate-300 rounded-xl w-56" />
+              </div>
+
+              ${(bm.filter === 'all' || bm.filter === 'matched') ? `
+                <div class="space-y-2">
+                  <h3 class="text-xs font-extrabold uppercase text-emerald-800">✅ Auto-Matched Entries (${filtMatched.length})</h3>
+                  <div class="overflow-x-auto max-h-72 overflow-y-auto border border-emerald-100 rounded-xl">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-emerald-50 text-emerald-900 uppercase sticky top-0"><tr><th class="px-3 py-2">Bank Date</th><th class="px-3 py-2">Bank Narration / Ref</th><th class="px-3 py-2">Matched Book Entry</th><th class="px-3 py-2 text-right">Amount ₹</th><th class="px-3 py-2 text-center">Status</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${filtMatched.length ? filtMatched.map(m => `<tr>
+                          <td class="px-3 py-2 whitespace-nowrap font-semibold">${escapeHtml(m.bank.date)}<div class="text-[10px] text-slate-400">Book: ${escapeHtml(m.book.date)}</div></td>
+                          <td class="px-3 py-2"><div class="font-semibold text-slate-800 max-w-xs truncate">${escapeHtml(m.bank.narration)}</div>${m.bank.refNo ? `<div class="text-[10px] font-mono text-slate-500">Ref: ${escapeHtml(m.bank.refNo)}</div>` : ''}</td>
+                          <td class="px-3 py-2"><div class="font-bold text-slate-900">${escapeHtml(m.book.desc)}</div><div class="text-[10px] text-emerald-700 font-semibold">${escapeHtml(m.reason)}</div></td>
+                          <td class="px-3 py-2 text-right font-extrabold ${m.bank.dir==='in' ? 'text-emerald-700' : 'text-rose-700'}">${m.bank.dir==='in' ? '+' : '-'}${fmtINR(m.bank.amount)}</td>
+                          <td class="px-3 py-2 text-center">${m.book.cleared ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Cleared ✓</span>' : `<button type="button" data-bm-clear-one="${escapeHtml(m.book.id)}" data-bm-chq="${escapeHtml(m.book.chqId || '')}" data-bm-cdate="${escapeHtml(m.bank.date)}" class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white font-bold text-[10px]">Mark Cleared</button>`}</td>
+                        </tr>`).join('') : `<tr><td colspan="5" class="p-5 text-center text-slate-400">${bankRows.length ? 'No matched rows for this filter.' : 'Upload a Bank Statement PDF or CSV above to start automatic matching.'}</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${(bm.filter === 'all' || bm.filter === 'bank_only') ? `
+                <div class="space-y-2">
+                  <h3 class="text-xs font-extrabold uppercase text-amber-800">⚠️ In Bank Statement Only — Missing in Books (${filtBankOnly.length})</h3>
+                  <div class="overflow-x-auto max-h-72 overflow-y-auto border border-amber-100 rounded-xl">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-amber-50 text-amber-900 uppercase sticky top-0"><tr><th class="px-3 py-2">Bank Date</th><th class="px-3 py-2">Narration &amp; Ref</th><th class="px-3 py-2 text-right">Amount ₹</th><th class="px-3 py-2 text-right">Action</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${filtBankOnly.length ? filtBankOnly.map((r, idx) => `<tr>
+                          <td class="px-3 py-2 whitespace-nowrap font-semibold">${escapeHtml(r.date)}</td>
+                          <td class="px-3 py-2"><div class="font-semibold text-slate-800">${escapeHtml(r.narration)}</div>${r.refNo ? `<div class="text-[10px] font-mono text-slate-500">Ref: ${escapeHtml(r.refNo)}</div>` : ''}</td>
+                          <td class="px-3 py-2 text-right font-extrabold ${r.dir==='in' ? 'text-emerald-700' : 'text-rose-700'}">${r.dir==='in' ? '+' : '-'}${fmtINR(r.amount)}</td>
+                          <td class="px-3 py-2 text-right"><button type="button" data-bm-post="${escapeHtml(r.id)}" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px]">+ Post to Books</button></td>
+                        </tr>`).join('') : `<tr><td colspan="4" class="p-5 text-center text-slate-400">No unrecorded bank entries found.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${(bm.filter === 'all' || bm.filter === 'books_only') ? `
+                <div class="space-y-2">
+                  <h3 class="text-xs font-extrabold uppercase text-blue-800">🕒 In Books Only — Not Yet Passed in Bank (${filtBooksOnly.length})</h3>
+                  <div class="overflow-x-auto max-h-72 overflow-y-auto border border-blue-100 rounded-xl">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-blue-50 text-blue-900 uppercase sticky top-0"><tr><th class="px-3 py-2">Book Date</th><th class="px-3 py-2">Source &amp; Particulars</th><th class="px-3 py-2 text-right">Amount ₹</th><th class="px-3 py-2 text-center">BRS</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${filtBooksOnly.length ? filtBooksOnly.slice(0, 120).map(bk => `<tr>
+                          <td class="px-3 py-2 whitespace-nowrap font-semibold">${escapeHtml(bk.date)}</td>
+                          <td class="px-3 py-2"><span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px] mr-1">${escapeHtml(bk.src)}</span><span class="font-semibold text-slate-800">${escapeHtml(bk.desc)}</span></td>
+                          <td class="px-3 py-2 text-right font-extrabold ${bk.dir==='in' ? 'text-emerald-700' : 'text-rose-700'}">${bk.dir==='in' ? '+' : '-'}${fmtINR(bk.amt)}</td>
+                          <td class="px-3 py-2 text-center">${bk.cleared ? '<span class="text-emerald-700 font-bold text-[10px]">Cleared</span>' : '<span class="text-amber-700 font-bold text-[10px]">Pending</span>'}</td>
+                        </tr>`).join('') : `<tr><td colspan="4" class="p-5 text-center text-slate-400">All book entries for this bank are matched!</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+
+        // Listeners
+        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.apTab; renderAccountingPro(el, biz); refreshIcons(); }));
+        const openTds = document.getElementById('bm-open-tds-btn');
+        if (openTds) openTds.addEventListener('click', () => { st.tab = 'tds'; renderAccountingPro(el, biz); refreshIcons(); });
+
+        const bankSel = document.getElementById('bm-bank-sel');
+        if (bankSel) bankSel.addEventListener('change', e => { bm.selectedBank = e.target.value; renderBankStatementMatcher(el, biz); refreshIcons(); });
+        const tolSel = document.getElementById('bm-tol-sel');
+        if (tolSel) tolSel.addEventListener('change', e => { bm.dateTol = Number(e.target.value) || 5; renderBankStatementMatcher(el, biz); refreshIcons(); });
+        el.querySelectorAll('[data-bm-filt]').forEach(b => b.addEventListener('click', () => { bm.filter = b.dataset.bmFilt; renderBankStatementMatcher(el, biz); refreshIcons(); }));
+
+        const bmSearch = document.getElementById('bm-search-inp');
+        if (bmSearch) bmSearch.addEventListener('input', e => {
+          bm.search = e.target.value;
+          renderBankStatementMatcher(el, biz);
+          const inp = document.getElementById('bm-search-inp');
+          if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        });
+
+        const addBankBtn = document.getElementById('bm-add-bank-btn');
+        if (addBankBtn) addBankBtn.addEventListener('click', () => {
+          openModal('+ Add Bank Account', `
+            <form id="bm-add-bank-form" class="space-y-3 text-xs">
+              <div><label class="block font-bold mb-1">Bank Account Name *</label><input name="name" required placeholder="e.g., SBI Current A/c, HDFC Bank, Federal Bank" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+              <div><label class="block font-bold mb-1">Opening Balance (₹)</label><input name="opening" type="number" step="0.01" value="0" class="w-full px-3 py-2 border rounded-xl" /></div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Save Bank Account</button>
+            </form>
+          `);
+          const f = document.getElementById('bm-add-bank-form');
+          if (f) f.addEventListener('submit', ev => {
+            ev.preventDefault(); const fd = new FormData(ev.target);
+            const nm = String(fd.get('name') || '').trim();
+            if (!nm) return;
+            biz.coaAccounts.push({ id: 'coa_bank_' + Date.now(), name: nm, group: 'Bank Accounts', opening: Number(fd.get('opening')) || 0, drCr: 'Dr' });
+            bm.selectedBank = nm;
+            savePlatform(biz.id); closeModal(); showToast(`Bank account "${nm}" added!`, 'success');
+            renderBankStatementMatcher(el, biz); refreshIcons();
+          });
+        });
+
+        const fileInp = document.getElementById('bm-file-inp');
+        if (fileInp) fileInp.addEventListener('change', async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          bm.loading = true; bm.lastFileName = file.name; bm.lastFileObj = file;
+          renderBankStatementMatcher(el, biz);
+          try {
+            let parsed = [];
+            if (/\.csv$/i.test(file.name)) {
+              const txt = await file.text();
+              parsed = parseBankStatementCSV(txt);
+            } else {
+              const { lines } = await extractPdfLinesForBank(file);
+              parsed = parseBankStatementLines(lines);
+            }
+            bm.loading = false;
+            if (!parsed.length) {
+              showToast('Could not read selectable text from this PDF (may be scanned). Tap "✨ AI Scan PDF" or upload CSV.', 'warning');
+            } else {
+              bm.statementsByBank[bm.selectedBank] = parsed;
+              showToast(`Extracted ${parsed.length} transactions from ${file.name}!`, 'success');
+            }
+          } catch (err) {
+            bm.loading = false;
+            showToast('Statement parse error: ' + (err.message || err), 'error');
+          }
+          renderBankStatementMatcher(el, biz); refreshIcons();
+        });
+
+        const aiParseBtn = document.getElementById('bm-ai-parse-btn');
+        if (aiParseBtn) aiParseBtn.addEventListener('click', async () => {
+          const file = bm.lastFileObj;
+          if (!file) return;
+          const apiKey = (biz.settings && biz.settings.geminiApiKey) || localStorage.getItem('fb_gemini_key') || '';
+          if (!apiKey) { showToast('Add your Gemini API Key in Settings → AI to scan image-based bank PDFs.', 'warning'); return; }
+          bm.loading = true; renderBankStatementMatcher(el, biz);
+          try {
+            const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file); });
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [
+                  { inlineData: { mimeType: 'application/pdf', data: b64 } },
+                  { text: 'Extract all bank statement transactions as a strict JSON array of objects: [{"date":"YYYY-MM-DD","narration":"string","refNo":"string","debit":0,"credit":0,"balance":0}]. Return ONLY valid JSON array, no markdown.' }
+                ] }]
+              })
+            });
+            const data = await resp.json();
+            const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+            const clean = txt.replace(/```json|```/gi, '').trim();
+            const arr = JSON.parse(clean);
+            const mapped = (Array.isArray(arr) ? arr : []).map((x, idx) => {
+              const dr = Number(x.debit) || 0, cr = Number(x.credit) || 0;
+              return { id: 'bst_ai_' + idx, date: parseBankDateToISO(x.date) || String(x.date || ''), narration: String(x.narration || '').slice(0, 140), refNo: String(x.refNo || ''), dir: cr > 0 ? 'in' : 'out', debit: dr, credit: cr, amount: cr > 0 ? cr : dr, balance: x.balance != null ? Number(x.balance) : null };
+            }).filter(x => x.amount > 0 && x.date);
+            bm.loading = false;
+            if (mapped.length) {
+              bm.statementsByBank[bm.selectedBank] = mapped;
+              showToast(`AI extracted ${mapped.length} transactions!`, 'success');
+            } else {
+              showToast('AI could not find transactions in this PDF.', 'warning');
+            }
+          } catch (err) {
+            bm.loading = false;
+            showToast('AI PDF scan failed: ' + (err.message || err), 'error');
+          }
+          renderBankStatementMatcher(el, biz); refreshIcons();
+        });
+
+        const clearStmtBtn = document.getElementById('bm-clear-stmt-btn');
+        if (clearStmtBtn) clearStmtBtn.addEventListener('click', () => {
+          delete bm.statementsByBank[bm.selectedBank];
+          bm.lastFileName = ''; bm.lastFileObj = null;
+          renderBankStatementMatcher(el, biz); refreshIcons();
+        });
+
+        const markOneCleared = (bookId, chqId, cDate) => {
+          if (!biz.brsCleared) biz.brsCleared = {};
+          biz.brsCleared[bookId] = true;
+          if (chqId && Array.isArray(biz.cheques)) {
+            const cq = biz.cheques.find(c => c.id === chqId);
+            if (cq && cq.status !== 'Cleared') { cq.status = 'Cleared'; cq.clearedDate = cDate || todayISO(0); }
+          }
+        };
+
+        el.querySelectorAll('[data-bm-clear-one]').forEach(btn => btn.addEventListener('click', () => {
+          markOneCleared(btn.dataset.bmClearOne, btn.dataset.bmChq, btn.dataset.bmCdate);
+          savePlatform(biz.id); showToast('Marked cleared in BRS ✓', 'success');
+          renderBankStatementMatcher(el, biz); refreshIcons();
+        }));
+
+        const clearAllBtn = document.getElementById('bm-clear-all-btn');
+        if (clearAllBtn) clearAllBtn.addEventListener('click', () => {
+          matchedRows.forEach(m => markOneCleared(m.book.id, m.book.chqId, m.bank.date));
+          logAuditEvent(biz, 'BRS Auto-Match', 'Accounts', `Cleared ${matchedRows.length} matched bank entries for ${bm.selectedBank}`);
+          savePlatform(biz.id); showToast(`Cleared ${matchedRows.length} matched entries in BRS!`, 'success');
+          renderBankStatementMatcher(el, biz); refreshIcons();
+        });
+
+        el.querySelectorAll('[data-bm-post]').forEach(btn => btn.addEventListener('click', () => {
+          const row = bankOnlyRows.find(r => r.id === btn.dataset.bmPost);
+          if (!row) return;
+          const { suppliers, customers } = getPartyLedgers(biz);
+          const allHeads = Array.from(new Set([
+            ...(biz.coaAccounts || []).map(a => a.name),
+            ...customers.map(c => c.name),
+            ...suppliers.map(s => s.name),
+            'Bank Charges', 'Interest Received', 'Suspense A/c'
+          ])).sort();
+          openModal('+ Post Bank Entry to Books', `
+            <form id="bm-post-form" class="space-y-3 text-xs">
+              <div class="p-3 rounded-xl bg-slate-50 border text-slate-700">
+                <div><strong>${escapeHtml(row.date)}</strong> · <span class="font-extrabold ${row.dir==='in'?'text-emerald-700':'text-rose-700'}">${row.dir==='in'?'Credit (+)':'Debit (-)'} ${fmtINR(row.amount)}</span></div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(row.narration)}</div>
+              </div>
+              <div><label class="block font-bold mb-1">Bank Account</label><input name="bankAcc" readonly value="${escapeHtml(bm.selectedBank)}" class="w-full px-3 py-2 border rounded-xl bg-slate-100 font-bold" /></div>
+              <div><label class="block font-bold mb-1">${row.dir==='in' ? 'Received From (Party / Income Account)' : 'Paid To (Party / Expense Account)'} *</label>
+                <input name="otherAcc" list="bm-heads-dl" required placeholder="Select or type Party / Expense / Income..." class="w-full px-3 py-2 border rounded-xl font-bold" />
+                <datalist id="bm-heads-dl">${allHeads.map(h => `<option value="${escapeHtml(h)}"></option>`).join('')}</datalist>
+              </div>
+              <div><label class="block font-bold mb-1">Narration</label><input name="narration" value="${escapeHtml(row.narration)}" class="w-full px-3 py-2 border rounded-xl" /></div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Post Voucher &amp; Mark Cleared</button>
+            </form>
+          `);
+          const pf = document.getElementById('bm-post-form');
+          if (pf) pf.addEventListener('submit', ev => {
+            ev.preventDefault(); const fd = new FormData(ev.target);
+            const other = String(fd.get('otherAcc') || '').trim();
+            if (!other) return;
+            const vid = 'v_' + Date.now();
+            const isIn = row.dir === 'in';
+            biz.vouchers.push({
+              id: vid, type: isIn ? 'Receipt' : 'Payment', date: row.date,
+              debitAccount: isIn ? bm.selectedBank : other,
+              creditAccount: isIn ? other : bm.selectedBank,
+              amount: row.amount, refNo: row.refNo || '',
+              narration: String(fd.get('narration') || row.narration).trim(),
+              createdBy: getActiveUser().name
+            });
+            if (!biz.brsCleared) biz.brsCleared = {};
+            biz.brsCleared['brs_v_' + vid] = true;
+            savePlatform(biz.id); closeModal(); showToast('Posted to Books & marked Cleared ✓', 'success');
+            renderBankStatementMatcher(el, biz); refreshIcons();
+          });
+        }));
+
+        const expBtn = document.getElementById('bm-export-csv-btn');
+        if (expBtn) expBtn.addEventListener('click', () => {
+          const rows = [['Status', 'Bank Account', 'Bank Date', 'Book Date', 'Direction', 'Amount (INR)', 'Ref/Cheque No', 'Bank Narration', 'Book Entry', 'Match Rule']];
+          matchedRows.forEach(m => rows.push(['Matched', bm.selectedBank, m.bank.date, m.book.date, m.bank.dir === 'in' ? 'Credit' : 'Debit', m.bank.amount.toFixed(2), m.bank.refNo || m.book.refNo || '', m.bank.narration, m.book.desc, m.reason]));
+          bankOnlyRows.forEach(r => rows.push(['Bank Only (Missing in Books)', bm.selectedBank, r.date, '', r.dir === 'in' ? 'Credit' : 'Debit', r.amount.toFixed(2), r.refNo || '', r.narration, '', '']));
+          booksOnlyRows.forEach(bk => rows.push(['Books Only (Pending in Bank)', bm.selectedBank, '', bk.date, bk.dir === 'in' ? 'Credit' : 'Debit', bk.amt.toFixed(2), bk.refNo || '', '', bk.desc, '']));
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+          a.download = `Bank_Match_${bm.selectedBank.replace(/[^A-Za-z0-9]+/g,'_')}_${todayISO(0)}.csv`; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          showToast('Bank Reconciliation CSV exported!', 'success');
+        });
+      }
+
+
+      // ================= DAILY UPI CROSS-CHECK (PHONEPE / GPAY / PAYTM) =================
+      function parseUpiTimeToMins(tStr) {
+        if (!tStr) return null;
+        const m = String(tStr).trim().match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/i);
+        if (!m) return null;
+        let h = Number(m[1]), mn = Number(m[2]);
+        const ap = (m[3] || '').toUpperCase();
+        if (ap === 'PM' && h < 12) h += 12;
+        if (ap === 'AM' && h === 12) h = 0;
+        if (h > 23 || mn > 59) return null;
+        return h * 60 + mn;
+      }
+
+      function normalizeUpiExcelDate(val, fallbackDate) {
+        if (val == null || val === '') return fallbackDate || todayISO(0);
+        if (typeof val === 'number' && val > 25000 && val < 80000) {
+          const d = new Date(Math.round((val - 25569) * 86400 * 1000));
+          if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+        }
+        const s = String(val).trim();
+        const dm = s.match(/(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}|\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}|\d{1,2}[\s\-\/](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s\-\/,]+\d{2,4})/i);
+        if (dm) {
+          const iso = parseBankDateToISO(dm[1]);
+          if (iso) return iso;
+        }
+        return fallbackDate || todayISO(0);
+      }
+
+      function parseUpiRowsMatrix(matrix, provider, fallbackDate) {
+        if (!Array.isArray(matrix) || matrix.length < 2) return { txns: [], skippedFailed: 0 };
+        let hdrIdx = 0;
+        for (let i = 0; i < Math.min(20, matrix.length); i++) {
+          const joined = (matrix[i] || []).map(x => String(x || '').toLowerCase()).join(' | ');
+          if (/(amount|credit|paid|received)/i.test(joined) && /(date|time|utr|rrn|txn|transaction|order|status|from|payer|customer|upi)/i.test(joined)) {
+            hdrIdx = i; break;
+          }
+        }
+        const hdr = (matrix[hdrIdx] || []).map(h => String(h || '').trim().toLowerCase());
+        const findCol = (rx) => hdr.findIndex(h => rx.test(h));
+        const cDate = findCol(/txn\s*date|transaction\s*date|payment\s*date|settled\s*date|date/);
+        const cTime = findCol(/txn\s*time|transaction\s*time|time/);
+        const cAmt = findCol(/^amount$|txn\s*amount|transaction\s*amount|net\s*amount|credit|paid\s*amount|received/);
+        const cUtr = findCol(/utr|rrn|bank\s*ref|ref\s*no|reference|transaction\s*id|txn\s*id|order\s*id/);
+        const cPayer = findCol(/payer|customer|from|sender|name|vpa|upi\s*id|mobile|phone/);
+        const cStatus = findCol(/status|state/);
+        const cType = findCol(/type|txn\s*type|dr\/cr|direction/);
+
+        const txns = [];
+        let skippedFailed = 0;
+        for (let i = hdrIdx + 1; i < matrix.length; i++) {
+          const row = matrix[i] || [];
+          if (!row.length || row.every(v => v == null || String(v).trim() === '')) continue;
+          const statusStr = cStatus >= 0 ? String(row[cStatus] || '') : '';
+          if (/fail|declin|pend|revers|refund|cancel|expir/i.test(statusStr)) { skippedFailed++; continue; }
+          const typeStr = cType >= 0 ? String(row[cType] || '') : '';
+          if (/\b(debit|dr|payout|settlement|refund|transfer\s*to\s*bank)\b/i.test(typeStr)) continue;
+
+          const rawAmt = cAmt >= 0 ? row[cAmt] : '';
+          const amtNum = typeof rawAmt === 'number' ? rawAmt : Number(String(rawAmt || '').replace(/[₹Rs,\s+]/gi, ''));
+          if (isNaN(amtNum) || amtNum <= 0) continue;
+
+          const rawDate = cDate >= 0 ? row[cDate] : row[0];
+          const iso = normalizeUpiExcelDate(rawDate, fallbackDate);
+          const rawTime = cTime >= 0 ? String(row[cTime] || '') : String(rawDate || '');
+          const tmMatch = rawTime.match(/(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)/i);
+          const timeStr = tmMatch ? tmMatch[1].trim() : '';
+          const utr = cUtr >= 0 ? String(row[cUtr] || '').trim() : '';
+          const payer = cPayer >= 0 ? String(row[cPayer] || '').trim() : '';
+
+          txns.push({
+            id: 'upi_' + provider.replace(/\s+/g,'') + '_' + i + '_' + Math.floor(Math.random()*9999),
+            provider: provider || 'UPI',
+            date: iso,
+            time: timeStr,
+            timeMins: parseUpiTimeToMins(timeStr),
+            amount: Number(amtNum.toFixed(2)),
+            utr: utr.slice(0, 40),
+            payer: payer.slice(0, 80)
+          });
+        }
+        return { txns, skippedFailed };
+      }
+
+      function parseUpiReportCSV(csvText, provider, fallbackDate) {
+        const lines = String(csvText || '').split(/\r?\n/).filter(l => l.trim());
+        const splitCsv = (row) => {
+          const res = []; let cur = '', inQ = false;
+          for (let i = 0; i < row.length; i++) {
+            const c = row[i];
+            if (c === '"') inQ = !inQ;
+            else if (c === ',' && !inQ) { res.push(cur.trim()); cur = ''; }
+            else cur += c;
+          }
+          res.push(cur.trim());
+          return res;
+        };
+        return parseUpiRowsMatrix(lines.map(splitCsv), provider, fallbackDate);
+      }
+
+      function parseUpiReportLines(lines, provider, fallbackDate) {
+        const txns = [];
+        let skippedFailed = 0;
+        const dateRx = /\b(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}|\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}|\d{1,2}[\s\-\/](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s\-\/,]+\d{2,4})\b/i;
+        const timeRx = /\b(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)\b/i;
+        const amtRx = /(?:₹|Rs\.?\s*|INR\s*)(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)|(\d{1,3}(?:,\d{2,3})*\.\d{2}|\d+\.\d{2})/gi;
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = String(lines[i] || '').replace(/\s+/g, ' ').trim();
+          if (!line || line.length < 6) continue;
+          if (/total\s+received|total\s+amount|settlement\s+summary|grand\s+total|opening|closing|page\s+\d/i.test(line)) continue;
+          if (/\b(failed|declined|pending|reversed|refunded|expired)\b/i.test(line)) { skippedFailed++; continue; }
+          if (/\b(settled\s+to\s+bank|bank\s+settlement|payout\s+to)\b/i.test(line)) continue;
+
+          const dm = line.match(dateRx);
+          const tm = line.match(timeRx);
+          if (!dm && !tm) continue;
+
+          const iso = dm ? (parseBankDateToISO(dm[1]) || fallbackDate || todayISO(0)) : (fallbackDate || todayISO(0));
+          const timeStr = tm ? tm[1].trim() : '';
+
+          const amts = [...line.matchAll(amtRx)].map(m => Number((m[1] || m[2] || '').replace(/,/g, ''))).filter(v => !isNaN(v) && v > 0 && v < 10000000);
+          if (!amts.length) continue;
+          const amount = amts[amts.length - 1];
+
+          const utrM = line.match(/\b(\d{12})\b/) || line.match(/(?:UTR|RRN|TXN|REF|T\d{4})[\s:#-]*([A-Z0-9]{8,22})/i);
+          const utr = utrM ? utrM[1] : '';
+          let payer = line.replace(dateRx, '').replace(timeRx, '').replace(amtRx, '').replace(/\b(SUCCESS|COMPLETED|CREDITED|PAID|RECEIVED|UPI|CR|INR)\b/gi, '').replace(utr, '').replace(/[|,]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+          txns.push({
+            id: 'upi_pdf_' + i + '_' + Math.floor(Math.random()*9999),
+            provider: provider || 'UPI',
+            date: iso,
+            time: timeStr,
+            timeMins: parseUpiTimeToMins(timeStr),
+            amount: Number(amount.toFixed(2)),
+            utr: utr.slice(0, 40),
+            payer: payer.slice(0, 80)
+          });
+        }
+        return { txns, skippedFailed };
+      }
+
+      function renderUpiCrossCheck(el, biz) {
+        ensureAccountingProData(biz);
+        const st = accProState;
+        if (!window._upiMatchState) {
+          window._upiMatchState = {
+            date: todayISO(0),
+            scope: 'date', // 'date' or 'report_dates'
+            provider: 'PhonePe',
+            dateTol: 0, // 0 = Same Day, 1 = +-1 Day
+            filter: 'all',
+            search: '',
+            txns: [],
+            files: [],
+            skippedFailed: 0,
+            loading: false,
+            lastFileObj: null,
+            lastFileName: ''
+          };
+        }
+        const um = window._upiMatchState;
+
+        // Scope UPI app transactions
+        const appAll = um.txns || [];
+        const appTxns = um.scope === 'date'
+          ? appAll.filter(t => !t.date || t.date === um.date || (um.dateTol > 0 && Math.abs((new Date(t.date+'T00:00:00') - new Date(um.date+'T00:00:00'))/86400000) <= um.dateTol))
+          : appAll.slice();
+
+        // Determine date filter for POS UPI bills
+        let repMin = um.date, repMax = um.date;
+        if (um.scope === 'report_dates' && appTxns.length) {
+          const ds = appTxns.map(t => t.date).filter(Boolean).sort();
+          if (ds.length) { repMin = ds[0]; repMax = ds[ds.length - 1]; }
+        }
+        const inPosScope = (dt) => {
+          if (!dt) return false;
+          if (um.scope === 'date') return dt === um.date;
+          return dt >= repMin && dt <= repMax;
+        };
+
+        // Gather all POS UPI Bills + UPI Receipts
+        const posUpi = [];
+        (biz.sales || []).forEach(s => {
+          if (!inPosScope(s.date)) return;
+          let upiAmt = 0;
+          if (/upi/i.test(s.paymentMode || '')) {
+            upiAmt = s.paymentMode === 'Partial' ? (Number(s.paidAmount) || 0) : (Number(s.grandTotal) || 0);
+          } else if (Number(s.upiAmount) > 0) {
+            upiAmt = Number(s.upiAmount) || 0;
+          } else if (s.paymentBreakdown && Number(s.paymentBreakdown.UPI || s.paymentBreakdown.upi) > 0) {
+            upiAmt = Number(s.paymentBreakdown.UPI || s.paymentBreakdown.upi) || 0;
+          }
+          if (upiAmt <= 0) return;
+          const timeStr = s.time || s.createdTime || (s.timestamp ? String(s.timestamp).slice(11, 16) : '');
+          posUpi.push({
+            id: 'brs_s_' + s.id, saleId: s.id, src: 'POS Bill',
+            billNo: s.invoiceNo || s.id, date: s.date, time: timeStr,
+            timeMins: parseUpiTimeToMins(timeStr),
+            party: s.customerName || 'Walk-in Customer',
+            utr: s.utrNo || s.refNo || '',
+            amt: Number(upiAmt.toFixed(2)),
+            cleared: !!(biz.brsCleared || {})['brs_s_' + s.id]
+          });
+        });
+        (biz.ledger || []).forEach(l => {
+          if (!inPosScope(l.date) || l.chequeStatus === 'Bounced') return;
+          if (!/receipt|receive/i.test(l.type || '') || !/upi/i.test(l.mode || '')) return;
+          const amt = Number(l.amount) || 0;
+          if (amt <= 0) return;
+          posUpi.push({
+            id: 'brs_l_' + l.id, src: 'UPI Receipt',
+            billNo: l.refNo || 'REC', date: l.date, time: l.time || '',
+            timeMins: parseUpiTimeToMins(l.time || ''),
+            party: l.partyName || 'Customer',
+            utr: l.refNo || '',
+            amt: Number(amt.toFixed(2)),
+            cleared: !!(biz.brsCleared || {})['brs_l_' + l.id]
+          });
+        });
+        (biz.vouchers || []).forEach(v => {
+          if (!inPosScope(v.date) || v.type !== 'Receipt') return;
+          if (!/upi/i.test((v.debitAccount || '') + ' ' + (v.narration || ''))) return;
+          const amt = Number(v.amount) || 0;
+          if (amt <= 0) return;
+          posUpi.push({
+            id: 'brs_v_' + v.id, src: 'Receipt Voucher',
+            billNo: v.refNo || 'VCH', date: v.date, time: '',
+            timeMins: null,
+            party: v.creditAccount || 'Customer',
+            utr: v.refNo || '',
+            amt: Number(amt.toFixed(2)),
+            cleared: !!(biz.brsCleared || {})['brs_v_' + v.id]
+          });
+        });
+
+        // 3-Tier Cross-Matching: POS UPI vs PhonePe/GPay/Paytm Report
+        const usedPos = new Set();
+        const matched = [];
+        const appOnly = [];
+        const tol = Number(um.dateTol) || 0;
+        const dayDiff = (d1, d2) => {
+          const t1 = new Date(d1+'T00:00:00').getTime(), t2 = new Date(d2+'T00:00:00').getTime();
+          if (isNaN(t1) || isNaN(t2)) return 999;
+          return Math.abs(Math.round((t1 - t2) / 86400000));
+        };
+
+        appTxns.forEach(at => {
+          let best = null, reason = '';
+          // Tier 1: UTR + Amount
+          if (at.utr && at.utr.length >= 6) {
+            best = posUpi.find(p => !usedPos.has(p.id) && Math.abs(p.amt - at.amount) <= 1 && p.utr && (p.utr.includes(at.utr) || at.utr.includes(p.utr)));
+            if (best) reason = 'UTR + Amount';
+          }
+          // Tier 2/3: Amount (±₹1) + Date within tolerance (closest time if available)
+          if (!best) {
+            const cands = posUpi
+              .filter(p => !usedPos.has(p.id) && Math.abs(p.amt - at.amount) <= 1 && dayDiff(at.date, p.date) <= tol)
+              .sort((a, b) => {
+                const dd = dayDiff(at.date, a.date) - dayDiff(at.date, b.date);
+                if (dd !== 0) return dd;
+                if (at.timeMins != null && a.timeMins != null && b.timeMins != null) {
+                  return Math.abs(at.timeMins - a.timeMins) - Math.abs(at.timeMins - b.timeMins);
+                }
+                return 0;
+              });
+            if (cands.length) {
+              best = cands[0];
+              const dd = dayDiff(at.date, best.date);
+              reason = dd === 0 ? 'Same Day + Exact Amount' : `Date (±${dd}d) + Exact Amount`;
+            }
+          }
+          if (best) {
+            usedPos.add(best.id);
+            matched.push({ app: at, pos: best, reason });
+          } else {
+            appOnly.push(at);
+          }
+        });
+        const posOnly = posUpi.filter(p => !usedPos.has(p.id));
+
+        const posTotal = posUpi.reduce((s, p) => s + p.amt, 0);
+        const appTotal = appTxns.reduce((s, t) => s + t.amount, 0);
+        const netDiff = Number((appTotal - posTotal).toFixed(2));
+        const q = (um.search || '').trim().toLowerCase();
+        const fPosOnly = q ? posOnly.filter(p => (p.billNo + ' ' + p.party + ' ' + p.amt).toLowerCase().includes(q)) : posOnly;
+        const fAppOnly = q ? appOnly.filter(t => (t.provider + ' ' + t.payer + ' ' + t.utr + ' ' + t.amount).toLowerCase().includes(q)) : appOnly;
+        const fMatched = q ? matched.filter(m => (m.pos.billNo + ' ' + m.pos.party + ' ' + m.app.provider + ' ' + m.app.payer + ' ' + m.app.utr + ' ' + m.app.amount).toLowerCase().includes(q)) : matched;
+
+        const provBadge = (p) => {
+          if (/phonepe/i.test(p)) return 'bg-purple-100 text-purple-800';
+          if (/google|gpay/i.test(p)) return 'bg-blue-100 text-blue-800';
+          if (/paytm/i.test(p)) return 'bg-sky-100 text-sky-800';
+          return 'bg-emerald-100 text-emerald-800';
+        };
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-1.5">
+                <button data-ap-tab="vouchers" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Vouchers (F4–F7)</button>
+                <button data-ap-tab="coa" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Accounts &amp; Depreciation</button>
+                <button data-ap-tab="statements" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">P&amp;L, Trial Bal &amp; Balance Sheet</button>
+                <button data-ap-tab="tds" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">TDS (194Q) &amp; TCS</button>
+                <button data-ap-tab="incometax" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">Income Tax Slabs</button>
+                <button data-ap-tab="audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">CA Audit, BRS &amp; Log</button>
+                <button data-ap-tab="cost_centres" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">🎯 Cost Centres &amp; Budgets</button>
+                <button data-ap-tab="cheque" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">🏦 Cheque Print</button>
+                <button data-ap-tab="bank_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">🏦 Bank Statement Match (PDF)</button>
+                <button data-ap-tab="upi_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-violet-700 text-white shadow-sm">📱 UPI Cross-Check (PhonePe / GPay)</button>
+              </div>
+            </div>
+
+            <!-- Upload PhonePe / Google Pay / Paytm Daily Report -->
+            <div class="bg-gradient-to-br from-violet-50 via-white to-indigo-50 rounded-2xl border border-violet-200 p-5 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Daily UPI Cross-Check — PhonePe / Google Pay / Paytm vs POS UPI Bills</h2>
+                  <p class="text-xs text-slate-600 mt-0.5">Upload daily reports from <strong>PhonePe Business, Google Pay for Business, Paytm, or BharatPe</strong> (CSV, Excel, PDF, or Screenshot). Upload multiple apps together for the same day to catch missing UPI payments or wrong Cash/UPI modes.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" id="um-apply-closing-btn" ${appTxns.length ? '' : 'disabled'} class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold">Send Total to Counter Closing</button>
+                  ${appAll.length ? `<button type="button" id="um-reset-btn" class="px-3 py-2 rounded-xl bg-white border border-rose-200 text-rose-700 text-xs font-bold">Clear Uploaded</button>` : ''}
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div class="md:col-span-2">
+                  <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Check Date</label>
+                  <input id="um-date-inp" type="date" value="${escapeHtml(um.date)}" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-xs font-bold" />
+                </div>
+                <div class="md:col-span-2">
+                  <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">UPI App</label>
+                  <select id="um-prov-sel" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-xs font-bold">
+                    ${['PhonePe', 'Google Pay', 'Paytm', 'BharatPe', 'Other UPI'].map(p => `<option value="${p}" ${um.provider===p?'selected':''}>${p}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="md:col-span-2">
+                  <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date Scope</label>
+                  <select id="um-scope-sel" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white text-xs font-bold">
+                    <option value="date" ${um.scope==='date'?'selected':''}>Selected Date Only</option>
+                    <option value="report_dates" ${um.scope==='report_dates'?'selected':''}>All Report Dates</option>
+                  </select>
+                </div>
+                <div class="md:col-span-2">
+                  <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Midnight Buffer</label>
+                  <select id="um-tol-sel" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white text-xs font-bold">
+                    <option value="0" ${tol===0?'selected':''}>Exact Day (0d)</option>
+                    <option value="1" ${tol===1?'selected':''}>± 1 Day</option>
+                  </select>
+                </div>
+                <div class="md:col-span-4 flex flex-wrap gap-2">
+                  <label class="flex-1 min-w-[180px] cursor-pointer flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold shadow-sm">
+                    <i data-lucide="upload" class="w-4 h-4"></i>
+                    <span>${um.loading ? 'Reading Report...' : '+ Upload PhonePe / GPay Report'}</span>
+                    <input type="file" id="um-file-inp" accept=".csv,.xlsx,.xls,.pdf,image/*" class="hidden" />
+                  </label>
+                  ${um.lastFileObj ? `<button type="button" id="um-ai-scan-btn" class="px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">✨ AI Scan</button>` : ''}
+                </div>
+              </div>
+              ${um.files.length ? `<div class="flex flex-wrap items-center gap-1.5 text-[11px]"><span class="font-bold text-violet-900">Loaded Reports:</span>${um.files.map(f => `<span class="px-2 py-0.5 rounded-full bg-white border border-violet-200 font-semibold text-violet-900">${escapeHtml(f.provider)}: ${escapeHtml(f.name)} (${f.count})</span>`).join('')}${um.skippedFailed ? `<span class="text-slate-500 ml-1">(${um.skippedFailed} failed/pending rows ignored)</span>` : ''}</div>` : ''}
+            </div>
+
+            <!-- 4 Reconciliation KPI Cards -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+                <div class="text-[11px] font-bold uppercase text-slate-500">POS UPI Billed (${um.scope==='date' ? um.date : repMin + ' – ' + repMax})</div>
+                <div class="text-xl font-extrabold text-slate-900 mt-1">${fmtINR(posTotal)}</div>
+                <div class="text-xs text-slate-500 font-semibold">${posUpi.length} POS UPI bills / receipts</div>
+              </div>
+              <div class="bg-violet-50 border border-violet-200 rounded-2xl p-4 shadow-sm">
+                <div class="text-[11px] font-bold uppercase text-violet-800">PhonePe / GPay Received</div>
+                <div class="text-xl font-extrabold text-violet-950 mt-1">${fmtINR(appTotal)}</div>
+                <div class="text-xs text-violet-700 font-semibold">${appTxns.length} successful UPI payments</div>
+              </div>
+              <div class="${Math.abs(netDiff) < 1 && appTxns.length ? 'bg-emerald-50 border-emerald-300' : netDiff < 0 ? 'bg-rose-50 border-rose-300' : 'bg-amber-50 border-amber-300'} border rounded-2xl p-4 shadow-sm">
+                <div class="text-[11px] font-bold uppercase text-slate-700">Net Difference (App − POS)</div>
+                <div class="text-xl font-extrabold ${Math.abs(netDiff) < 1 && appTxns.length ? 'text-emerald-700' : netDiff < 0 ? 'text-rose-700' : 'text-amber-800'} mt-1">${netDiff >= 0 ? '+' : ''}${fmtINR(netDiff)}</div>
+                <div class="text-[11px] font-bold ${Math.abs(netDiff) < 1 && appTxns.length ? 'text-emerald-700' : netDiff < 0 ? 'text-rose-700' : 'text-amber-800'}">${!appTxns.length ? 'Upload report to tally' : Math.abs(netDiff) < 1 ? '✓ 100% Tallied!' : netDiff < 0 ? '🚨 Shortage in UPI App!' : '⚠️ Extra in UPI App (Unbilled / Cash?)'}</div>
+              </div>
+              <div class="bg-slate-900 text-white rounded-2xl p-4 flex flex-col justify-between">
+                <div class="text-[11px] font-bold uppercase text-slate-300">Audit Status</div>
+                <div class="text-xs font-bold mt-1">✅ ${matched.length} · 🚨 ${posOnly.length} · ⚠️ ${appOnly.length}</div>
+                <div class="flex flex-wrap gap-1.5 mt-2">
+                  <button type="button" id="um-clear-matched-btn" ${matched.length ? '' : 'disabled'} class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-white text-[11px] font-bold">✓ Clear Matched</button>
+                  <button type="button" id="um-export-csv-btn" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold">Export CSV</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Filter & Results Tables -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" data-um-filt="all" class="px-3 py-1.5 rounded-xl text-xs font-bold ${um.filter==='all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">All</button>
+                  <button type="button" data-um-filt="pos_only" class="px-3 py-1.5 rounded-xl text-xs font-bold ${um.filter==='pos_only' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-800'}">🚨 POS Only / Missing in App (${posOnly.length})</button>
+                  <button type="button" data-um-filt="app_only" class="px-3 py-1.5 rounded-xl text-xs font-bold ${um.filter==='app_only' ? 'bg-amber-600 text-white' : 'bg-amber-50 text-amber-900'}">⚠️ App Only / Unbilled (${appOnly.length})</button>
+                  <button type="button" data-um-filt="matched" class="px-3 py-1.5 rounded-xl text-xs font-bold ${um.filter==='matched' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-800'}">✅ Matched (${matched.length})</button>
+                </div>
+                <input id="um-search-inp" value="${escapeHtml(um.search)}" placeholder="Search bill #, customer, UTR, amount..." class="px-3 py-1.5 text-xs border border-slate-300 rounded-xl w-56" />
+              </div>
+
+              ${(um.filter === 'all' || um.filter === 'pos_only') ? `
+                <div class="space-y-2">
+                  <h3 class="text-xs font-extrabold uppercase text-rose-700">🚨 Billed as UPI in POS — NOT Found in PhonePe / GPay Report (${fPosOnly.length})</h3>
+                  <div class="overflow-x-auto max-h-64 overflow-y-auto border border-rose-100 rounded-xl">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-rose-50 text-rose-900 uppercase sticky top-0"><tr><th class="px-3 py-2">Date / Time</th><th class="px-3 py-2">Bill # / Source</th><th class="px-3 py-2">Customer</th><th class="px-3 py-2 text-right">Amount ₹</th><th class="px-3 py-2 text-right">Quick Fix</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${fPosOnly.length ? fPosOnly.map(p => `<tr>
+                          <td class="px-3 py-2 whitespace-nowrap font-semibold">${escapeHtml(p.date)}${p.time ? ` <span class="text-slate-400">${escapeHtml(p.time)}</span>` : ''}</td>
+                          <td class="px-3 py-2 font-mono font-bold">${escapeHtml(p.billNo)} <span class="px-1.5 py-0.5 rounded bg-slate-100 font-sans text-[10px]">${escapeHtml(p.src)}</span></td>
+                          <td class="px-3 py-2 font-semibold">${escapeHtml(p.party)}</td>
+                          <td class="px-3 py-2 text-right font-extrabold text-rose-700">${fmtINR(p.amt)}</td>
+                          <td class="px-3 py-2 text-right">${p.saleId ? `<button type="button" data-um-to-cash="${escapeHtml(p.saleId)}" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-800 font-bold text-[10px]">Switch to Cash</button>` : '<span class="text-slate-400 text-[10px]">Check Receipt</span>'}</td>
+                        </tr>`).join('') : `<tr><td colspan="5" class="p-5 text-center text-slate-400">${posUpi.length ? 'No missing POS UPI bills — every POS UPI bill matched!' : 'No POS UPI bills found for this date.'}</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${(um.filter === 'all' || um.filter === 'app_only') ? `
+                <div class="space-y-2">
+                  <h3 class="text-xs font-extrabold uppercase text-amber-800">⚠️ Received in PhonePe / GPay — Missing in POS UPI Bills (${fAppOnly.length})</h3>
+                  <div class="overflow-x-auto max-h-64 overflow-y-auto border border-amber-100 rounded-xl">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-amber-50 text-amber-900 uppercase sticky top-0"><tr><th class="px-3 py-2">App</th><th class="px-3 py-2">Date / Time</th><th class="px-3 py-2">Payer / UTR</th><th class="px-3 py-2 text-right">Amount ₹</th><th class="px-3 py-2 text-right">Action</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${fAppOnly.length ? fAppOnly.map(t => `<tr>
+                          <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${provBadge(t.provider)}">${escapeHtml(t.provider)}</span></td>
+                          <td class="px-3 py-2 whitespace-nowrap font-semibold">${escapeHtml(t.date)}${t.time ? ` <span class="text-slate-400">${escapeHtml(t.time)}</span>` : ''}</td>
+                          <td class="px-3 py-2"><div class="font-semibold text-slate-800">${escapeHtml(t.payer || 'UPI Customer')}</div>${t.utr ? `<div class="text-[10px] font-mono text-slate-500">UTR: ${escapeHtml(t.utr)}</div>` : ''}</td>
+                          <td class="px-3 py-2 text-right font-extrabold text-amber-800">+${fmtINR(t.amount)}</td>
+                          <td class="px-3 py-2 text-right"><button type="button" data-um-post-rec="${escapeHtml(t.id)}" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px]">+ Post UPI Receipt</button></td>
+                        </tr>`).join('') : `<tr><td colspan="5" class="p-5 text-center text-slate-400">${appTxns.length ? 'No unbilled UPI app payments!' : 'Upload a PhonePe / Google Pay / Paytm daily report above.'}</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${(um.filter === 'all' || um.filter === 'matched') ? `
+                <div class="space-y-2">
+                  <h3 class="text-xs font-extrabold uppercase text-emerald-800">✅ Cross-Matched UPI Bills (${fMatched.length})</h3>
+                  <div class="overflow-x-auto max-h-64 overflow-y-auto border border-emerald-100 rounded-xl">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-emerald-50 text-emerald-900 uppercase sticky top-0"><tr><th class="px-3 py-2">POS Bill</th><th class="px-3 py-2">UPI App &amp; UTR</th><th class="px-3 py-2">Date / Time</th><th class="px-3 py-2 text-right">Amount ₹</th><th class="px-3 py-2 text-center">Status</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${fMatched.length ? fMatched.map(m => `<tr>
+                          <td class="px-3 py-2"><div class="font-bold text-slate-900">${escapeHtml(m.pos.billNo)} · ${escapeHtml(m.pos.party)}</div><div class="text-[10px] text-emerald-700 font-semibold">${escapeHtml(m.reason)}</div></td>
+                          <td class="px-3 py-2"><span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold ${provBadge(m.app.provider)}">${escapeHtml(m.app.provider)}</span> <span class="font-semibold">${escapeHtml(m.app.payer || '')}</span>${m.app.utr ? `<div class="text-[10px] font-mono text-slate-500">UTR: ${escapeHtml(m.app.utr)}</div>` : ''}</td>
+                          <td class="px-3 py-2 whitespace-nowrap">${escapeHtml(m.app.date)}${m.app.time ? ` <span class="text-slate-400">${escapeHtml(m.app.time)}</span>` : ''}</td>
+                          <td class="px-3 py-2 text-right font-extrabold text-emerald-700">${fmtINR(m.app.amount)}</td>
+                          <td class="px-3 py-2 text-center">${m.pos.cleared ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Verified ✓</span>' : '<span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold text-[10px]">Matched</span>'}</td>
+                        </tr>`).join('') : `<tr><td colspan="5" class="p-5 text-center text-slate-400">No matched UPI entries yet.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+
+        // Event Listeners
+        el.querySelectorAll('[data-ap-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.apTab; renderAccountingPro(el, biz); refreshIcons(); }));
+        const dInp = document.getElementById('um-date-inp');
+        if (dInp) dInp.addEventListener('change', e => { um.date = e.target.value || todayISO(0); renderUpiCrossCheck(el, biz); refreshIcons(); });
+        const pSel = document.getElementById('um-prov-sel');
+        if (pSel) pSel.addEventListener('change', e => { um.provider = e.target.value; });
+        const sSel = document.getElementById('um-scope-sel');
+        if (sSel) sSel.addEventListener('change', e => { um.scope = e.target.value; renderUpiCrossCheck(el, biz); refreshIcons(); });
+        const tSel = document.getElementById('um-tol-sel');
+        if (tSel) tSel.addEventListener('change', e => { um.dateTol = Number(e.target.value) || 0; renderUpiCrossCheck(el, biz); refreshIcons(); });
+        el.querySelectorAll('[data-um-filt]').forEach(b => b.addEventListener('click', () => { um.filter = b.dataset.umFilt; renderUpiCrossCheck(el, biz); refreshIcons(); }));
+        const umSearch = document.getElementById('um-search-inp');
+        if (umSearch) umSearch.addEventListener('input', e => {
+          um.search = e.target.value;
+          renderUpiCrossCheck(el, biz);
+          const inp = document.getElementById('um-search-inp');
+          if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        });
+
+        const resetBtn = document.getElementById('um-reset-btn');
+        if (resetBtn) resetBtn.addEventListener('click', () => {
+          um.txns = []; um.files = []; um.skippedFailed = 0; um.lastFileObj = null; um.lastFileName = '';
+          renderUpiCrossCheck(el, biz); refreshIcons();
+        });
+
+        const applyClosingBtn = document.getElementById('um-apply-closing-btn');
+        if (applyClosingBtn) applyClosingBtn.addEventListener('click', () => {
+          if (typeof closingState !== 'undefined') {
+            closingState.date = um.date;
+            closingState.actualUpi = String(Number(appTotal.toFixed(2)));
+          }
+          currentView = 'daily_closing';
+          showToast(`Applied UPI App Total (${fmtINR(appTotal)}) to Counter Closing!`, 'success');
+          renderRoot();
+        });
+
+        const fileInp = document.getElementById('um-file-inp');
+        if (fileInp) fileInp.addEventListener('change', async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          um.loading = true; um.lastFileObj = file; um.lastFileName = file.name;
+          renderUpiCrossCheck(el, biz);
+          try {
+            let res = { txns: [], skippedFailed: 0 };
+            if (/\.csv$/i.test(file.name)) {
+              res = parseUpiReportCSV(await file.text(), um.provider, um.date);
+            } else if (/\.xlsx?$/i.test(file.name)) {
+              if (typeof XLSX === 'undefined') throw new Error('Excel parser not loaded');
+              const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+              const sheet = wb.Sheets[wb.SheetNames[0]];
+              const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true });
+              res = parseUpiRowsMatrix(matrix, um.provider, um.date);
+            } else if (/\.pdf$/i.test(file.name)) {
+              const { lines } = await extractPdfLinesForBank(file);
+              res = parseUpiReportLines(lines, um.provider, um.date);
+            } else if (/^image\//i.test(file.type)) {
+              um.loading = false;
+              showToast('Screenshot selected! Tap "✨ AI Scan" to read PhonePe / GPay screenshot.', 'info');
+              renderUpiCrossCheck(el, biz); refreshIcons();
+              return;
+            }
+            um.loading = false;
+            if (!res.txns.length) {
+              showToast('No selectable UPI rows found in this file. Tap "✨ AI Scan" if it is a scanned PDF or screenshot.', 'warning');
+            } else {
+              um.txns = [...um.txns, ...res.txns];
+              um.skippedFailed = (um.skippedFailed || 0) + (res.skippedFailed || 0);
+              um.files.push({ provider: um.provider, name: file.name, count: res.txns.length });
+              showToast(`Loaded ${res.txns.length} ${um.provider} UPI payments!`, 'success');
+            }
+          } catch (err) {
+            um.loading = false;
+            showToast('UPI report parse error: ' + (err.message || err), 'error');
+          }
+          renderUpiCrossCheck(el, biz); refreshIcons();
+        });
+
+        const aiScanBtn = document.getElementById('um-ai-scan-btn');
+        if (aiScanBtn) aiScanBtn.addEventListener('click', async () => {
+          const file = um.lastFileObj;
+          if (!file) return;
+          const apiKey = (biz.settings && biz.settings.geminiApiKey) || localStorage.getItem('fb_gemini_key') || '';
+          if (!apiKey) { showToast('Add your Gemini API Key in Settings → AI to scan UPI screenshots or scanned PDFs.', 'warning'); return; }
+          um.loading = true; renderUpiCrossCheck(el, biz);
+          try {
+            const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file); });
+            const mime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'image/jpeg');
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [
+                  { inlineData: { mimeType: mime, data: b64 } },
+                  { text: `Extract all SUCCESSFUL received UPI payment transactions from this ${um.provider} report/screenshot (ignore failed/pending/bank settlement rows) as a strict JSON array: [{"date":"YYYY-MM-DD","time":"HH:MM","amount":0,"utr":"string","payer":"string"}]. If date is missing on rows, use "${um.date}". Return ONLY valid JSON array.` }
+                ] }]
+              })
+            });
+            const data = await resp.json();
+            const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+            const arr = JSON.parse(txt.replace(/```json|```/gi, '').trim());
+            const mapped = (Array.isArray(arr) ? arr : []).map((x, idx) => ({
+              id: 'upi_ai_' + Date.now() + '_' + idx,
+              provider: um.provider,
+              date: parseBankDateToISO(x.date) || um.date,
+              time: String(x.time || '').trim(),
+              timeMins: parseUpiTimeToMins(x.time || ''),
+              amount: Number((Number(x.amount) || 0).toFixed(2)),
+              utr: String(x.utr || '').slice(0, 40),
+              payer: String(x.payer || '').slice(0, 80)
+            })).filter(x => x.amount > 0);
+            um.loading = false;
+            if (mapped.length) {
+              um.txns = [...um.txns, ...mapped];
+              um.files.push({ provider: um.provider + ' (AI)', name: file.name, count: mapped.length });
+              showToast(`AI extracted ${mapped.length} ${um.provider} transactions!`, 'success');
+            } else {
+              showToast('AI could not find UPI transactions in this file.', 'warning');
+            }
+          } catch (err) {
+            um.loading = false;
+            showToast('AI UPI scan failed: ' + (err.message || err), 'error');
+          }
+          renderUpiCrossCheck(el, biz); refreshIcons();
+        });
+
+        const clearMatchedBtn = document.getElementById('um-clear-matched-btn');
+        if (clearMatchedBtn) clearMatchedBtn.addEventListener('click', () => {
+          if (!biz.brsCleared) biz.brsCleared = {};
+          matched.forEach(m => { biz.brsCleared[m.pos.id] = true; });
+          logAuditEvent(biz, 'UPI Cross-Check', 'Accounts', `Verified ${matched.length} UPI bills (${fmtINR(matched.reduce((s,m)=>s+m.app.amount,0))}) for ${um.date}`);
+          savePlatform(biz.id); showToast(`Marked ${matched.length} UPI bills verified in BRS ✓`, 'success');
+          renderUpiCrossCheck(el, biz); refreshIcons();
+        });
+
+        el.querySelectorAll('[data-um-to-cash]').forEach(btn => btn.addEventListener('click', () => {
+          const sale = (biz.sales || []).find(s => s.id === btn.dataset.umToCash);
+          if (!sale) return;
+          sale.paymentMode = 'Cash';
+          logAuditEvent(biz, 'UPI Fix', 'Sales', `Switched bill ${sale.invoiceNo || sale.id} (${fmtINR(sale.grandTotal)}) from UPI to Cash during UPI Cross-Check`);
+          savePlatform(biz.id); showToast(`Bill ${sale.invoiceNo || ''} switched to Cash!`, 'success');
+          renderUpiCrossCheck(el, biz); refreshIcons();
+        }));
+
+        el.querySelectorAll('[data-um-post-rec]').forEach(btn => btn.addEventListener('click', () => {
+          const txn = appOnly.find(t => t.id === btn.dataset.umPostRec);
+          if (!txn) return;
+          const { customers } = getPartyLedgers(biz);
+          openModal('+ Post Unbilled UPI Payment as Receipt', `
+            <form id="um-post-rec-form" class="space-y-3 text-xs">
+              <div class="p-3 rounded-xl bg-violet-50 border border-violet-200">
+                <div class="font-extrabold text-violet-900">${escapeHtml(txn.provider)} · +${fmtINR(txn.amount)} · ${escapeHtml(txn.date)} ${escapeHtml(txn.time)}</div>
+                <div class="text-[11px] text-slate-600">${escapeHtml(txn.payer || 'UPI Payer')}${txn.utr ? ' · UTR: ' + escapeHtml(txn.utr) : ''}</div>
+              </div>
+              <div><label class="block font-bold mb-1">Customer / Party Name *</label>
+                <input name="party" list="um-cust-dl" required value="${escapeHtml(txn.payer || 'Walk-in Customer')}" class="w-full px-3 py-2 border rounded-xl font-bold" />
+                <datalist id="um-cust-dl">${customers.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('')}</datalist>
+              </div>
+              <div><label class="block font-bold mb-1">Note / Reference</label><input name="note" value="${escapeHtml(txn.provider + ' UPI' + (txn.utr ? ' UTR ' + txn.utr : ''))}" class="w-full px-3 py-2 border rounded-xl" /></div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-violet-700 text-white font-bold">Save UPI Receipt</button>
+            </form>
+          `);
+          const rf = document.getElementById('um-post-rec-form');
+          if (rf) rf.addEventListener('submit', ev => {
+            ev.preventDefault(); const fd = new FormData(ev.target);
+            const lid = 'led_' + Date.now();
+            if (!Array.isArray(biz.ledger)) biz.ledger = [];
+            biz.ledger.push({
+              id: lid, date: txn.date, type: 'Receipt', partyType: 'Customer',
+              partyName: String(fd.get('party') || 'Walk-in Customer').trim(),
+              amount: txn.amount, mode: 'UPI', refNo: txn.utr || '',
+              note: String(fd.get('note') || '').trim(),
+              createdBy: getActiveUser().name
+            });
+            if (!biz.brsCleared) biz.brsCleared = {};
+            biz.brsCleared['brs_l_' + lid] = true;
+            savePlatform(biz.id); closeModal(); showToast('UPI Receipt posted & matched ✓', 'success');
+            renderUpiCrossCheck(el, biz); refreshIcons();
+          });
+        }));
+
+        const expBtn = document.getElementById('um-export-csv-btn');
+        if (expBtn) expBtn.addEventListener('click', () => {
+          const rows = [['Status', 'Date', 'Time', 'POS Bill #', 'Customer', 'UPI App', 'Payer', 'UTR / Ref', 'Amount (INR)', 'Note']];
+          matched.forEach(m => rows.push(['Matched', m.app.date, m.app.time || m.pos.time, m.pos.billNo, m.pos.party, m.app.provider, m.app.payer, m.app.utr, m.app.amount.toFixed(2), m.reason]));
+          posOnly.forEach(p => rows.push(['POS Only (Missing in UPI App)', p.date, p.time, p.billNo, p.party, '', '', p.utr, p.amt.toFixed(2), 'Verify payment or switch to Cash']));
+          appOnly.forEach(t => rows.push(['UPI App Only (Unbilled)', t.date, t.time, '', '', t.provider, t.payer, t.utr, t.amount.toFixed(2), 'Missing POS UPI bill or unrecorded receipt']));
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+          a.download = `UPI_CrossCheck_${um.date}.csv`; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          showToast('Daily UPI Cross-Check CSV exported!', 'success');
+        });
       }
 
       // ================= STAFF ATTENDANCE (SELFIE + GPS GEOFENCE + BIOMETRIC) & PAYROLL =================
@@ -20168,7 +21632,8 @@ STRICT RULES:
                 <button data-rep-tab="vouchers" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'vouchers' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Voucher Report</button>
                 <button data-rep-tab="user_wise" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'user_wise' ? 'bg-cyan-700 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">User &amp; Time Report</button>
                 <button data-rep-tab="edit_history" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'edit_history' ? 'bg-rose-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700'}">Bill Edit History</button>
-                <button data-rep-tab="ageing" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'ageing' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white border border-amber-300 text-amber-900 hover:bg-amber-50'}">📊 Bill-wise Ageing (30/60/90d)</button>
+                <button data-rep-tab="product_perf" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'product_perf' ? 'bg-emerald-700 text-white shadow-sm' : 'bg-emerald-50 border border-emerald-300 text-emerald-900 hover:bg-emerald-100'}">🚀 Product Performance</button>
+                <button data-rep-tab="ageing" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ${reportTab === 'ageing' ? 'bg-amber-600 text-white shadow-sm' : 'bg-white border border-amber-300 text-amber-900 hover:bg-amber-50'}">📊 Party Outstanding &amp; Ageing (30/60/90d)</button>
               </div>
               <button id="export-report-csv" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="download" class="w-3.5 h-3.5"></i> Export / Save As</button>
             </div>
@@ -20499,6 +21964,191 @@ STRICT RULES:
                   ` : `<p class="text-xs text-slate-500">No sales bills have been edited or deleted yet. Any future edit will be automatically tracked here with before/after details.</p>`}
                 </div>
               `;
+            })() : reportTab === 'product_perf' ? (() => {
+              if (!window._prodPerfState) window._prodPerfState = { preset: 'all', from: '', to: '', cat: 'ALL', sort: 'qty_desc', search: '' };
+              const pp = window._prodPerfState;
+              const tNow = todayISO(0);
+              let dFrom = pp.from, dTo = pp.to;
+              if (pp.preset === 'today') { dFrom = tNow; dTo = tNow; }
+              else if (pp.preset === 'month') { dFrom = tNow.slice(0, 7) + '-01'; dTo = tNow; }
+              else if (pp.preset === '30d') { dFrom = todayISO(-30); dTo = tNow; }
+              else if (pp.preset === '90d') { dFrom = todayISO(-90); dTo = tNow; }
+              else if (pp.preset === 'all') { dFrom = ''; dTo = ''; }
+
+              const prodById = new Map();
+              const prodByName = new Map();
+              const perfMap = new Map();
+              const catSet = new Set(['ALL']);
+
+              (biz.products || []).forEach(p => {
+                const cat = (p.category || 'General').trim();
+                catSet.add(cat);
+                const key = p.id || ('n_' + (p.name || '').toLowerCase());
+                prodById.set(p.id, key);
+                prodByName.set((p.name || '').trim().toLowerCase(), key);
+                perfMap.set(key, {
+                  id: p.id, name: p.name || 'Unnamed Item', sku: p.sku || p.barcode || '',
+                  category: cat, unit: p.unit || 'pcs',
+                  stock: Number(p.stock) || 0,
+                  cost: Number(p.landingCost) || Number(p.purchaseRate) || 0,
+                  price: Number(p.sellingPrice) || Number(p.mrp) || 0,
+                  qty: 0, revenue: 0, profit: 0, bills: 0, lastSold: ''
+                });
+              });
+
+              const inRange = (d) => (!dFrom || (d && d >= dFrom)) && (!dTo || (d && d <= dTo));
+              (biz.sales || []).filter(s => inRange(s.date)).forEach(s => {
+                const seenInBill = new Set();
+                (s.items || []).forEach(it => {
+                  const nm = (it.name || it.productName || 'Item').trim();
+                  let key = (it.productId && prodById.get(it.productId)) || prodByName.get(nm.toLowerCase());
+                  if (!key) {
+                    key = 'ad_' + nm.toLowerCase();
+                    if (!perfMap.has(key)) {
+                      perfMap.set(key, { id: '', name: nm, sku: it.barcode || '', category: 'Other', unit: it.unit || 'pcs', stock: 0, cost: Number(it.purchaseRate) || 0, price: Number(it.rate) || Number(it.price) || 0, qty: 0, revenue: 0, profit: 0, bills: 0, lastSold: '' });
+                    }
+                  }
+                  const rec = perfMap.get(key);
+                  const q = Number(it.qty) || Number(it.quantity) || 0;
+                  const lineRev = Number(it.total) || Number(it.amount) || (q * (Number(it.rate) || Number(it.price) || rec.price || 0));
+                  const unitCost = Number(it.purchaseRate) || Number(it.cost) || rec.cost || 0;
+                  rec.qty += q;
+                  rec.revenue += lineRev;
+                  rec.profit += (lineRev - (q * unitCost));
+                  if (!seenInBill.has(key)) { rec.bills += 1; seenInBill.add(key); }
+                  if (s.date && (!rec.lastSold || s.date > rec.lastSold)) rec.lastSold = s.date;
+                });
+              });
+
+              let rows = Array.from(perfMap.values());
+              const cats = Array.from(catSet);
+              if (pp.cat !== 'ALL') rows = rows.filter(r => r.category === pp.cat);
+              const qStr = (pp.search || '').trim().toLowerCase();
+              if (qStr) rows = rows.filter(r => (r.name + ' ' + r.sku + ' ' + r.category).toLowerCase().includes(qStr));
+
+              const soldRows = rows.filter(r => r.qty > 0);
+              const avgQty = soldRows.length ? soldRows.reduce((s, r) => s + r.qty, 0) / soldRows.length : 0;
+              rows.forEach(r => {
+                if (r.qty <= 0) r.velocity = 'dead';
+                else if (r.qty >= Math.max(5, avgQty * 1.25)) r.velocity = 'fast';
+                else if (r.qty >= Math.max(2, avgQty * 0.4)) r.velocity = 'steady';
+                else r.velocity = 'slow';
+              });
+
+              if (pp.sort === 'qty_desc') rows.sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
+              else if (pp.sort === 'rev_desc') rows.sort((a, b) => b.revenue - a.revenue);
+              else if (pp.sort === 'profit_desc') rows.sort((a, b) => b.profit - a.profit);
+              else if (pp.sort === 'slowest') rows.sort((a, b) => a.qty - b.qty || b.stock - a.stock);
+
+              window._lastProdPerfExport = rows;
+
+              const topItem = rows.slice().sort((a, b) => b.qty - a.qty)[0];
+              const totQty = rows.reduce((s, r) => s + r.qty, 0);
+              const totRev = rows.reduce((s, r) => s + r.revenue, 0);
+              const totProf = rows.reduce((s, r) => s + r.profit, 0);
+              const deadItems = rows.filter(r => r.qty <= 0 && r.stock > 0);
+              const deadStockVal = deadItems.reduce((s, r) => s + (r.stock * r.cost), 0);
+              const top8 = rows.filter(r => r.qty > 0).slice().sort((a, b) => b.qty - a.qty).slice(0, 8);
+              const maxTopQty = top8.length ? Math.max(1, top8[0].qty) : 1;
+
+              return `
+                <div class="space-y-4">
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap gap-1.5">
+                        ${[['all','All Time'],['today','Today'],['month','This Month'],['30d','Last 30d'],['90d','Last 90d']].map(([k, lbl]) => `<button type="button" data-pp-preset="${k}" class="px-3 py-1.5 rounded-xl text-xs font-bold ${pp.preset===k ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'}">${lbl}</button>`).join('')}
+                      </div>
+                      <button type="button" id="pp-csv-btn" class="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Export Product CSV</button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                      <select id="pp-cat-sel" class="px-3 py-1.5 border border-slate-300 rounded-xl bg-white font-semibold">
+                        ${cats.map(c => `<option value="${escapeHtml(c)}" ${pp.cat===c?'selected':''}>Category: ${escapeHtml(c)}</option>`).join('')}
+                      </select>
+                      <select id="pp-sort-sel" class="px-3 py-1.5 border border-slate-300 rounded-xl bg-white font-semibold">
+                        <option value="qty_desc" ${pp.sort==='qty_desc'?'selected':''}>Sort: Top Qty Sold</option>
+                        <option value="rev_desc" ${pp.sort==='rev_desc'?'selected':''}>Sort: Top Revenue</option>
+                        <option value="profit_desc" ${pp.sort==='profit_desc'?'selected':''}>Sort: Top Gross Profit</option>
+                        <option value="slowest" ${pp.sort==='slowest'?'selected':''}>Sort: Slowest / Dead Stock</option>
+                      </select>
+                      <input id="pp-search-inp" value="${escapeHtml(pp.search)}" placeholder="Search product, SKU, category..." class="px-3 py-1.5 border border-slate-300 rounded-xl flex-1 min-w-[180px]" />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div class="bg-slate-900 text-white rounded-2xl p-4">
+                      <div class="text-[11px] uppercase text-slate-300 font-bold">#1 Fast-Moving Item</div>
+                      <div class="text-sm font-extrabold text-emerald-400 mt-1 truncate">${topItem && topItem.qty > 0 ? escapeHtml(topItem.name) : 'No Sales Yet'}</div>
+                      <div class="text-[11px] text-slate-300 mt-0.5">${topItem && topItem.qty > 0 ? `${Number(topItem.qty.toFixed(2))} ${escapeHtml(topItem.unit)} sold` : '—'}</div>
+                    </div>
+                    <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
+                      <div class="text-[11px] uppercase text-emerald-800 font-bold">Total Qty Sold</div>
+                      <div class="text-lg font-extrabold text-emerald-950 mt-1">${Number(totQty.toFixed(2))}</div>
+                      <div class="text-[11px] text-emerald-700">${soldRows.length} active SKUs sold</div>
+                    </div>
+                    <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4">
+                      <div class="text-[11px] uppercase text-blue-800 font-bold">Product Revenue</div>
+                      <div class="text-lg font-extrabold text-blue-950 mt-1">${fmtINR(totRev)}</div>
+                    </div>
+                    <div class="bg-violet-50 border border-violet-200 rounded-2xl p-4">
+                      <div class="text-[11px] uppercase text-violet-800 font-bold">Est. Gross Profit</div>
+                      <div class="text-lg font-extrabold text-violet-950 mt-1">${fmtINR(totProf)}</div>
+                      <div class="text-[11px] text-violet-700">${totRev > 0 ? ((totProf / totRev) * 100).toFixed(1) : '0.0'}% margin</div>
+                    </div>
+                    <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4">
+                      <div class="text-[11px] uppercase text-rose-800 font-bold">Zero-Sale / Dead Stock</div>
+                      <div class="text-lg font-extrabold text-rose-900 mt-1">${deadItems.length} items</div>
+                      <div class="text-[11px] text-rose-700">Stock locked: ${fmtINR(deadStockVal)}</div>
+                    </div>
+                  </div>
+
+                  ${top8.length ? `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+                      <h3 class="text-sm font-extrabold text-slate-900">🔥 Top Fast-Moving Products (by Quantity Sold)</h3>
+                      <div class="space-y-2.5">
+                        ${top8.map((r, i) => {
+                          const pct = Math.max(6, Math.round((r.qty / maxTopQty) * 100));
+                          return `<div>
+                            <div class="flex items-center justify-between text-xs mb-1">
+                              <span class="font-bold text-slate-800 truncate pr-2">${i+1}. ${escapeHtml(r.name)} <span class="text-[10px] text-slate-400 font-normal">(${escapeHtml(r.category)})</span></span>
+                              <span class="font-extrabold text-emerald-700 whitespace-nowrap">${Number(r.qty.toFixed(2))} ${escapeHtml(r.unit)} · ${fmtINR(r.revenue)}</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-emerald-500 to-teal-600 rounded-full" style="width:${pct}%"></div></div>
+                          </div>`;
+                        }).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                    <h3 class="text-sm font-extrabold text-slate-900 mb-3">All Product Performance (${rows.length} items)</h3>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs sm:text-sm">
+                        <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th class="px-3 py-2">Product / Category</th><th class="px-3 py-2 text-right">Qty Sold</th><th class="px-3 py-2 text-center">Bills</th><th class="px-3 py-2 text-right">Revenue ₹</th><th class="px-3 py-2 text-right">Est. Profit</th><th class="px-3 py-2 text-right">Stock</th><th class="px-3 py-2 text-center">Speed</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${rows.length ? rows.slice(0, 200).map(r => {
+                            const badge = r.velocity === 'fast' ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">🔥 Fast</span>'
+                              : r.velocity === 'steady' ? '<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold text-[10px]">⚡ Steady</span>'
+                              : r.velocity === 'slow' ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">🐢 Slow</span>'
+                              : '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold text-[10px]">❄️ Dead</span>';
+                            const marg = r.revenue > 0 ? ((r.profit / r.revenue) * 100).toFixed(1) : '0.0';
+                            return `<tr>
+                              <td class="px-3 py-2"><div class="font-bold text-slate-900">${escapeHtml(r.name)}</div><div class="text-[10px] text-slate-400">${escapeHtml(r.category)}${r.sku ? ' · ' + escapeHtml(r.sku) : ''}</div></td>
+                              <td class="px-3 py-2 text-right font-extrabold text-emerald-700">${Number(r.qty.toFixed(2))} <span class="text-[10px] font-normal text-slate-400">${escapeHtml(r.unit)}</span></td>
+                              <td class="px-3 py-2 text-center font-semibold">${r.bills}</td>
+                              <td class="px-3 py-2 text-right font-bold">${fmtINR(r.revenue)}</td>
+                              <td class="px-3 py-2 text-right font-semibold ${r.profit >= 0 ? 'text-violet-700' : 'text-rose-600'}">${fmtINR(r.profit)}<div class="text-[10px] text-slate-400">${marg}%</div></td>
+                              <td class="px-3 py-2 text-right font-semibold ${r.stock <= 5 ? 'text-rose-600' : 'text-slate-700'}">${Number(r.stock.toFixed(2))}</td>
+                              <td class="px-3 py-2 text-center">${badge}</td>
+                            </tr>`;
+                          }).join('') : `<tr><td colspan="7" class="p-6 text-center text-xs text-slate-400">No products match this filter.</td></tr>`}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              `;
             })() : (() => {
               if (!window._ageingState) window._ageingState = { mode: 'receivables', search: '' };
               const ag = window._ageingState;
@@ -20525,6 +22175,10 @@ STRICT RULES:
                   const k = norm(v.creditAccount);
                   settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(v.amount) || 0);
                 });
+                (biz.ledger || []).filter(l => /receipt|receive/i.test(l.type || '') && l.chequeStatus !== 'Bounced').forEach(l => {
+                  const k = norm(l.partyName);
+                  settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(l.amount) || 0);
+                });
                 (biz.salesReturns || []).forEach(r => {
                   const k = norm(r.customerName);
                   settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(r.total) || 0);
@@ -20538,11 +22192,15 @@ STRICT RULES:
                   const pName = (p.supplierName || 'General Supplier').trim();
                   const k = norm(pName);
                   if (!billsByParty[k]) billsByParty[k] = { name: pName, bills: [] };
-                  billsByParty[k].bills.push({ date: p.date || todayISO(0), billNo: p.invoiceNo || p.id, total, initialDue, paidAtBill: paid });
+                  billsByParty[k].bills.push({ date: p.date || todayISO(0), billNo: p.billNo || p.invoiceNo || p.id, total, initialDue, paidAtBill: paid });
                 });
                 (biz.vouchers || []).filter(v => v.type === 'Payment').forEach(v => {
                   const k = norm(v.debitAccount);
                   settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(v.amount) || 0);
+                });
+                (biz.ledger || []).filter(l => /payment|pay/i.test(l.type || '') && l.chequeStatus !== 'Bounced').forEach(l => {
+                  const k = norm(l.partyName);
+                  settlementsByParty[k] = (settlementsByParty[k] || 0) + (Number(l.amount) || 0);
                 });
                 (biz.purchaseReturns || []).forEach(r => {
                   const k = norm(r.supplierName);
@@ -20613,10 +22271,10 @@ STRICT RULES:
                     <div class="overflow-x-auto">
                       <table class="w-full text-left text-xs sm:text-sm">
                         <thead class="bg-slate-50 text-xs uppercase text-slate-500">
-                          <tr><th class="px-3 py-2">Party Name</th><th class="px-3 py-2 text-center">Pending Bills</th><th class="px-3 py-2 text-right">0–30d</th><th class="px-3 py-2 text-right">31–60d</th><th class="px-3 py-2 text-right">61–90d</th><th class="px-3 py-2 text-right text-rose-700">90+d</th><th class="px-3 py-2 text-right">Total Due</th></tr>
+                          <tr><th class="px-3 py-2">Party Name</th><th class="px-3 py-2 text-center">Pending Bills</th><th class="px-3 py-2 text-right">0–30d</th><th class="px-3 py-2 text-right">31–60d</th><th class="px-3 py-2 text-right">61–90d</th><th class="px-3 py-2 text-right text-rose-700">90+d</th><th class="px-3 py-2 text-right">Total Due</th><th class="px-3 py-2 text-right">Ledger</th></tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
-                          ${partySummary.length ? partySummary.map(ps => `<tr><td class="px-3 py-2 font-bold text-slate-900">${escapeHtml(ps.name)}</td><td class="px-3 py-2 text-center font-semibold">${ps.count}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b0_30)}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b31_60)}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b61_90)}</td><td class="px-3 py-2 text-right font-bold ${ps.b90p > 0 ? 'text-rose-700' : ''}">${fmtINR(ps.b90p)}</td><td class="px-3 py-2 text-right font-extrabold">${fmtINR(ps.total)}</td></tr>`).join('') : `<tr><td colspan="7" class="p-6 text-center text-xs text-slate-400">No pending credit ${isRec ? 'customer' : 'supplier'} bills found. Credit &amp; Partial bills appear here automatically with FIFO payment matching.</td></tr>`}
+                          ${partySummary.length ? partySummary.map(ps => `<tr><td class="px-3 py-2 font-bold text-slate-900">${escapeHtml(ps.name)}</td><td class="px-3 py-2 text-center font-semibold">${ps.count}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b0_30)}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b31_60)}</td><td class="px-3 py-2 text-right">${fmtINR(ps.b61_90)}</td><td class="px-3 py-2 text-right font-bold ${ps.b90p > 0 ? 'text-rose-700' : ''}">${fmtINR(ps.b90p)}</td><td class="px-3 py-2 text-right font-extrabold">${fmtINR(ps.total)}</td><td class="px-3 py-2 text-right"><button type="button" data-ag-open-ledger="${escapeHtml(ps.name)}" data-ag-ptype="${isRec ? 'Customer' : 'Supplier'}" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-800 text-[11px] font-bold">📒 Ledger</button></td></tr>`).join('') : `<tr><td colspan="8" class="p-6 text-center text-xs text-slate-400">No pending credit ${isRec ? 'customer' : 'supplier'} bills found. Credit &amp; Partial bills appear here automatically with FIFO payment matching.</td></tr>`}
                         </tbody>
                       </table>
                     </div>
@@ -20656,6 +22314,43 @@ STRICT RULES:
           window._ageingState.search = e.target.value;
           renderReports(el, biz);
           const inp = document.getElementById('ag-search-inp'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        });
+        el.querySelectorAll('[data-ag-open-ledger]').forEach(btn => btn.addEventListener('click', () => {
+          const pname = btn.dataset.agOpenLedger || '';
+          const ptype = btn.dataset.agPtype || 'Customer';
+          if (typeof ledgerState !== 'undefined') {
+            ledgerState.tab = ptype === 'Supplier' ? 'supplier' : 'customer';
+            ledgerState.selectedName = pname;
+            ledgerState.listOpen = false;
+          }
+          currentView = 'ledger_view';
+          renderRoot();
+        }));
+        el.querySelectorAll('[data-pp-preset]').forEach(btn => btn.addEventListener('click', () => {
+          if (!window._prodPerfState) window._prodPerfState = { preset: 'all', from: '', to: '', cat: 'ALL', sort: 'qty_desc', search: '' };
+          window._prodPerfState.preset = btn.dataset.ppPreset;
+          renderReports(el, biz); refreshIcons();
+        }));
+        const ppCat = document.getElementById('pp-cat-sel');
+        if (ppCat) ppCat.addEventListener('change', e => { window._prodPerfState.cat = e.target.value; renderReports(el, biz); refreshIcons(); });
+        const ppSort = document.getElementById('pp-sort-sel');
+        if (ppSort) ppSort.addEventListener('change', e => { window._prodPerfState.sort = e.target.value; renderReports(el, biz); refreshIcons(); });
+        const ppSearch = document.getElementById('pp-search-inp');
+        if (ppSearch) ppSearch.addEventListener('input', e => {
+          window._prodPerfState.search = e.target.value;
+          renderReports(el, biz);
+          const inp = document.getElementById('pp-search-inp'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        });
+        const ppCsvBtn = document.getElementById('pp-csv-btn');
+        if (ppCsvBtn) ppCsvBtn.addEventListener('click', () => {
+          const rows = [['Product Name', 'SKU', 'Category', 'Unit', 'Qty Sold', 'Bills Count', 'Revenue (INR)', 'Est. Gross Profit (INR)', 'Current Stock', 'Velocity']];
+          (window._lastProdPerfExport || []).forEach(r => rows.push([r.name, r.sku, r.category, r.unit, Number(r.qty.toFixed(2)), r.bills, r.revenue.toFixed(2), r.profit.toFixed(2), Number(r.stock.toFixed(2)), r.velocity]));
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+          a.download = `Product_Performance_${todayISO(0)}.csv`; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          showToast('Product Performance CSV exported!', 'success');
         });
         const agCsvBtn = document.getElementById('ag-csv-btn');
         if (agCsvBtn) agCsvBtn.addEventListener('click', () => {
@@ -23254,6 +24949,11 @@ STRICT RULES:
             { id: 'reports', label: 'Business & Purchase Reports', sub: 'Sales, Purchase, Profit & HSN reports', icon: '📊', keys: 'reports sales report purchase report profit loss summary', perm: 'reports', run: () => { currentView = 'reports'; } },
             { id: 'gst', label: 'GST Filings (GSTR-1 / 2B / 3B)', sub: 'GST returns & ITC summary', icon: '🏛️', keys: 'gst gstr1 gstr2b gstr3b tax filing itc', perm: 'gstReports', run: () => { currentView = 'gst_filings'; } },
             { id: 'acc_pro', label: 'Accounting, P&L & Balance Sheet', sub: 'Journal, Trial Balance, Income Tax', icon: '⚖️', keys: 'accounting profit loss balance sheet journal trial balance tds', perm: 'accounts', run: () => { currentView = 'accounting_pro'; } },
+            { id: 'bank_match', label: 'Bank Statement Match (PDF)', sub: 'Upload bank PDF & auto-match BRS', icon: '🏦', keys: 'bank statement pdf match reconcile brs passbook cheque', perm: 'accounts', run: () => { accProState.tab = 'bank_match'; currentView = 'accounting_pro'; } },
+            { id: 'upi_match', label: 'UPI Cross-Check (PhonePe / GPay)', sub: 'Match daily PhonePe, GPay & Paytm vs POS UPI', icon: '📱', keys: 'upi phonepe gpay google pay paytm bharatpe cross check match daily settlement', perm: 'accounts', run: () => { accProState.tab = 'upi_match'; currentView = 'accounting_pro'; } },
+            { id: 'tds_calc', label: 'TDS Calculator (194Q / 194C / 194I)', sub: 'Calculate TDS/TCS & Challan register', icon: '🏛️', keys: 'tds tcs 194q 194c 194i 194j tax deduction calculator', perm: 'accounts', run: () => { accProState.tab = 'tds'; currentView = 'accounting_pro'; } },
+            { id: 'prod_perf', label: 'Product Performance Report', sub: 'Fast-moving, slow & dead stock qty', icon: '🚀', keys: 'product performance fast moving top selling quantity dead stock', perm: 'reports', run: () => { reportTab = 'product_perf'; currentView = 'reports'; } },
+            { id: 'party_ageing', label: 'Party Outstanding & Ageing', sub: '30/60/90d overdue customer & supplier dues', icon: '📊', keys: 'outstanding ageing balance overdue party receivable payable due', perm: 'reports', run: () => { reportTab = 'ageing'; currentView = 'reports'; } },
             { id: 'staff_hr', label: 'Staff Attendance & Payroll', sub: 'Punch in/out & salary', icon: '🪪', keys: 'staff attendance salary payroll hr punch', perm: 'staff_self', run: () => { currentView = 'staff_hr'; } },
             { id: 'users', label: 'Staff Users & Permissions', sub: 'Manage staff logins & access', icon: '🛡️', keys: 'users staff permissions roles login', perm: 'users', run: () => { currentView = 'users'; } },
             { id: 'reminders', label: 'Notes & Reminders', sub: 'Payment alerts & to-do notes', icon: '🔔', keys: 'notes reminders alerts alarm', perm: 'always', run: () => { currentView = 'reminders'; } },
