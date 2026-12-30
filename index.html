@@ -1534,6 +1534,7 @@ create policy "Allow public access to erp_store"
         { id: 'reports', label: 'Business Reports', icon: 'bar-chart-3', perm: 'reports', kbd: 'Alt+R', subtitle: 'Sales, Purchase, Returns, GSTR-3B, HSN, Day Book & Cash Book' },
         { id: 'gst_filings', label: 'GST Filings (GSTR)', icon: 'landmark', perm: 'gstReports', kbd: 'Alt+T', subtitle: 'Dedicated Indian GST compliance returns: GSTR-1, GSTR-2A / 2B (ITC) & GSTR-3B' },
         { id: 'accounting_pro', label: 'Accounting & Tax', icon: 'scale', perm: 'accounts', kbd: 'Alt+A', subtitle: 'Chart of Accounts, Vouchers (F4-F7), Fixed Assets & Depreciation, P&L, Balance Sheet, TDS/TCS & Income Tax' },
+        { id: 'boss_hub', label: 'Smart Boss Hub', icon: 'sparkles', perm: 'reports', kbd: 'Alt+B', subtitle: 'Anti-Theft Radar, Smart Auto-Reorder WhatsApp, Basket Combos & Daily Malayalam/English Boss Digest' },
         { id: 'staff_hr', label: 'Staff Attendance & Payroll', icon: 'fingerprint', perm: 'staff_self', kbd: 'Alt+W', subtitle: 'Selfie + GPS Punch-In/Out, My Attendance Days & Monthly Salary Balance' },
         { id: 'users', label: 'Staff & Permissions', icon: 'shield-check', perm: 'users', subtitle: 'Create staff login IDs and assign module permissions' },
         { id: 'settings', label: 'Business Settings', icon: 'settings', perm: 'users', kbd: 'Alt+,', subtitle: 'Manage your supermarket profile, GSTIN, backup & data' },
@@ -6175,6 +6176,7 @@ STRICT RULES:
           else if (currentView === 'party_reports') renderPartyReports(container, biz);
           else if (currentView === 'gst_filings') renderGstFilings(container, biz);
           else if (currentView === 'accounting_pro') renderAccountingPro(container, biz);
+          else if (currentView === 'boss_hub') renderBossHub(container, biz);
           else if (currentView === 'staff_hr') renderStaffHR(container, biz);
           else if (currentView === 'activity_log') renderActivityLog(container, biz);
           else if (currentView === 'reports') renderReports(container, biz);
@@ -18815,6 +18817,426 @@ STRICT RULES:
         });
       }
 
+      // ================= SMART BOSS HUB (UNIQUE SUPERMARKET INTELLIGENCE) =================
+      function renderBossHub(el, biz) {
+        if (!window._bossHubState) {
+          window._bossHubState = { tab: 'radar', days: 30, digestLang: 'ml', ownerPhone: (biz.settings && biz.settings.ownerPhone) || (biz.phone || '') };
+        }
+        const st = window._bossHubState;
+        const today = todayISO(0);
+        const cutoff = todayISO(-(Number(st.days) || 30));
+        const recentSales = (biz.sales || []).filter(s => !s.date || s.date >= cutoff);
+        const prodById = new Map();
+        const prodByName = new Map();
+        (biz.products || []).forEach(p => {
+          prodById.set(p.id, p);
+          prodByName.set((p.name || '').trim().toLowerCase(), p);
+        });
+
+        // --- 1. CASHIER THEFT & LEAKAGE RADAR ---
+        const staffStats = {};
+        const redFlags = [];
+        const ensureStaff = (nm) => {
+          const k = (nm || 'Admin / Cashier').trim();
+          if (!staffStats[k]) staffStats[k] = { name: k, bills: 0, sales: 0, cashBills: 0, upiBills: 0, highDisc: 0, belowCost: 0, oddHours: 0, editsDels: 0, leakageVal: 0 };
+          return staffStats[k];
+        };
+        recentSales.forEach(s => {
+          const cashier = ensureStaff(s.createdBy || s.cashier || s.staffName || 'Cashier');
+          const tot = Number(s.grandTotal) || 0;
+          cashier.bills++; cashier.sales += tot;
+          if (/cash/i.test(s.paymentMode || '')) cashier.cashBills++;
+          else if (/upi/i.test(s.paymentMode || '')) cashier.upiBills++;
+
+          // Check High Manual Discount (>10% of bill)
+          const disc = Number(s.discount) || Number(s.billDiscount) || 0;
+          const gross = tot + disc;
+          if (disc > 0 && gross > 0 && (disc / gross) > 0.10) {
+            cashier.highDisc++; cashier.leakageVal += disc;
+            redFlags.push({ severity: 'high', date: s.date || today, staff: cashier.name, billNo: s.invoiceNo || s.id, type: 'High Discount (>10%)', detail: `Discount ${fmtINR(disc)} (${((disc/gross)*100).toFixed(1)}%) on ${fmtINR(gross)} bill`, impact: disc });
+          }
+
+          // Check Below-Cost Sales
+          (s.items || []).forEach(it => {
+            const qty = Number(it.qty) || Number(it.quantity) || 0;
+            const rate = Number(it.rate) || Number(it.price) || 0;
+            const p = prodById.get(it.productId) || prodByName.get((it.name || '').trim().toLowerCase());
+            const cost = Number(it.purchaseRate) || (p ? (Number(p.landingCost) || Number(p.purchaseRate) || 0) : 0);
+            if (qty > 0 && cost > 0 && rate > 0 && rate < cost * 0.99) {
+              const loss = Number(((cost - rate) * qty).toFixed(2));
+              cashier.belowCost++; cashier.leakageVal += loss;
+              redFlags.push({ severity: 'critical', date: s.date || today, staff: cashier.name, billNo: s.invoiceNo || s.id, type: 'Below-Cost Sale', detail: `${it.name || 'Item'} sold @ ${fmtINR(rate)} vs Cost ${fmtINR(cost)} (Qty ${qty})`, impact: loss });
+            }
+          });
+
+          // Check Odd-Hour Billing (< 07:00 or > 22:30)
+          const tStr = s.time || s.createdTime || (s.timestamp ? String(s.timestamp).slice(11, 16) : '');
+          const mins = typeof parseUpiTimeToMins === 'function' ? parseUpiTimeToMins(tStr) : null;
+          if (mins !== null && (mins < 420 || mins > 1350)) {
+            cashier.oddHours++;
+            redFlags.push({ severity: 'warn', date: s.date || today, staff: cashier.name, billNo: s.invoiceNo || s.id, type: 'After-Hours Bill', detail: `Billed at ${tStr} (${s.paymentMode || 'Cash'} · ${fmtINR(tot)})`, impact: tot });
+          }
+        });
+        (biz.auditLogs || []).forEach(l => {
+          const dt = String(l.ts || '').slice(0, 10);
+          if (dt && dt < cutoff) return;
+          if (/delete|void|edit|cancel|cash/i.test((l.action || '') + ' ' + (l.details || ''))) {
+            const cashier = ensureStaff(l.user || 'Staff');
+            cashier.editsDels++;
+            if (/delete|void|cancel/i.test(l.action || '')) {
+              redFlags.push({ severity: 'high', date: dt || today, staff: cashier.name, billNo: l.module || 'Audit', type: 'Bill Delete / Edit', detail: l.details || l.action, impact: 0 });
+            }
+          }
+        });
+        const staffList = Object.values(staffStats).map(x => {
+          const penalty = (x.belowCost * 15) + (x.highDisc * 10) + (x.editsDels * 6) + (x.oddHours * 5);
+          return { ...x, score: Math.max(10, Math.min(100, 100 - penalty)) };
+        }).sort((a, b) => a.score - b.score);
+        redFlags.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+        // --- 2. SMART AUTO-REORDER & EXPIRY / DEAD-STOCK RESCUE ---
+        const qtySold30 = {};
+        const lastSupplierByProd = {};
+        recentSales.forEach(s => {
+          (s.items || []).forEach(it => {
+            const p = prodById.get(it.productId) || prodByName.get((it.name || '').trim().toLowerCase());
+            if (!p) return;
+            qtySold30[p.id] = (qtySold30[p.id] || 0) + (Number(it.qty) || Number(it.quantity) || 0);
+          });
+        });
+        (biz.purchases || []).forEach(pur => {
+          (pur.items || []).forEach(it => {
+            const p = prodById.get(it.productId) || prodByName.get((it.name || '').trim().toLowerCase());
+            if (p && pur.supplierName) lastSupplierByProd[p.id] = pur.supplierName;
+          });
+        });
+
+        const daysSpan = Math.max(1, Number(st.days) || 30);
+        const reorderItems = [];
+        const expiryRescue = [];
+        const todayMs = new Date(today + 'T00:00:00').getTime();
+
+        (biz.products || []).forEach(p => {
+          const stock = Number(p.stock) || 0;
+          const sold = qtySold30[p.id] || 0;
+          const dailyVel = sold / daysSpan;
+          const daysLeft = dailyVel > 0 ? Math.floor(stock / dailyVel) : (stock <= (Number(p.minStock) || 5) ? 0 : 999);
+          const sup = lastSupplierByProd[p.id] || p.supplierName || 'General Supplier';
+          const cost = Number(p.landingCost) || Number(p.purchaseRate) || 0;
+          const sell = Number(p.sellingPrice) || Number(p.mrp) || 0;
+
+          if ((dailyVel > 0 && daysLeft <= 7) || (stock <= (Number(p.minStock) || 5) && sold > 0)) {
+            const sugQty = Math.max(1, Math.ceil(Math.max(dailyVel * 14, (Number(p.minStock) || 5) * 2) - stock));
+            reorderItems.push({ id: p.id, name: p.name, unit: p.unit || 'pcs', stock, dailyVel, daysLeft, sugQty, supplier: sup, estCost: Number((sugQty * cost).toFixed(2)) });
+          }
+
+          if (stock > 0 && p.expiryDate) {
+            const expMs = new Date(p.expiryDate + 'T00:00:00').getTime();
+            const expDays = isNaN(expMs) ? 999 : Math.floor((expMs - todayMs) / 86400000);
+            if (expDays <= 35) {
+              const flashPrice = cost > 0 ? Math.max(cost * 1.03, sell * 0.80) : sell * 0.80;
+              expiryRescue.push({ name: p.name, stock, unit: p.unit || 'pcs', expiryDate: p.expiryDate, expDays, trappedCash: Number((stock * cost).toFixed(2)), sell, flashPrice: Number(flashPrice.toFixed(2)), kind: expDays < 0 ? 'Expired' : 'Expiring Soon' });
+            }
+          } else if (stock > 0 && sold === 0 && cost > 0) {
+            expiryRescue.push({ name: p.name, stock, unit: p.unit || 'pcs', expiryDate: 'No Expiry', expDays: 999, trappedCash: Number((stock * cost).toFixed(2)), sell, flashPrice: Number((Math.max(cost * 1.05, sell * 0.85)).toFixed(2)), kind: 'Dead Stock (0 Sales)' });
+          }
+        });
+        reorderItems.sort((a, b) => a.daysLeft - b.daysLeft || b.dailyVel - a.dailyVel);
+        expiryRescue.sort((a, b) => a.expDays - b.expDays || b.trappedCash - a.trappedCash);
+
+        const reorderBySupplier = {};
+        reorderItems.forEach(r => {
+          if (!reorderBySupplier[r.supplier]) reorderBySupplier[r.supplier] = [];
+          reorderBySupplier[r.supplier].push(r);
+        });
+        const totalTrappedCash = expiryRescue.reduce((s, x) => s + x.trappedCash, 0);
+
+        // --- 3. SMART BASKET COMBO FINDER (MARKET BASKET ANALYSIS) ---
+        const itemBillCounts = {};
+        const pairCounts = {};
+        let multiItemBills = 0;
+        (biz.sales || []).forEach(s => {
+          const names = Array.from(new Set((s.items || []).map(it => (it.name || it.productName || '').trim()).filter(Boolean)));
+          if (names.length < 2) return;
+          multiItemBills++;
+          names.forEach(n => { itemBillCounts[n] = (itemBillCounts[n] || 0) + 1; });
+          const lim = Math.min(names.length, 15);
+          for (let i = 0; i < lim; i++) {
+            for (let j = i + 1; j < lim; j++) {
+              const pair = names[i] < names[j] ? `${names[i]}|||${names[j]}` : `${names[j]}|||${names[i]}`;
+              pairCounts[pair] = (pairCounts[pair] || 0) + 1;
+            }
+          }
+        });
+        const combos = Object.entries(pairCounts)
+          .filter(([, cnt]) => cnt >= 2)
+          .map(([k, cnt]) => {
+            const [a, b] = k.split('|||');
+            const conf = Math.round((cnt / Math.max(1, Math.min(itemBillCounts[a] || 1, itemBillCounts[b] || 1))) * 100);
+            return { a, b, count: cnt, conf: Math.min(100, conf) };
+          })
+          .sort((x, y) => y.count - x.count || y.conf - x.conf)
+          .slice(0, 15);
+
+        // --- 4. DAILY BOSS WHATSAPP DIGEST & CREDIT RECOVERY ---
+        const todaySales = (biz.sales || []).filter(s => s.date === today);
+        const tTotal = todaySales.reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
+        const tCash = todaySales.filter(s => /cash/i.test(s.paymentMode || '')).reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
+        const tUpi = todaySales.filter(s => /upi/i.test(s.paymentMode || '')).reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
+        const tCredit = todaySales.filter(s => /credit/i.test(s.paymentMode || '')).reduce((s, x) => s + (Number(x.grandTotal) || 0), 0);
+        const tExp = (biz.expenses || []).filter(x => x.date === today).reduce((s, x) => s + (Number(x.netAmount) || Number(x.amount) || 0), 0);
+        let tProfit = 0;
+        const todayProdQty = {};
+        todaySales.forEach(s => (s.items || []).forEach(it => {
+          const q = Number(it.qty) || Number(it.quantity) || 0;
+          const rev = Number(it.total) || (q * (Number(it.rate) || 0));
+          const p = prodById.get(it.productId) || prodByName.get((it.name || '').trim().toLowerCase());
+          const cost = Number(it.purchaseRate) || (p ? (Number(p.landingCost) || Number(p.purchaseRate) || 0) : 0);
+          tProfit += (rev - q * cost);
+          const nm = (it.name || 'Item').trim();
+          todayProdQty[nm] = (todayProdQty[nm] || 0) + q;
+        }));
+        const topTodayProd = Object.entries(todayProdQty).sort((a, b) => b[1] - a[1])[0];
+        const { customers } = getPartyLedgers(biz);
+        const overdueCusts = customers.filter(c => (Number(c.balance) || 0) > 1).sort((a, b) => b.balance - a.balance);
+        const totalCustDue = overdueCusts.reduce((s, c) => s + (Number(c.balance) || 0), 0);
+
+        const shopTitle = biz.name || 'FreshBooks Supermarket';
+        const digestText = st.digestLang === 'ml'
+          ? `📊 *${shopTitle} — ഇന്നത്തെ ബോസ് റിപ്പോർട്ട് (${today})*\n\n💰 ആകെ വിൽപ്പന: *${fmtINR(tTotal)}* (${todaySales.length} ബില്ലുകൾ)\n💵 ക്യാഷ്: ${fmtINR(tCash)}\n📱 UPI: ${fmtINR(tUpi)}\n📝 ക്രെഡിറ്റ്: ${fmtINR(tCredit)}\n🧾 ഇന്നത്തെ ചെലവ്: ${fmtINR(tExp)}\n📈 ഏകദേശ ലാഭം: *${fmtINR(tProfit)}*\n${topTodayProd ? `🔥 ഇന്ന് കൂടുതൽ വിറ്റത്: ${topTodayProd[0]} (${topTodayProd[1]})\n` : ''}\n⚠️ റീ-ഓർഡർ വേണ്ട ഐറ്റങ്ങൾ: *${reorderItems.length}*\n🛡️ റഡാർ അലർട്ടുകൾ (${st.days}d): *${redFlags.length}*\n👥 കസ്റ്റമർ ബാക്കി കിട്ടാനുള്ളത്: *${fmtINR(totalCustDue)}* (${overdueCusts.length} പേർ)\n\n— FreshBooks ERP Smart Boss Hub`
+          : `📊 *${shopTitle} — Daily Boss Digest (${today})*\n\n💰 Total Sales: *${fmtINR(tTotal)}* (${todaySales.length} bills)\n💵 Cash: ${fmtINR(tCash)}\n📱 UPI: ${fmtINR(tUpi)}\n📝 Credit: ${fmtINR(tCredit)}\n🧾 Today Expenses: ${fmtINR(tExp)}\n📈 Est. Gross Profit: *${fmtINR(tProfit)}*\n${topTodayProd ? `🔥 #1 Item Today: ${topTodayProd[0]} (${topTodayProd[1]} sold)\n` : ''}\n⚠️ Urgent Reorder SKUs: *${reorderItems.length}*\n🛡️ Anti-Theft Alerts (${st.days}d): *${redFlags.length}*\n👥 Customer Receivables: *${fmtINR(totalCustDue)}* (${overdueCusts.length} parties)\n\n— FreshBooks ERP Smart Boss Hub`;
+
+        el.innerHTML = `
+          <div class="space-y-5">
+            <!-- Hero Header -->
+            <div class="bg-gradient-to-r from-slate-900 via-emerald-950 to-teal-900 text-white rounded-2xl p-5 shadow-md flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold mb-1.5">✨ Exclusive in FreshBooks ERP</div>
+                <h2 class="text-lg sm:text-xl font-extrabold">🧠 Smart Boss Hub — Owner Intelligence Center</h2>
+                <p class="text-xs text-slate-300 mt-0.5">Anti-Theft Cashier Radar · 1-Click WhatsApp Auto-Reorder · Market Basket Combos · Malayalam/English Daily Owner Digest</p>
+              </div>
+              <div class="flex items-center gap-2 text-xs">
+                <span class="text-slate-300 font-semibold">Analysis Window:</span>
+                <select id="bh-days-sel" class="px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-white font-bold">
+                  ${[7, 15, 30, 60, 90].map(d => `<option value="${d}" class="text-slate-900" ${Number(st.days)===d?'selected':''}>Last ${d} Days</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <!-- 4 Feature Tabs -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap gap-2">
+              <button type="button" data-bh-tab="radar" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='radar' ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🛡️ Theft &amp; Leakage Radar (${redFlags.length})</button>
+              <button type="button" data-bh-tab="reorder" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='reorder' ? 'bg-emerald-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">⚡ Auto-Reorder &amp; Expiry Rescue (${reorderItems.length})</button>
+              <button type="button" data-bh-tab="combos" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='combos' ? 'bg-violet-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🔮 Smart Basket Combos (${combos.length})</button>
+              <button type="button" data-bh-tab="digest" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='digest' ? 'bg-green-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">📲 Boss WhatsApp Digest &amp; Credit Recovery</button>
+            </div>
+
+            ${st.tab === 'radar' ? `
+              <div class="space-y-4">
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4"><div class="text-[11px] font-bold uppercase text-rose-800">Red-Flag Alerts (${st.days}d)</div><div class="text-xl font-extrabold text-rose-900 mt-1">${redFlags.length}</div><div class="text-[11px] text-rose-700">Discounts, Below-Cost, Deletes, Odd Hours</div></div>
+                  <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4"><div class="text-[11px] font-bold uppercase text-amber-800">Below-Cost Sales</div><div class="text-xl font-extrabold text-amber-950 mt-1">${redFlags.filter(f=>f.type==='Below-Cost Sale').length}</div><div class="text-[11px] text-amber-800">Sold below landing cost</div></div>
+                  <div class="bg-violet-50 border border-violet-200 rounded-2xl p-4"><div class="text-[11px] font-bold uppercase text-violet-800">High Discounts (&gt;10%)</div><div class="text-xl font-extrabold text-violet-950 mt-1">${redFlags.filter(f=>f.type==='High Discount (>10%)').length}</div><div class="text-[11px] text-violet-700">Unusual manual bill discounts</div></div>
+                  <div class="bg-slate-900 text-white rounded-2xl p-4"><div class="text-[11px] font-bold uppercase text-slate-300">After-Hours Bills</div><div class="text-xl font-extrabold text-emerald-400 mt-1">${redFlags.filter(f=>f.type==='After-Hours Bill').length}</div><div class="text-[11px] text-slate-300">Before 7:00 AM or after 10:30 PM</div></div>
+                </div>
+
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">Cashier Trust &amp; Counter Hygiene Scorecard</h3>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs sm:text-sm">
+                      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-3 py-2">Cashier / Staff</th><th class="px-3 py-2 text-center">Bills</th><th class="px-3 py-2 text-right">Sales</th><th class="px-3 py-2 text-center">Below Cost</th><th class="px-3 py-2 text-center">High Disc</th><th class="px-3 py-2 text-center">Edits/Del</th><th class="px-3 py-2 text-center">Trust Score</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${staffList.length ? staffList.map(x => {
+                          const sCls = x.score >= 85 ? 'bg-emerald-100 text-emerald-800' : x.score >= 60 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-800';
+                          return `<tr><td class="px-3 py-2 font-bold">${escapeHtml(x.name)}</td><td class="px-3 py-2 text-center">${x.bills}</td><td class="px-3 py-2 text-right font-semibold">${fmtINR(x.sales)}</td><td class="px-3 py-2 text-center font-bold ${x.belowCost?'text-rose-700':'text-slate-400'}">${x.belowCost}</td><td class="px-3 py-2 text-center font-bold ${x.highDisc?'text-amber-700':'text-slate-400'}">${x.highDisc}</td><td class="px-3 py-2 text-center font-bold ${x.editsDels?'text-rose-700':'text-slate-400'}">${x.editsDels}</td><td class="px-3 py-2 text-center"><span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${sCls}">${x.score} / 100</span></td></tr>`;
+                        }).join('') : `<tr><td colspan="7" class="p-6 text-center text-slate-400">No billing activity in the last ${st.days} days.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                  <h3 class="text-sm font-extrabold text-slate-900 mb-3">Detailed Red-Flag Log (${redFlags.length})</h3>
+                  <div class="overflow-x-auto max-h-72 overflow-y-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-rose-50 text-rose-900 uppercase sticky top-0"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Staff</th><th class="px-3 py-2">Alert Type</th><th class="px-3 py-2">Bill &amp; Details</th><th class="px-3 py-2 text-right">Impact</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${redFlags.length ? redFlags.slice(0, 100).map(f => `<tr><td class="px-3 py-2 whitespace-nowrap font-semibold">${escapeHtml(f.date)}</td><td class="px-3 py-2 font-bold">${escapeHtml(f.staff)}</td><td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${f.severity==='critical'?'bg-rose-100 text-rose-800':f.severity==='high'?'bg-amber-100 text-amber-900':'bg-slate-100 text-slate-700'}">${escapeHtml(f.type)}</span></td><td class="px-3 py-2"><span class="font-mono font-bold mr-1">${escapeHtml(f.billNo)}</span> ${escapeHtml(f.detail)}</td><td class="px-3 py-2 text-right font-bold text-rose-700">${f.impact > 0 ? fmtINR(f.impact) : '—'}</td></tr>`).join('') : `<tr><td colspan="5" class="p-6 text-center text-emerald-700 font-bold">✅ Clean Counter! Zero suspicious discounts, below-cost sales, or deletions found.</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ` : st.tab === 'reorder' ? `
+              <div class="space-y-4">
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-sm font-extrabold text-slate-900">⚡ Supplier-Wise Auto-Reorder (Stock Running Out in ≤ 7 Days)</h3>
+                      <p class="text-xs text-slate-500">Calculated automatically from your last ${st.days} days' daily selling speed. Tap WhatsApp to send a ready-made purchase order to each supplier.</p>
+                    </div>
+                  </div>
+                  ${Object.keys(reorderBySupplier).length ? Object.entries(reorderBySupplier).map(([sup, items]) => {
+                    const estTot = items.reduce((s, x) => s + x.estCost, 0);
+                    return `
+                      <div class="border border-emerald-200 rounded-xl overflow-hidden">
+                        <div class="bg-emerald-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div class="text-xs font-extrabold text-emerald-950">🚚 ${escapeHtml(sup)} · ${items.length} items · Est. ${fmtINR(estTot)}</div>
+                          <div class="flex gap-1.5">
+                            <button type="button" data-bh-wa-sup="${escapeHtml(sup)}" class="px-3 py-1 rounded-lg bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold">📲 WhatsApp Order</button>
+                            <button type="button" data-bh-copy-sup="${escapeHtml(sup)}" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-[11px] font-bold">Copy List</button>
+                          </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                          <table class="w-full text-left text-xs">
+                            <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-1.5">Product</th><th class="px-3 py-1.5 text-right">Stock</th><th class="px-3 py-1.5 text-right">Daily Speed</th><th class="px-3 py-1.5 text-center">Days Left</th><th class="px-3 py-1.5 text-right">Order Qty (14d)</th></tr></thead>
+                            <tbody class="divide-y divide-slate-100">
+                              ${items.map(it => `<tr><td class="px-3 py-1.5 font-bold">${escapeHtml(it.name)}</td><td class="px-3 py-1.5 text-right font-semibold text-rose-600">${Number(it.stock.toFixed(2))} ${escapeHtml(it.unit)}</td><td class="px-3 py-1.5 text-right">${it.dailyVel.toFixed(1)}/day</td><td class="px-3 py-1.5 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${it.daysLeft<=2?'bg-rose-100 text-rose-800':'bg-amber-100 text-amber-900'}">${it.daysLeft}d left</span></td><td class="px-3 py-1.5 text-right font-extrabold text-emerald-700">+${it.sugQty} ${escapeHtml(it.unit)}</td></tr>`).join('')}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    `;
+                  }).join('') : `<div class="p-6 text-center text-xs text-emerald-700 font-bold bg-emerald-50 rounded-xl">✅ All fast-moving items have more than 7 days of stock!</div>`}
+                </div>
+
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-sm font-extrabold text-slate-900">💸 Expiry &amp; Dead-Stock Cash Rescue (${expiryRescue.length} items)</h3>
+                      <p class="text-xs text-slate-500">Cash currently trapped on shelves: <strong class="text-rose-700">${fmtINR(totalTrappedCash)}</strong>. Suggested Flash Offer price clears stock fast while staying above landing cost.</p>
+                    </div>
+                  </div>
+                  <div class="overflow-x-auto max-h-72 overflow-y-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-amber-50 text-amber-900 uppercase sticky top-0"><tr><th class="px-3 py-2">Product</th><th class="px-3 py-2">Alert</th><th class="px-3 py-2 text-right">Stock</th><th class="px-3 py-2 text-right">Trapped Cash</th><th class="px-3 py-2 text-right">Regular Price</th><th class="px-3 py-2 text-right">Suggested Flash Offer</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${expiryRescue.length ? expiryRescue.slice(0, 80).map(x => `<tr><td class="px-3 py-2 font-bold">${escapeHtml(x.name)}</td><td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${x.kind==='Expired'?'bg-rose-100 text-rose-800':x.kind==='Expiring Soon'?'bg-amber-100 text-amber-900':'bg-slate-100 text-slate-700'}">${escapeHtml(x.kind)}${x.expDays < 999 ? ` (${x.expDays}d)` : ''}</span></td><td class="px-3 py-2 text-right">${Number(x.stock.toFixed(2))} ${escapeHtml(x.unit)}</td><td class="px-3 py-2 text-right font-bold text-rose-700">${fmtINR(x.trappedCash)}</td><td class="px-3 py-2 text-right text-slate-500">${fmtINR(x.sell)}</td><td class="px-3 py-2 text-right font-extrabold text-emerald-700">${fmtINR(x.flashPrice)}</td></tr>`).join('') : `<tr><td colspan="6" class="p-6 text-center text-slate-400">No expiring or dead stock found!</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ` : st.tab === 'combos' ? `
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 class="text-sm sm:text-base font-extrabold text-slate-900">🔮 Smart Basket Combos — What Customers Buy Together</h3>
+                  <p class="text-xs text-slate-500">Analyzed <strong>${multiItemBills}</strong> multi-item customer bills. Place paired items on adjacent shelves or run small combo offers to boost average bill value!</p>
+                </div>
+                ${combos.length ? `
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    ${combos.map((c, idx) => `
+                      <div class="p-4 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50/60 to-white flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                          <div class="text-[10px] font-bold uppercase text-violet-700">Combo #${idx+1} · Bought together ${c.count} times</div>
+                          <div class="text-xs sm:text-sm font-extrabold text-slate-900 mt-1">${escapeHtml(c.a)} <span class="text-violet-600">+</span> ${escapeHtml(c.b)}</div>
+                          <div class="text-[11px] text-slate-600 mt-0.5">💡 Tip: Place near each other or offer a ₹5–₹15 combo discount</div>
+                        </div>
+                        <div class="shrink-0 text-center px-3 py-2 rounded-xl bg-violet-600 text-white">
+                          <div class="text-sm font-extrabold">${c.conf}%</div>
+                          <div class="text-[9px] uppercase">Match</div>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : `<div class="p-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl">Bill a few more multi-item customer invoices — FreshBooks will automatically discover your shop's top combo pairs here!</div>`}
+              </div>
+            ` : `
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-sm font-extrabold text-slate-900">📲 1-Tap Daily Boss WhatsApp Digest</h3>
+                    <div class="flex gap-1">
+                      <button type="button" data-bh-lang="ml" class="px-2.5 py-1 rounded-lg text-xs font-bold ${st.digestLang==='ml'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">മലയാളം</button>
+                      <button type="button" data-bh-lang="en" class="px-2.5 py-1 rounded-lg text-xs font-bold ${st.digestLang==='en'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">English</button>
+                    </div>
+                  </div>
+                  <div class="flex gap-2 items-center text-xs">
+                    <label class="font-bold text-slate-600 whitespace-nowrap">Owner WhatsApp:</label>
+                    <input id="bh-owner-phone" value="${escapeHtml(st.ownerPhone)}" placeholder="10-digit mobile e.g. 9847012345" class="flex-1 px-3 py-1.5 border border-slate-300 rounded-xl font-mono font-bold" />
+                  </div>
+                  <pre id="bh-digest-preview" class="whitespace-pre-wrap text-xs bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 text-slate-800 font-sans leading-relaxed">${escapeHtml(digestText)}</pre>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" id="bh-send-digest-wa" class="flex-1 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold">📲 Send Digest on WhatsApp</button>
+                    <button type="button" id="bh-copy-digest" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Copy Text</button>
+                  </div>
+                </div>
+
+                <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <div>
+                    <h3 class="text-sm font-extrabold text-slate-900">💳 Smart Credit Recovery — 1-Tap Customer Reminders</h3>
+                    <p class="text-xs text-slate-500">Send polite ${st.digestLang==='ml'?'Malayalam':'English'} WhatsApp reminders to customers with pending balances.</p>
+                  </div>
+                  <div class="overflow-x-auto max-h-80 overflow-y-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-slate-50 text-slate-500 uppercase sticky top-0"><tr><th class="px-3 py-2">Customer</th><th class="px-3 py-2 text-right">Due Balance</th><th class="px-3 py-2 text-right">Remind</th></tr></thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${overdueCusts.length ? overdueCusts.slice(0, 40).map(c => `<tr><td class="px-3 py-2 font-bold">${escapeHtml(c.name)}<div class="text-[10px] text-slate-400 font-mono">${escapeHtml(c.phone || 'No phone saved')}</div></td><td class="px-3 py-2 text-right font-extrabold text-rose-700">${fmtINR(c.balance)}</td><td class="px-3 py-2 text-right"><button type="button" data-bh-rem-cust="${escapeHtml(c.name)}" data-bh-rem-phone="${escapeHtml(c.phone || '')}" data-bh-rem-bal="${Number(c.balance).toFixed(2)}" class="px-2.5 py-1 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold text-[11px]">📲 WhatsApp</button></td></tr>`).join('') : `<tr><td colspan="3" class="p-6 text-center text-emerald-700 font-bold">✅ Zero customer credit dues pending!</td></tr>`}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            `}
+          </div>
+        `;
+
+        // Event Listeners
+        el.querySelectorAll('[data-bh-tab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.bhTab; renderBossHub(el, biz); refreshIcons(); }));
+        const daysSel = document.getElementById('bh-days-sel');
+        if (daysSel) daysSel.addEventListener('change', e => { st.days = Number(e.target.value) || 30; renderBossHub(el, biz); refreshIcons(); });
+        el.querySelectorAll('[data-bh-lang]').forEach(b => b.addEventListener('click', () => { st.digestLang = b.dataset.bhLang; renderBossHub(el, biz); refreshIcons(); }));
+        const phInp = document.getElementById('bh-owner-phone');
+        if (phInp) phInp.addEventListener('change', e => {
+          st.ownerPhone = e.target.value.trim();
+          if (!biz.settings) biz.settings = {};
+          biz.settings.ownerPhone = st.ownerPhone;
+          savePlatform(biz.id);
+        });
+
+        const cleanPhone = (p) => {
+          const d = String(p || '').replace(/\D/g, '');
+          if (d.length === 10) return '91' + d;
+          return d;
+        };
+        const buildSupOrderMsg = (sup) => {
+          const list = reorderBySupplier[sup] || [];
+          return `Hello ${sup},\nPurchase Order from *${shopTitle}* (${today}):\n\n` +
+            list.map((it, i) => `${i+1}. ${it.name} — *${it.sugQty} ${it.unit}* (Current stock: ${Number(it.stock.toFixed(1))})`).join('\n') +
+            `\n\nPlease confirm availability & delivery.`;
+        };
+        el.querySelectorAll('[data-bh-wa-sup]').forEach(b => b.addEventListener('click', () => {
+          const sup = b.dataset.bhWaSup;
+          const msg = buildSupOrderMsg(sup);
+          window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+        }));
+        el.querySelectorAll('[data-bh-copy-sup]').forEach(b => b.addEventListener('click', () => {
+          const msg = buildSupOrderMsg(b.dataset.bhCopySup);
+          navigator.clipboard?.writeText(msg);
+          showToast('Supplier order list copied!', 'success');
+        }));
+
+        const sendDig = document.getElementById('bh-send-digest-wa');
+        if (sendDig) sendDig.addEventListener('click', () => {
+          const ph = cleanPhone(st.ownerPhone);
+          const url = ph ? `https://wa.me/${ph}?text=${encodeURIComponent(digestText)}` : `https://wa.me/?text=${encodeURIComponent(digestText)}`;
+          window.open(url, '_blank');
+        });
+        const copyDig = document.getElementById('bh-copy-digest');
+        if (copyDig) copyDig.addEventListener('click', () => {
+          navigator.clipboard?.writeText(digestText);
+          showToast('Daily Boss Digest copied!', 'success');
+        });
+        el.querySelectorAll('[data-bh-rem-cust]').forEach(b => b.addEventListener('click', () => {
+          const nm = b.dataset.bhRemCust, bal = Number(b.dataset.bhRemBal) || 0, ph = cleanPhone(b.dataset.bhRemPhone);
+          const msg = st.digestLang === 'ml'
+            ? `നമസ്കാരം ${nm}, ${shopTitle}-ൽ നിന്നുള്ള സ്നേഹപൂർവ്വമായ ഓർമ്മപ്പെടുത്തൽ: നിങ്ങളുടെ അക്കൗണ്ടിൽ *${fmtINR(bal)}* ബാലൻസ് നിലവിലുണ്ട്. സൗകര്യപ്രദമായ സമയത്ത് UPI അല്ലെങ്കിൽ ക്യാഷ് ആയി അടയ്ക്കാൻ അഭ്യർത്ഥിക്കുന്നു. നന്ദി!`
+            : `Hello ${nm}, polite reminder from *${shopTitle}*: your pending account balance is *${fmtINR(bal)}*. Kindly settle via UPI or Cash at your convenience. Thank you!`;
+          const url = ph ? `https://wa.me/${ph}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+          window.open(url, '_blank');
+        }));
+      }
+
       // ================= STAFF ATTENDANCE (SELFIE + GPS GEOFENCE + BIOMETRIC) & PAYROLL =================
       let hrState = { tab: 'punch', month: todayISO(0).slice(0, 7), lastSelfie: '', lastGps: null, gpsLoading: false, gpsError: null, bioVerified: false };
 
@@ -24951,6 +25373,7 @@ STRICT RULES:
             { id: 'acc_pro', label: 'Accounting, P&L & Balance Sheet', sub: 'Journal, Trial Balance, Income Tax', icon: '⚖️', keys: 'accounting profit loss balance sheet journal trial balance tds', perm: 'accounts', run: () => { currentView = 'accounting_pro'; } },
             { id: 'bank_match', label: 'Bank Statement Match (PDF)', sub: 'Upload bank PDF & auto-match BRS', icon: '🏦', keys: 'bank statement pdf match reconcile brs passbook cheque', perm: 'accounts', run: () => { accProState.tab = 'bank_match'; currentView = 'accounting_pro'; } },
             { id: 'upi_match', label: 'UPI Cross-Check (PhonePe / GPay)', sub: 'Match daily PhonePe, GPay & Paytm vs POS UPI', icon: '📱', keys: 'upi phonepe gpay google pay paytm bharatpe cross check match daily settlement', perm: 'accounts', run: () => { accProState.tab = 'upi_match'; currentView = 'accounting_pro'; } },
+            { id: 'boss_hub', label: 'Smart Boss Hub (Owner Intelligence)', sub: 'Theft Radar, Auto-Reorder WhatsApp, Combos & Digest', icon: '🧠', keys: 'boss hub owner intelligence theft fraud leakage radar reorder whatsapp combo digest', perm: 'reports', run: () => { currentView = 'boss_hub'; } },
             { id: 'tds_calc', label: 'TDS Calculator (194Q / 194C / 194I)', sub: 'Calculate TDS/TCS & Challan register', icon: '🏛️', keys: 'tds tcs 194q 194c 194i 194j tax deduction calculator', perm: 'accounts', run: () => { accProState.tab = 'tds'; currentView = 'accounting_pro'; } },
             { id: 'prod_perf', label: 'Product Performance Report', sub: 'Fast-moving, slow & dead stock qty', icon: '🚀', keys: 'product performance fast moving top selling quantity dead stock', perm: 'reports', run: () => { reportTab = 'product_perf'; currentView = 'reports'; } },
             { id: 'party_ageing', label: 'Party Outstanding & Ageing', sub: '30/60/90d overdue customer & supplier dues', icon: '📊', keys: 'outstanding ageing balance overdue party receivable payable due', perm: 'reports', run: () => { reportTab = 'ageing'; currentView = 'reports'; } },
