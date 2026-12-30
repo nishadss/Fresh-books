@@ -7609,7 +7609,28 @@ STRICT RULES:
           { label: 'GST & Reports', icon: 'bar-chart-3', perm: 'reports', view: 'reports', badge: '' }
         ].filter(t => hasPerm(t.perm));
 
+        const lastBkp = (() => { try { return localStorage.getItem('fb_last_backup_date') || ''; } catch(e) { return ''; } })();
+        const bkpDismissed = (() => { try { return localStorage.getItem('fb_bkp_dismiss_date') === todayISO(0); } catch(e) { return false; } })();
+        const daysSinceBkp = lastBkp ? Math.floor((new Date(todayISO(0)+'T00:00:00') - new Date(lastBkp+'T00:00:00')) / 86400000) : 999;
+        const showBackupAlert = !isRegularStaffHome && !bkpDismissed && daysSinceBkp >= 7;
+        const backupAlertHtml = showBackupAlert ? `
+          <div id="home-backup-alert" class="mb-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-lg">🛡️</span>
+              <div>
+                <div class="font-extrabold text-amber-950">Backup Safety Reminder ${lastBkp ? `(Last backup: ${daysSinceBkp} days ago)` : '(No local backup yet)'}</div>
+                <div class="text-[11px] text-amber-800">Download a 1-click JSON snapshot to keep your bills, stock &amp; ledgers 100% safe.</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" id="home-quick-backup-btn" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold">Download Backup Now</button>
+              <button type="button" id="home-dismiss-backup-btn" class="px-2.5 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 font-bold">Later</button>
+            </div>
+          </div>
+        ` : '';
+
         el.innerHTML = `
+          ${backupAlertHtml}
           <!-- ================= MOBILE NATIVE-APP TILE DASHBOARD (< 768px ONLY) ================= -->
           <div class="md:hidden space-y-3.5 pb-2">
             <!-- Store Hero Strip with Live Date & Time -->
@@ -7791,6 +7812,20 @@ STRICT RULES:
             </div>
           </div>
         `;
+        const hQuickBkp = document.getElementById('home-quick-backup-btn');
+        if (hQuickBkp) hQuickBkp.addEventListener('click', () => {
+          const blob = new Blob([JSON.stringify(biz, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `freshbooks_backup_${todayISO(0)}.json`;
+          document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+          try { localStorage.setItem('fb_last_backup_date', todayISO(0)); } catch(e) {}
+          const box = document.getElementById('home-backup-alert'); if (box) box.remove();
+          showToast('Safe JSON Backup downloaded ✓', 'success');
+        });
+        const hDismissBkp = document.getElementById('home-dismiss-backup-btn');
+        if (hDismissBkp) hDismissBkp.addEventListener('click', () => {
+          try { localStorage.setItem('fb_bkp_dismiss_date', todayISO(0)); } catch(e) {}
+          const box = document.getElementById('home-backup-alert'); if (box) box.remove();
+        });
         el.querySelectorAll('[data-open-box]').forEach(btn => btn.addEventListener('click', () => {
           currentView = btn.dataset.openBox;
           if (currentView === 'sales') posForm.subTab = 'pos';
@@ -18819,9 +18854,13 @@ STRICT RULES:
 
       // ================= SMART BOSS HUB (UNIQUE SUPERMARKET INTELLIGENCE) =================
       function renderBossHub(el, biz) {
+        if (!Array.isArray(biz.stockAudits)) biz.stockAudits = [];
+        if (!Array.isArray(biz.deliveryOrders)) biz.deliveryOrders = [];
+        if (!Array.isArray(biz.expiryClaims)) biz.expiryClaims = [];
         if (!window._bossHubState) {
-          window._bossHubState = { tab: 'radar', days: 30, digestLang: 'ml', ownerPhone: (biz.settings && biz.settings.ownerPhone) || (biz.phone || '') };
+          window._bossHubState = { tab: 'radar', days: 30, digestLang: 'ml', ownerPhone: (biz.settings && biz.settings.ownerPhone) || (biz.phone || ''), auditCounts: {}, auditSearch: '', delFilter: 'active', claimFilter: 'pending' };
         }
+        if (!window._bossHubState.auditCounts) window._bossHubState.auditCounts = {};
         const st = window._bossHubState;
         const today = todayISO(0);
         const cutoff = todayISO(-(Number(st.days) || 30));
@@ -19028,7 +19067,10 @@ STRICT RULES:
               <button type="button" data-bh-tab="radar" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='radar' ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🛡️ Theft &amp; Leakage Radar (${redFlags.length})</button>
               <button type="button" data-bh-tab="reorder" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='reorder' ? 'bg-emerald-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">⚡ Auto-Reorder &amp; Expiry Rescue (${reorderItems.length})</button>
               <button type="button" data-bh-tab="combos" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='combos' ? 'bg-violet-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">🔮 Smart Basket Combos (${combos.length})</button>
-              <button type="button" data-bh-tab="digest" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='digest' ? 'bg-green-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">📲 Boss WhatsApp Digest &amp; Credit Recovery</button>
+              <button type="button" data-bh-tab="digest" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='digest' ? 'bg-green-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">📲 Boss Digest &amp; Credit</button>
+              <button type="button" data-bh-tab="stock_audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='stock_audit' ? 'bg-amber-600 text-white shadow-sm' : 'bg-amber-50 text-amber-900 border border-amber-200'}">📋 Stock Audit &amp; Shrinkage</button>
+              <button type="button" data-bh-tab="delivery" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='delivery' ? 'bg-blue-600 text-white shadow-sm' : 'bg-blue-50 text-blue-900 border border-blue-200'}">🛵 Home Delivery (${(biz.deliveryOrders || []).filter(o => o.status !== 'Delivered').length})</button>
+              <button type="button" data-bh-tab="claims" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold ${st.tab==='claims' ? 'bg-teal-700 text-white shadow-sm' : 'bg-teal-50 text-teal-900 border border-teal-200'}">♻️ Expiry / Damage Claims (${(biz.expiryClaims || []).filter(c => c.status !== 'Adjusted').length})</button>
             </div>
 
             ${st.tab === 'radar' ? `
@@ -19141,7 +19183,156 @@ STRICT RULES:
                   </div>
                 ` : `<div class="p-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl">Bill a few more multi-item customer invoices — FreshBooks will automatically discover your shop's top combo pairs here!</div>`}
               </div>
-            ` : `
+            ` : st.tab === 'stock_audit' ? (() => {
+              const aq = (st.auditSearch || '').trim().toLowerCase();
+              const auditProds = (biz.products || []).filter(p => !aq || ((p.name || '') + ' ' + (p.barcode || '') + ' ' + (p.sku || '') + ' ' + (p.category || '')).toLowerCase().includes(aq));
+              const countedList = Object.entries(st.auditCounts || {}).map(([pid, phy]) => {
+                const p = prodById.get(pid);
+                if (!p) return null;
+                const sys = Number(p.stock) || 0;
+                const diff = Number((Number(phy) - sys).toFixed(2));
+                const cost = Number(p.landingCost) || Number(p.purchaseRate) || 0;
+                return { p, sys, phy: Number(phy), diff, valDiff: Number((diff * cost).toFixed(2)) };
+              }).filter(Boolean);
+              const totalShortageVal = countedList.filter(x => x.valDiff < 0).reduce((s, x) => s + Math.abs(x.valDiff), 0);
+              const totalExcessVal = countedList.filter(x => x.valDiff > 0).reduce((s, x) => s + x.valDiff, 0);
+              const varItems = countedList.filter(x => Math.abs(x.diff) > 0.001);
+              return `
+                <div class="space-y-4">
+                  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="bg-slate-900 text-white rounded-2xl p-4"><div class="text-[11px] uppercase text-slate-300 font-bold">Items Counted</div><div class="text-xl font-extrabold text-emerald-400 mt-1">${countedList.length}</div><div class="text-[11px] text-slate-300">${varItems.length} with variance</div></div>
+                    <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-rose-800 font-bold">Shrinkage / Shortage Loss</div><div class="text-xl font-extrabold text-rose-900 mt-1">${fmtINR(totalShortageVal)}</div></div>
+                    <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-emerald-800 font-bold">Excess Stock Found</div><div class="text-xl font-extrabold text-emerald-950 mt-1">+${fmtINR(totalExcessVal)}</div></div>
+                    <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col justify-between"><div class="text-[11px] uppercase text-amber-800 font-bold">Actions</div><div class="flex flex-wrap gap-1.5 mt-1"><button type="button" id="bh-apply-audit-btn" ${varItems.length ? '' : 'disabled'} class="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-[11px] font-bold">✓ Apply Adjustments</button><button type="button" id="bh-audit-csv-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold">CSV</button></div></div>
+                  </div>
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div><h3 class="text-sm font-extrabold text-slate-900">📋 Physical Stock Verification (Barcode / Name)</h3><p class="text-xs text-slate-500">Scan barcode or search product, type actual shelf count, and click Apply Adjustments to reconcile shrinkage.</p></div>
+                      <input id="bh-audit-search" value="${escapeHtml(st.auditSearch || '')}" placeholder="Scan barcode or search item..." class="px-3 py-2 text-xs border-2 border-amber-300 rounded-xl w-64 font-bold" />
+                    </div>
+                    <div class="overflow-x-auto max-h-80 overflow-y-auto">
+                      <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 text-slate-500 uppercase sticky top-0"><tr><th class="px-3 py-2">Product / Barcode</th><th class="px-3 py-2 text-right">System Stock</th><th class="px-3 py-2 text-center">Physical Count</th><th class="px-3 py-2 text-right">Variance</th><th class="px-3 py-2 text-right">₹ Impact</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${auditProds.slice(0, 100).map(p => {
+                            const hasPhy = st.auditCounts[p.id] !== undefined && st.auditCounts[p.id] !== '';
+                            const sys = Number(p.stock) || 0;
+                            const phy = hasPhy ? Number(st.auditCounts[p.id]) : '';
+                            const diff = hasPhy ? Number((phy - sys).toFixed(2)) : 0;
+                            const cost = Number(p.landingCost) || Number(p.purchaseRate) || 0;
+                            const valDiff = hasPhy ? diff * cost : 0;
+                            return `<tr>
+                              <td class="px-3 py-2"><div class="font-bold text-slate-900">${escapeHtml(p.name)}</div><div class="text-[10px] font-mono text-slate-400">${escapeHtml(p.barcode || p.sku || '')}</div></td>
+                              <td class="px-3 py-2 text-right font-bold">${Number(sys.toFixed(2))} ${escapeHtml(p.unit || 'pcs')}</td>
+                              <td class="px-3 py-2 text-center"><input type="number" step="0.01" data-bh-phy-id="${escapeHtml(p.id)}" value="${hasPhy ? phy : ''}" placeholder="${Number(sys.toFixed(2))}" class="w-24 px-2 py-1 border border-slate-300 rounded-lg text-right font-bold bg-amber-50/40" /></td>
+                              <td class="px-3 py-2 text-right font-extrabold ${!hasPhy ? 'text-slate-300' : diff < 0 ? 'text-rose-700' : diff > 0 ? 'text-emerald-700' : 'text-slate-500'}">${hasPhy ? (diff > 0 ? '+' : '') + diff : '—'}</td>
+                              <td class="px-3 py-2 text-right font-bold ${valDiff < 0 ? 'text-rose-700' : valDiff > 0 ? 'text-emerald-700' : 'text-slate-400'}">${hasPhy ? fmtINR(valDiff) : '—'}</td>
+                            </tr>`;
+                          }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  ${(biz.stockAudits || []).length ? `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
+                      <h3 class="text-xs font-extrabold uppercase text-slate-600">Past Stock Audit History (${biz.stockAudits.length})</h3>
+                      <div class="overflow-x-auto max-h-48 overflow-y-auto">
+                        <table class="w-full text-left text-xs"><thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-1.5">Date</th><th class="px-3 py-1.5">By</th><th class="px-3 py-1.5 text-center">Items Adjusted</th><th class="px-3 py-1.5 text-right">Shortage Loss</th><th class="px-3 py-1.5 text-right">Excess Gain</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">${biz.stockAudits.slice().reverse().slice(0, 20).map(a => `<tr><td class="px-3 py-1.5 font-semibold">${escapeHtml(a.date)}</td><td class="px-3 py-1.5">${escapeHtml(a.by || 'Admin')}</td><td class="px-3 py-1.5 text-center font-bold">${a.count}</td><td class="px-3 py-1.5 text-right font-bold text-rose-700">${fmtINR(a.shortageVal || 0)}</td><td class="px-3 py-1.5 text-right font-bold text-emerald-700">+${fmtINR(a.excessVal || 0)}</td></tr>`).join('')}</tbody></table>
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            })() : st.tab === 'delivery' ? (() => {
+              const allOrd = (biz.deliveryOrders || []).slice().reverse();
+              const filtOrd = st.delFilter === 'active' ? allOrd.filter(o => o.status !== 'Delivered') : st.delFilter === 'delivered' ? allOrd.filter(o => o.status === 'Delivered') : allOrd;
+              const pendingCodCash = allOrd.filter(o => o.status === 'Delivered' && o.payMode === 'COD Cash' && !o.cashHandedOver).reduce((s, o) => s + (Number(o.amount) || 0), 0);
+              const pendingCodUpi = allOrd.filter(o => o.status === 'Delivered' && o.payMode === 'COD UPI' && !o.cashHandedOver).reduce((s, o) => s + (Number(o.amount) || 0), 0);
+              const outCount = allOrd.filter(o => o.status === 'Out for Delivery').length;
+              return `
+                <div class="space-y-4">
+                  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-blue-800 font-bold">Active Deliveries</div><div class="text-xl font-extrabold text-blue-950 mt-1">${allOrd.filter(o=>o.status!=='Delivered').length}</div><div class="text-[11px] text-blue-700">${outCount} currently on road</div></div>
+                    <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-amber-800 font-bold">COD Cash With Delivery Boy</div><div class="text-xl font-extrabold text-amber-950 mt-1">${fmtINR(pendingCodCash)}</div><div class="text-[11px] text-amber-800">Pending counter handover</div></div>
+                    <div class="bg-violet-50 border border-violet-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-violet-800 font-bold">COD UPI Pending Verify</div><div class="text-xl font-extrabold text-violet-950 mt-1">${fmtINR(pendingCodUpi)}</div></div>
+                    <div class="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-center"><button type="button" id="bh-new-del-btn" class="w-full py-2.5 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-extrabold">+ New Home Delivery Order</button></div>
+                  </div>
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <h3 class="text-sm font-extrabold text-slate-900">🛵 Home Delivery &amp; Delivery Boy Settlement Board</h3>
+                      <div class="flex gap-1.5">
+                        ${[['active','Active'],['delivered','Delivered'],['all','All']].map(([k,l]) => `<button type="button" data-bh-delf="${k}" class="px-3 py-1 rounded-lg text-xs font-bold ${st.delFilter===k?'bg-blue-600 text-white':'bg-slate-100 text-slate-700'}">${l}</button>`).join('')}
+                      </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-2">Date / Customer</th><th class="px-3 py-2">Delivery Boy / Address</th><th class="px-3 py-2 text-right">Amount / Mode</th><th class="px-3 py-2 text-center">Status</th><th class="px-3 py-2 text-right">Actions</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${filtOrd.length ? filtOrd.map(o => {
+                            const nextStatus = o.status === 'Pending' ? 'Packed' : o.status === 'Packed' ? 'Out for Delivery' : 'Delivered';
+                            const sCls = o.status === 'Delivered' ? 'bg-emerald-100 text-emerald-800' : o.status === 'Out for Delivery' ? 'bg-blue-100 text-blue-800' : o.status === 'Packed' ? 'bg-violet-100 text-violet-800' : 'bg-amber-100 text-amber-900';
+                            return `<tr>
+                              <td class="px-3 py-2"><div class="font-bold text-slate-900">${escapeHtml(o.customer)}</div><div class="text-[10px] text-slate-400">${escapeHtml(o.date)} · ${escapeHtml(o.phone || 'No phone')}${o.billNo ? ' · Bill ' + escapeHtml(o.billNo) : ''}</div></td>
+                              <td class="px-3 py-2"><div class="font-semibold text-slate-800">🛵 ${escapeHtml(o.boy || 'Unassigned')}</div><div class="text-[10px] text-slate-500 max-w-xs truncate">${escapeHtml(o.address || '')}</div></td>
+                              <td class="px-3 py-2 text-right"><div class="font-extrabold">${fmtINR(o.amount)}</div><span class="text-[10px] font-bold text-slate-500">${escapeHtml(o.payMode)}</span></td>
+                              <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${sCls}">${escapeHtml(o.status)}</span>${o.status==='Delivered' && /COD/i.test(o.payMode) ? `<div class="mt-1">${o.cashHandedOver ? '<span class="text-[10px] font-bold text-emerald-700">Settled ✓</span>' : `<button type="button" data-bh-del-settle="${escapeHtml(o.id)}" class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">Cash Handed Over ✓</button>`}</div>` : ''}</td>
+                              <td class="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                                ${o.status !== 'Delivered' ? `<button type="button" data-bh-del-next="${escapeHtml(o.id)}" data-bh-next-st="${nextStatus}" class="px-2 py-1 rounded-lg bg-blue-600 text-white font-bold text-[10px]">→ ${nextStatus}</button>` : ''}
+                                <button type="button" data-bh-del-wa="${escapeHtml(o.id)}" class="px-2 py-1 rounded-lg bg-green-600 text-white font-bold text-[10px]">📲 WA</button>
+                                <button type="button" data-bh-del-rm="${escapeHtml(o.id)}" class="px-1.5 py-1 rounded-lg text-rose-600 font-bold text-[10px]">Del</button>
+                              </td>
+                            </tr>`;
+                          }).join('') : `<tr><td colspan="5" class="p-6 text-center text-slate-400">No home delivery orders in this filter. Tap "+ New Home Delivery Order" to track phone/WhatsApp deliveries.</td></tr>`}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })() : st.tab === 'claims' ? (() => {
+              const allCl = (biz.expiryClaims || []).slice().reverse();
+              const filtCl = st.claimFilter === 'pending' ? allCl.filter(c => c.status !== 'Adjusted') : st.claimFilter === 'adjusted' ? allCl.filter(c => c.status === 'Adjusted') : allCl;
+              const pendVal = allCl.filter(c => c.status !== 'Adjusted').reduce((s, c) => s + (Number(c.amount) || 0), 0);
+              const adjVal = allCl.filter(c => c.status === 'Adjusted').reduce((s, c) => s + (Number(c.amount) || 0), 0);
+              return `
+                <div class="space-y-4">
+                  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-rose-800 font-bold">Pending Credit Claims</div><div class="text-xl font-extrabold text-rose-900 mt-1">${fmtINR(pendVal)}</div><div class="text-[11px] text-rose-700">${allCl.filter(c=>c.status!=='Adjusted').length} open distributor claims</div></div>
+                    <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4"><div class="text-[11px] uppercase text-emerald-800 font-bold">Recovered / Adjusted</div><div class="text-xl font-extrabold text-emerald-950 mt-1">${fmtINR(adjVal)}</div></div>
+                    <div class="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-center"><button type="button" id="bh-claims-csv-btn" class="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Export Claims CSV</button></div>
+                    <div class="bg-teal-700 text-white rounded-2xl p-4 flex items-center justify-center"><button type="button" id="bh-new-claim-btn" class="w-full py-2.5 rounded-xl bg-white text-teal-900 text-xs font-extrabold">+ Log Expiry / Damage Return</button></div>
+                  </div>
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <h3 class="text-sm font-extrabold text-slate-900">♻️ Supplier Expiry / Damage Credit Note Tracker</h3>
+                      <div class="flex gap-1.5">
+                        ${[['pending','Pending Credit'],['adjusted','Adjusted'],['all','All']].map(([k,l]) => `<button type="button" data-bh-clf="${k}" class="px-3 py-1 rounded-lg text-xs font-bold ${st.claimFilter===k?'bg-teal-700 text-white':'bg-slate-100 text-slate-700'}">${l}</button>`).join('')}
+                      </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 text-slate-500 uppercase"><tr><th class="px-3 py-2">Date / Supplier</th><th class="px-3 py-2">Product &amp; Reason</th><th class="px-3 py-2 text-center">Qty</th><th class="px-3 py-2 text-right">Claim ₹</th><th class="px-3 py-2 text-center">Status</th><th class="px-3 py-2 text-right">Action</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                          ${filtCl.length ? filtCl.map(c => `<tr>
+                            <td class="px-3 py-2"><div class="font-bold text-slate-900">${escapeHtml(c.supplier)}</div><div class="text-[10px] text-slate-400">${escapeHtml(c.date)}</div></td>
+                            <td class="px-3 py-2"><div class="font-semibold">${escapeHtml(c.product)}</div><span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 text-[10px] font-bold">${escapeHtml(c.reason)}</span></td>
+                            <td class="px-3 py-2 text-center font-bold">${c.qty}</td>
+                            <td class="px-3 py-2 text-right font-extrabold text-rose-700">${fmtINR(c.amount)}</td>
+                            <td class="px-3 py-2 text-center">${c.status==='Adjusted' ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Adjusted ✓</span>` : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">Pending Credit</span>`}</td>
+                            <td class="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                              ${c.status !== 'Adjusted' ? `<button type="button" data-bh-cl-adj="${escapeHtml(c.id)}" class="px-2 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px]">✓ Credit Adjusted</button>` : ''}
+                              <button type="button" data-bh-cl-wa="${escapeHtml(c.id)}" class="px-2 py-1 rounded-lg bg-green-600 text-white font-bold text-[10px]">📲 WA</button>
+                              <button type="button" data-bh-cl-rm="${escapeHtml(c.id)}" class="px-1.5 py-1 rounded-lg text-rose-600 font-bold text-[10px]">Del</button>
+                            </td>
+                          </tr>`).join('') : `<tr><td colspan="6" class="p-6 text-center text-slate-400">No supplier expiry/damage return claims logged yet.</td></tr>`}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })() : `
               <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
                   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -19235,6 +19426,170 @@ STRICT RULES:
           const url = ph ? `https://wa.me/${ph}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
           window.open(url, '_blank');
         }));
+
+        // --- Stock Audit Listeners ---
+        const auditSearch = document.getElementById('bh-audit-search');
+        if (auditSearch) auditSearch.addEventListener('input', e => {
+          st.auditSearch = e.target.value;
+          renderBossHub(el, biz);
+          const inp = document.getElementById('bh-audit-search');
+          if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        });
+        el.querySelectorAll('[data-bh-phy-id]').forEach(inp => inp.addEventListener('change', e => {
+          const pid = inp.dataset.bhPhyId;
+          if (e.target.value === '') delete st.auditCounts[pid];
+          else st.auditCounts[pid] = Number(e.target.value);
+          renderBossHub(el, biz); refreshIcons();
+        }));
+        const applyAuditBtn = document.getElementById('bh-apply-audit-btn');
+        if (applyAuditBtn) applyAuditBtn.addEventListener('click', () => {
+          let adjusted = 0, shortV = 0, excV = 0;
+          Object.entries(st.auditCounts || {}).forEach(([pid, phy]) => {
+            const p = prodById.get(pid);
+            if (!p) return;
+            const sys = Number(p.stock) || 0;
+            const diff = Number((Number(phy) - sys).toFixed(2));
+            if (Math.abs(diff) <= 0.001) return;
+            const cost = Number(p.landingCost) || Number(p.purchaseRate) || 0;
+            if (diff < 0) shortV += Math.abs(diff * cost); else excV += diff * cost;
+            p.stock = Number(phy);
+            adjusted++;
+          });
+          if (!adjusted) return;
+          biz.stockAudits.push({ id: 'sa_' + Date.now(), date: today, by: getActiveUser().name, count: adjusted, shortageVal: Number(shortV.toFixed(2)), excessVal: Number(excV.toFixed(2)) });
+          logAuditEvent(biz, 'Stock Audit', 'Inventory', `Adjusted ${adjusted} SKUs (Shortage: ${fmtINR(shortV)}, Excess: ${fmtINR(excV)})`);
+          st.auditCounts = {};
+          savePlatform(biz.id); showToast(`Applied ${adjusted} stock adjustments & logged audit ✓`, 'success');
+          renderBossHub(el, biz); refreshIcons();
+        });
+        const auditCsvBtn = document.getElementById('bh-audit-csv-btn');
+        if (auditCsvBtn) auditCsvBtn.addEventListener('click', () => {
+          const rows = [['Product', 'Barcode', 'System Stock', 'Physical Count', 'Variance', 'Cost Impact (INR)']];
+          Object.entries(st.auditCounts || {}).forEach(([pid, phy]) => {
+            const p = prodById.get(pid); if (!p) return;
+            const sys = Number(p.stock) || 0, diff = Number(phy) - sys, cost = Number(p.landingCost) || Number(p.purchaseRate) || 0;
+            rows.push([p.name, p.barcode || '', sys, phy, diff.toFixed(2), (diff * cost).toFixed(2)]);
+          });
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Stock_Audit_${today}.csv`; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          showToast('Stock Audit CSV exported!', 'success');
+        });
+
+        // --- Home Delivery Listeners ---
+        el.querySelectorAll('[data-bh-delf]').forEach(b => b.addEventListener('click', () => { st.delFilter = b.dataset.bhDelf; renderBossHub(el, biz); refreshIcons(); }));
+        const newDelBtn = document.getElementById('bh-new-del-btn');
+        if (newDelBtn) newDelBtn.addEventListener('click', () => {
+          openModal('+ New Home Delivery Order', `
+            <form id="bh-del-form" class="space-y-3 text-xs">
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="block font-bold mb-1">Customer Name *</label><input name="customer" required placeholder="Name" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                <div><label class="block font-bold mb-1">Phone</label><input name="phone" placeholder="10-digit mobile" class="w-full px-3 py-2 border rounded-xl font-mono" /></div>
+              </div>
+              <div><label class="block font-bold mb-1">Delivery Address *</label><input name="address" required placeholder="House / Flat / Landmark" class="w-full px-3 py-2 border rounded-xl" /></div>
+              <div class="grid grid-cols-3 gap-2">
+                <div><label class="block font-bold mb-1">Amount (₹) *</label><input name="amount" type="number" step="0.01" required placeholder="0.00" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                <div><label class="block font-bold mb-1">Payment Mode</label><select name="payMode" class="w-full px-2 py-2 border rounded-xl bg-white font-bold"><option>COD Cash</option><option>COD UPI</option><option>Already Paid</option></select></div>
+                <div><label class="block font-bold mb-1">Delivery Boy</label><input name="boy" placeholder="Staff name" class="w-full px-3 py-2 border rounded-xl" /></div>
+              </div>
+              <div><label class="block font-bold mb-1">POS Bill # (Optional)</label><input name="billNo" placeholder="INV-..." class="w-full px-3 py-2 border rounded-xl font-mono" /></div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold">Save Delivery Order</button>
+            </form>
+          `);
+          const df = document.getElementById('bh-del-form');
+          if (df) df.addEventListener('submit', ev => {
+            ev.preventDefault(); const fd = new FormData(ev.target);
+            biz.deliveryOrders.push({
+              id: 'del_' + Date.now(), date: today,
+              customer: String(fd.get('customer') || '').trim(),
+              phone: String(fd.get('phone') || '').trim(),
+              address: String(fd.get('address') || '').trim(),
+              amount: Number(fd.get('amount')) || 0,
+              payMode: String(fd.get('payMode') || 'COD Cash'),
+              boy: String(fd.get('boy') || '').trim(),
+              billNo: String(fd.get('billNo') || '').trim(),
+              status: 'Pending', cashHandedOver: false
+            });
+            savePlatform(biz.id); closeModal(); showToast('Home Delivery order added ✓', 'success');
+            renderBossHub(el, biz); refreshIcons();
+          });
+        });
+        el.querySelectorAll('[data-bh-del-next]').forEach(b => b.addEventListener('click', () => {
+          const o = biz.deliveryOrders.find(x => x.id === b.dataset.bhDelNext);
+          if (o) { o.status = b.dataset.bhNextSt; savePlatform(biz.id); showToast(`Order marked ${o.status} ✓`, 'success'); renderBossHub(el, biz); refreshIcons(); }
+        }));
+        el.querySelectorAll('[data-bh-del-settle]').forEach(b => b.addEventListener('click', () => {
+          const o = biz.deliveryOrders.find(x => x.id === b.dataset.bhDelSettle);
+          if (o) { o.cashHandedOver = true; savePlatform(biz.id); showToast('COD collection handed over to counter ✓', 'success'); renderBossHub(el, biz); refreshIcons(); }
+        }));
+        el.querySelectorAll('[data-bh-del-wa]').forEach(b => b.addEventListener('click', () => {
+          const o = biz.deliveryOrders.find(x => x.id === b.dataset.bhDelWa); if (!o) return;
+          const ph = cleanPhone(o.phone);
+          const msg = `Hello ${o.customer}, your order from *${shopTitle}* (${fmtINR(o.amount)} · ${o.payMode}) is now *${o.status}*${o.boy ? ` (Delivery: ${o.boy})` : ''}. Thank you!`;
+          window.open(ph ? `https://wa.me/${ph}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+        }));
+        el.querySelectorAll('[data-bh-del-rm]').forEach(b => b.addEventListener('click', () => {
+          biz.deliveryOrders = biz.deliveryOrders.filter(x => x.id !== b.dataset.bhDelRm);
+          savePlatform(biz.id); renderBossHub(el, biz); refreshIcons();
+        }));
+
+        // --- Expiry / Damage Claims Listeners ---
+        el.querySelectorAll('[data-bh-clf]').forEach(b => b.addEventListener('click', () => { st.claimFilter = b.dataset.bhClf; renderBossHub(el, biz); refreshIcons(); }));
+        const newClaimBtn = document.getElementById('bh-new-claim-btn');
+        if (newClaimBtn) newClaimBtn.addEventListener('click', () => {
+          const { suppliers } = getPartyLedgers(biz);
+          openModal('+ Log Supplier Expiry / Damage Return Claim', `
+            <form id="bh-claim-form" class="space-y-3 text-xs">
+              <div><label class="block font-bold mb-1">Supplier / Distributor *</label><input name="supplier" list="bh-sup-dl" required placeholder="Supplier Name" class="w-full px-3 py-2 border rounded-xl font-bold" /><datalist id="bh-sup-dl">${suppliers.map(s => `<option value="${escapeHtml(s.name)}"></option>`).join('')}</datalist></div>
+              <div><label class="block font-bold mb-1">Product / Items *</label><input name="product" required placeholder="Product name / batch" class="w-full px-3 py-2 border rounded-xl" /></div>
+              <div class="grid grid-cols-3 gap-2">
+                <div><label class="block font-bold mb-1">Qty *</label><input name="qty" type="number" step="0.01" min="0.01" required value="1" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                <div><label class="block font-bold mb-1">Claim Value (₹) *</label><input name="amount" type="number" step="0.01" min="1" required placeholder="0.00" class="w-full px-3 py-2 border rounded-xl font-bold" /></div>
+                <div><label class="block font-bold mb-1">Reason</label><select name="reason" class="w-full px-2 py-2 border rounded-xl bg-white font-bold"><option>Expired</option><option>Near Expiry</option><option>Damaged</option><option>Short Supply</option></select></div>
+              </div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-700 text-white font-bold">Save Distributor Claim</button>
+            </form>
+          `);
+          const cf = document.getElementById('bh-claim-form');
+          if (cf) cf.addEventListener('submit', ev => {
+            ev.preventDefault(); const fd = new FormData(ev.target);
+            biz.expiryClaims.push({
+              id: 'cl_' + Date.now(), date: today,
+              supplier: String(fd.get('supplier') || '').trim(),
+              product: String(fd.get('product') || '').trim(),
+              qty: Number(fd.get('qty')) || 1,
+              amount: Number(fd.get('amount')) || 0,
+              reason: String(fd.get('reason') || 'Expired'),
+              status: 'Pending'
+            });
+            savePlatform(biz.id); closeModal(); showToast('Supplier expiry/damage claim logged ✓', 'success');
+            renderBossHub(el, biz); refreshIcons();
+          });
+        });
+        el.querySelectorAll('[data-bh-cl-adj]').forEach(b => b.addEventListener('click', () => {
+          const c = biz.expiryClaims.find(x => x.id === b.dataset.bhClAdj);
+          if (c) { c.status = 'Adjusted'; c.adjustedDate = today; savePlatform(biz.id); showToast('Credit Note marked Adjusted ✓', 'success'); renderBossHub(el, biz); refreshIcons(); }
+        }));
+        el.querySelectorAll('[data-bh-cl-wa]').forEach(b => b.addEventListener('click', () => {
+          const c = biz.expiryClaims.find(x => x.id === b.dataset.bhClWa); if (!c) return;
+          const msg = `Hello ${c.supplier}, reminder from *${shopTitle}* regarding pending ${c.reason} return claim:\nItem: ${c.product} (Qty: ${c.qty})\nClaim Amount: *${fmtINR(c.amount)}* (Date: ${c.date})\nKindly adjust this credit note in our next bill. Thank you!`;
+          window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+        }));
+        el.querySelectorAll('[data-bh-cl-rm]').forEach(b => b.addEventListener('click', () => {
+          biz.expiryClaims = biz.expiryClaims.filter(x => x.id !== b.dataset.bhClRm);
+          savePlatform(biz.id); renderBossHub(el, biz); refreshIcons();
+        }));
+        const clCsv = document.getElementById('bh-claims-csv-btn');
+        if (clCsv) clCsv.addEventListener('click', () => {
+          const rows = [['Date', 'Supplier', 'Product', 'Reason', 'Qty', 'Claim Amount (INR)', 'Status']];
+          (biz.expiryClaims || []).forEach(c => rows.push([c.date, c.supplier, c.product, c.reason, c.qty, (Number(c.amount)||0).toFixed(2), c.status]));
+          const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Expiry_Claims_${today}.csv`; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          showToast('Expiry Claims CSV exported!', 'success');
+        });
       }
 
       // ================= STAFF ATTENDANCE (SELFIE + GPS GEOFENCE + BIOMETRIC) & PAYROLL =================
@@ -20412,6 +20767,8 @@ STRICT RULES:
                 <button data-ap-tab="audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">CA Audit, BRS &amp; Log</button>
                 <button data-ap-tab="cost_centres" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm">🎯 Cost Centres &amp; Budgets</button>
                 <button data-ap-tab="cheque" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">🏦 Cheque Print</button>
+                <button data-ap-tab="bank_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">🏦 Bank Statement Match (PDF)</button>
+                <button data-ap-tab="upi_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-violet-50 text-violet-800 border border-violet-200">📱 UPI Cross-Check (PhonePe / GPay)</button>
               </div>
             </div>
 
@@ -20569,6 +20926,8 @@ STRICT RULES:
                 <button data-ap-tab="audit" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">CA Audit, BRS &amp; Log</button>
                 <button data-ap-tab="cost_centres" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700">🎯 Cost Centres &amp; Budgets</button>
                 <button data-ap-tab="cheque" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-cyan-700 text-white shadow-sm">🏦 Cheque Print</button>
+                <button data-ap-tab="bank_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">🏦 Bank Statement Match (PDF)</button>
+                <button data-ap-tab="upi_match" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-violet-50 text-violet-800 border border-violet-200">📱 UPI Cross-Check (PhonePe / GPay)</button>
               </div>
             </div>
 
@@ -22740,10 +23099,10 @@ STRICT RULES:
         el.querySelectorAll('[data-ag-open-ledger]').forEach(btn => btn.addEventListener('click', () => {
           const pname = btn.dataset.agOpenLedger || '';
           const ptype = btn.dataset.agPtype || 'Customer';
-          if (typeof ledgerState !== 'undefined') {
-            ledgerState.tab = ptype === 'Supplier' ? 'supplier' : 'customer';
-            ledgerState.selectedName = pname;
-            ledgerState.listOpen = false;
+          if (typeof ledgerViewState !== 'undefined') {
+            ledgerViewState.partyType = ptype === 'Supplier' ? 'supplier' : 'customer';
+            ledgerViewState.selectedName = pname;
+            ledgerViewState.listOpen = false;
           }
           currentView = 'ledger_view';
           renderRoot();
@@ -23299,8 +23658,10 @@ STRICT RULES:
         });
         document.getElementById('backup-json-btn').addEventListener('click', () => {
           const blob = new Blob([JSON.stringify(biz, null, 2)], { type: 'application/json' });
-          const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'supermarket_backup.json';
+          const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `freshbooks_backup_${todayISO(0)}.json`;
           document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+          try { localStorage.setItem('fb_last_backup_date', todayISO(0)); } catch(e) {}
+          showToast('Full JSON Backup downloaded & safety timer reset ✓', 'success');
         });
         document.getElementById('restore-json-input').addEventListener('change', async e => {
           const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -23312,6 +23673,9 @@ STRICT RULES:
             biz.purchases = data.purchases || [];
             biz.ledger = data.ledger || [];
             if (Array.isArray(data.expenses)) biz.expenses = data.expenses;
+            if (Array.isArray(data.stockAudits)) biz.stockAudits = data.stockAudits;
+            if (Array.isArray(data.deliveryOrders)) biz.deliveryOrders = data.deliveryOrders;
+            if (Array.isArray(data.expiryClaims)) biz.expiryClaims = data.expiryClaims;
             if (Array.isArray(data.parties)) biz.parties = data.parties;
             if (Array.isArray(data.accountHeads)) biz.accountHeads = data.accountHeads;
             if (Array.isArray(data.salesReturns)) biz.salesReturns = data.salesReturns;
@@ -25374,6 +25738,9 @@ STRICT RULES:
             { id: 'bank_match', label: 'Bank Statement Match (PDF)', sub: 'Upload bank PDF & auto-match BRS', icon: '🏦', keys: 'bank statement pdf match reconcile brs passbook cheque', perm: 'accounts', run: () => { accProState.tab = 'bank_match'; currentView = 'accounting_pro'; } },
             { id: 'upi_match', label: 'UPI Cross-Check (PhonePe / GPay)', sub: 'Match daily PhonePe, GPay & Paytm vs POS UPI', icon: '📱', keys: 'upi phonepe gpay google pay paytm bharatpe cross check match daily settlement', perm: 'accounts', run: () => { accProState.tab = 'upi_match'; currentView = 'accounting_pro'; } },
             { id: 'boss_hub', label: 'Smart Boss Hub (Owner Intelligence)', sub: 'Theft Radar, Auto-Reorder WhatsApp, Combos & Digest', icon: '🧠', keys: 'boss hub owner intelligence theft fraud leakage radar reorder whatsapp combo digest', perm: 'reports', run: () => { currentView = 'boss_hub'; } },
+            { id: 'stock_audit', label: 'Physical Stock Audit & Shrinkage', sub: 'Barcode shelf count vs system stock variance', icon: '📋', keys: 'stock audit physical count shrinkage variance shortage excess shelf', perm: 'reports', run: () => { if (!window._bossHubState) window._bossHubState = { tab: 'stock_audit', days: 30, digestLang: 'ml', ownerPhone: '', auditCounts: {}, auditSearch: '', delFilter: 'active', claimFilter: 'pending' }; else window._bossHubState.tab = 'stock_audit'; currentView = 'boss_hub'; } },
+            { id: 'home_delivery', label: 'Home Delivery & COD Tracker', sub: 'Track phone/WhatsApp deliveries & delivery boy cash', icon: '🛵', keys: 'home delivery cod order delivery boy whatsapp cash settlement', perm: 'reports', run: () => { if (!window._bossHubState) window._bossHubState = { tab: 'delivery', days: 30, digestLang: 'ml', ownerPhone: '', auditCounts: {}, auditSearch: '', delFilter: 'active', claimFilter: 'pending' }; else window._bossHubState.tab = 'delivery'; currentView = 'boss_hub'; } },
+            { id: 'expiry_claims', label: 'Expiry & Damage Return Claims', sub: 'Track distributor credit notes for expired/damaged stock', icon: '♻️', keys: 'expiry damage return claim distributor credit note supplier', perm: 'reports', run: () => { if (!window._bossHubState) window._bossHubState = { tab: 'claims', days: 30, digestLang: 'ml', ownerPhone: '', auditCounts: {}, auditSearch: '', delFilter: 'active', claimFilter: 'pending' }; else window._bossHubState.tab = 'claims'; currentView = 'boss_hub'; } },
             { id: 'tds_calc', label: 'TDS Calculator (194Q / 194C / 194I)', sub: 'Calculate TDS/TCS & Challan register', icon: '🏛️', keys: 'tds tcs 194q 194c 194i 194j tax deduction calculator', perm: 'accounts', run: () => { accProState.tab = 'tds'; currentView = 'accounting_pro'; } },
             { id: 'prod_perf', label: 'Product Performance Report', sub: 'Fast-moving, slow & dead stock qty', icon: '🚀', keys: 'product performance fast moving top selling quantity dead stock', perm: 'reports', run: () => { reportTab = 'product_perf'; currentView = 'reports'; } },
             { id: 'party_ageing', label: 'Party Outstanding & Ageing', sub: '30/60/90d overdue customer & supplier dues', icon: '📊', keys: 'outstanding ageing balance overdue party receivable payable due', perm: 'reports', run: () => { reportTab = 'ageing'; currentView = 'reports'; } },
